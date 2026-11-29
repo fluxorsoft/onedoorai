@@ -26,7 +26,7 @@ onedoorai = "onedoorai.cli:main"
 
 [project.urls]
 Homepage = "https://www.getpipewright.dev/litellm-gateway.html"
-Source = "https://github.com/fluxorsoft/llm-gateway"
+Source = "https://github.com/fluxorsoft/onedoorai"
 
 [tool.hatch.version]
 path = "src/onedoorai/__init__.py"

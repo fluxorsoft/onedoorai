@@ -26,7 +26,7 @@ ENV PATH=/app/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/sbin:
     HOME=/tmp \
     PYTHONPATH=/opt/onedoorai
 LABEL org.opencontainers.image.title="LLM gateway (LiteLLM, open source parts)" \
-      org.opencontainers.image.source="https://github.com/fluxorsoft/llm-gateway" \
+      org.opencontainers.image.source="https://github.com/fluxorsoft/onedoorai" \
       org.opencontainers.image.licenses="Apache-2.0 AND MIT"
 WORKDIR /app
 USER 65532:65532

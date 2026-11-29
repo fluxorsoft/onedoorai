@@ -1,7 +1,9 @@
 # onedoorai
 
-One door to AI: the Python parts of [llm-gateway](https://github.com/fluxorsoft/llm-gateway), an open-source LLM gateway on
+One door to AI: the Python parts of [OneDoorAI](https://github.com/fluxorsoft/onedoorai), an open-source LLM gateway on
 Google Cloud built on LiteLLM.
+
+Formerly llm-gateway; same code as 1.1.0.
 
 ```bash
 pip install onedoorai            # the command line

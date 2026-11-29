@@ -21,7 +21,7 @@ jobs:
         run: echo "version=$(tr -d '[:space:]' < org/GATEWAY_VERSION)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: fluxorsoft/llm-gateway
+          repository: fluxorsoft/onedoorai
           ref: ${{ steps.version.outputs.version }}
           path: gw
       - name: Issues for models due

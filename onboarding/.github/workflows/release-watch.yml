@@ -27,12 +27,12 @@ jobs:
           now="$(tr -d '[:space:]' < GATEWAY_VERSION)"
           release='^v[0-9]+\.[0-9]+\.[0-9]+$'
           [[ "$now" =~ $release ]] || { echo "pinned to $now, which is not a release: nothing to compare"; exit 0; }
-          new="$(git ls-remote --tags --refs https://github.com/fluxorsoft/llm-gateway.git 'v*' | sed 's#.*refs/tags/##' \
+          new="$(git ls-remote --tags --refs https://github.com/fluxorsoft/onedoorai.git 'v*' | sed 's#.*refs/tags/##' \
             | grep -E "$release" | sort -V | tail -1)"
           [ -n "$new" ] || { echo "no release found"; exit 1; }
           [ "$(printf '%s\n%s\n' "$now" "$new" | sort -V | tail -1)" != "$now" ] || { echo "up to date: $now"; exit 0; }
           title="Gateway $new"
-          notes="https://github.com/fluxorsoft/llm-gateway/releases/tag/$new"
+          notes="https://github.com/fluxorsoft/onedoorai/releases/tag/$new"
           if [ -n "$PR_TOKEN" ]; then
             git checkout -b "gateway-$new"
             echo "$new" > GATEWAY_VERSION

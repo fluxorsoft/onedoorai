@@ -3,7 +3,7 @@
 #   gateway http://127.0.0.1:4001       what apps call, behind the request filter
 name: llm-gateway-local
 x-litellm: &litellm
-  image: ghcr.io/fluxorsoft/llm-gateway/gateway:1.0.0
+  image: ghcr.io/fluxorsoft/onedoorai/gateway:1.1.1
   depends_on:
     db:
       condition: service_healthy

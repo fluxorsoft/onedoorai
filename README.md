@@ -1,5 +1,9 @@
 # A central LLM gateway on Google Cloud, with LiteLLM
 
+**OneDoorAI, formerly llm-gateway.** This is the home of OneDoorAI from 1.1.1 on: the code that was
+[fluxorsoft/llm-gateway](https://github.com/fluxorsoft/llm-gateway), which stays as it is for readers of the book One Door
+to AI and for existing deployments.
+
 One private REST address that every team in an organisation uses to call language models. A central team decides, per
 team, which Google Cloud project pays, which models and locations are allowed, what it may spend, and what happens when
 a location is down. Terraform builds it, GitHub Actions delivers it, and checks prove it after every deploy.
@@ -9,6 +13,7 @@ It runs [LiteLLM](https://github.com/BerriAI/litellm) on Cloud Run. This project
 ![Architecture](docs/images/1-architecture.png)
 
 - [What you get](#what-you-get)
+- [New in 1.1.1: moved to fluxorsoft/onedoorai](#new-in-111-moved-to-fluxorsoftonedoorai)
 - [New in 1.1.0](#new-in-110)
 - [One address, many teams](#one-address-many-teams)
 - [How a request is checked](#how-a-request-is-checked)
@@ -38,6 +43,19 @@ It runs [LiteLLM](https://github.com/BerriAI/litellm) on Cloud Run. This project
   route, and apps with no model access of their own.
 - **Cost by team**, in LiteLLM and in BigQuery, without storing prompts or answers.
 - **Keyless delivery** by GitHub Actions, and LiteLLM's image signature verified before every build.
+
+## New in 1.1.1: moved to fluxorsoft/onedoorai
+
+No functional change: the same code as 1.1.0, with new names and addresses only.
+
+- The repository is now [github.com/fluxorsoft/onedoorai](https://github.com/fluxorsoft/onedoorai).
+- The images are now at `ghcr.io/fluxorsoft/onedoorai/{gateway,runner,app}`. The 1.0.0 and 1.1.0 images stay at
+  `ghcr.io/fluxorsoft/llm-gateway/...`.
+- The `onedoorai` package on PyPI is published from here.
+- Existing deployments from llm-gateway keep working as they are: no cloud resource, secret, service account or default
+  changed. An onboarding repository moves by pointing its `uses:` line (and the `repository:` lines of its other
+  workflows) at `fluxorsoft/onedoorai` and its pin at `v1.1.1`; its own identity pool is not affected, since it trusts the
+  onboarding repository, not this one.
 
 ## New in 1.1.0
 
@@ -472,15 +490,15 @@ and on-premises callers, embeddings with a real model, and the drift schedule (i
 
 | Image | For |
 |---|---|
-| `ghcr.io/fluxorsoft/llm-gateway/gateway` | the gateway and the admin service |
-| `ghcr.io/fluxorsoft/llm-gateway/runner` | applies the settings; add yours: `FROM` it, `COPY settings /repo/settings/current` |
-| `ghcr.io/fluxorsoft/llm-gateway/app` | the example apps and the checks |
+| `ghcr.io/fluxorsoft/onedoorai/gateway` | the gateway and the admin service |
+| `ghcr.io/fluxorsoft/onedoorai/runner` | applies the settings; add yours: `FROM` it, `COPY settings /repo/settings/current` |
+| `ghcr.io/fluxorsoft/onedoorai/app` | the example apps and the checks |
 
 They are signed. Verify with cosign 3 or newer:
 
 ```bash
-cosign verify ghcr.io/fluxorsoft/llm-gateway/gateway:1.1.0 \
-  --certificate-identity-regexp '^https://github.com/fluxorsoft/llm-gateway/' \
+cosign verify ghcr.io/fluxorsoft/onedoorai/gateway:1.1.1 \
+  --certificate-identity-regexp '^https://github.com/fluxorsoft/onedoorai/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 

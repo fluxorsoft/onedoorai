@@ -25,10 +25,10 @@ on:
       version:
         type: string
         required: true
-        description: "The gateway release, for example v1.1.0"
+        description: "The gateway release, for example v1.1.1"
       gateway_repository:
         type: string
-        default: fluxorsoft/llm-gateway
+        default: fluxorsoft/onedoorai
       environment:
         type: string
         default: gateway

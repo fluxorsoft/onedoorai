@@ -1,6 +1,6 @@
 # LLM gateway: onboarding
 
-This organisation's settings for [llm-gateway](https://github.com/fluxorsoft/llm-gateway): which release runs, which models and
+This organisation's settings for [OneDoorAI](https://github.com/fluxorsoft/onedoorai) (formerly llm-gateway): which release runs, which models and
 places are allowed, and one file per team. The gateway's code stays in its own repository; nothing here is code.
 
 Make a **private** repository from this folder: its settings name projects, and its workflow logs show them.
