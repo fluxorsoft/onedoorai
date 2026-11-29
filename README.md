@@ -1,8 +1,8 @@
-# A central LLM gateway on Google Cloud, with LiteLLM
+# OneDoorAI: a central LLM gateway on Google Cloud, with LiteLLM
 
 **OneDoorAI, formerly llm-gateway.** This is the home of OneDoorAI from 1.1.1 on: the code that was
-[fluxorsoft/llm-gateway](https://github.com/fluxorsoft/llm-gateway), which stays as it is for readers of the book One Door
-to AI and for existing deployments.
+[fluxorsoft/llm-gateway](https://github.com/fluxorsoft/llm-gateway), which stays as it is for readers of the book *One Door
+to AI* and for existing deployments.
 
 One private REST address that every team in an organisation uses to call language models. A central team decides, per
 team, which Google Cloud project pays, which models and locations are allowed, what it may spend, and what happens when
@@ -71,7 +71,7 @@ the new images, and forgets (never revokes) the keys 1.0.0 made, which the new k
 | The **developers' door** for Codex CLI and Gemini CLI, **budgets for each person**, keys fetched with your Google sign-in, your own spend | `developer_door`, `members` | [DEVELOPERS](docs/DEVELOPERS.md) |
 | **Safety rules per team**, **keeping the words** by choice, a daily **admin record**, a **data perimeter**, **your own encryption keys**, a **model retirement watch** | `safety`, `capture`, `audit_record`, `vpc_sc`, `cmek_keys` | [GOVERNANCE](docs/GOVERNANCE.md) |
 | **Agents** with their own Google identity, budget, limits, stop switch and calls-per-task cap; **task ids**; **tool servers** (MCP) per team and agent; **tool traffic checked** on the way; **provider tools** by request | `agents`, `tool_servers`, `check_tool_traffic`, `provider_tools` | [AGENTS](docs/AGENTS.md) |
-| Layers: `core/` names no cloud or gateway; `clouds/gcp/` and `gateways/litellm/` are today's; [the contract](docs/CONTRACT.md) says what another must provide | | [CONTRACT](docs/CONTRACT.md) |
+| Layers: `core/` names no cloud or gateway; built: Google Cloud (`clouds/gcp/`) and LiteLLM (`gateways/litellm/`); [the contract](docs/CONTRACT.md) documents what each provides | | [CONTRACT](docs/CONTRACT.md) |
 | **onedoorai** on PyPI: the gateway's Python parts, and the `onedoorai` command | `pip install onedoorai` | [below](#container-images-and-the-python-package) |
 
 Found while building and testing it, and fixed here: streamed Gemini calls (Gemini CLI) lost their usage record when the
@@ -139,7 +139,7 @@ model. Two teams' networks are each peered to the gateway's, and not to each oth
 
 ![Request](docs/images/4-request.png)
 
-**Why a filter in front of LiteLLM.** Before 1.111.0, LiteLLM accepts `vertex_project` and `vertex_location` in a
+**Why a filter in front of LiteLLM.** LiteLLM before 1.111.0 accepts `vertex_project` and `vertex_location` in a
 request. Without the filter, one team's key was served from another team's project, and from the `us` location. The
 filter ([guard.py](src/onedoorai/litellm/guard.py)) sees the raw request, allows only known paths, fields and headers, and
 passes on a rebuilt body. A LiteLLM hook cannot do this: LiteLLM has already changed the body when the hook sees it.
@@ -342,7 +342,7 @@ where jsonPayload.llm_usage.ok group by 1, 2, 3 order by usd desc
 the settings run failing or finding changes; gateway 5xx; the database down.
 
 **Upgrade LiteLLM:** read what changed in its Model Armor guardrail, then put a new digest in [LITELLM_IMAGE](gateways/litellm/LITELLM_IMAGE) and the same version in
-[gateways/litellm/config](gateways/litellm/config/main.tf), then run the `upgrade` action: one region first (docs/OPERATIONS.md). The signature is verified, the migration runs first, and an
+[gateways/litellm/config](gateways/litellm/config/main.tf), then run the `upgrade` action: one region first ([OPERATIONS](docs/OPERATIONS.md)). The signature is verified, the migration runs first, and an
 unready revision gets no traffic. Pin digests of the LTS line, and let a release age about a week unless it fixes a
 security fault: on 21 October 2026 the `latest` and `main-stable` tags briefly carried malware. Roll back by reverting the commit, if the
 migration allows it: take a database backup first.
@@ -366,7 +366,7 @@ migration allows it: take a database backup first.
 
 `db_replica` makes a copy in the second region; `clouds/gcp/scripts/db_failover.sh` promotes it and points
 `db.<name>.internal` at it; `db_failback.sh` brings the data home and the next apply makes a new copy; plans refuse in
-between, so an apply cannot replace the live database (docs/OPERATIONS.md). You run the failover yourself, and recent
+between, so an apply cannot replace the live database ([OPERATIONS](docs/OPERATIONS.md)). You run the failover yourself, and recent
 writes can be lost (replication is asynchronous). Enterprise Plus adds managed switchover and a write endpoint, at
 about four times the extra price.
 
@@ -376,11 +376,10 @@ LiteLLM's own single sign-on is free for up to five users and an Enterprise feat
 already decides who reaches the admin service; Identity-Aware Proxy can put your identity provider in front of it; or a
 small portal of your own can call LiteLLM's admin API for self-service. Teams do not need the UI: they change files.
 
-### Others
+### Without LiteLLM's paid parts
 
-Other model providers (they need a controlled way out, as there is no internet route), other clouds and other gateways
-(the layout and [the contract](docs/CONTRACT.md) leave room), caching, and agents calling agents. Safety rules per team, a
-record of admin changes, your own keys, keeping words, MCP and agents are in 1.1.0, built without LiteLLM's paid parts.
+Safety rules per team, a record of admin changes, your own keys, keeping words, MCP and agents (all from 1.1.0) are built
+without LiteLLM's paid parts.
 
 ## What it costs
 

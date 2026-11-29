@@ -1,4 +1,4 @@
-# LLM gateway: onboarding
+# OneDoorAI: onboarding
 
 This organisation's settings for [OneDoorAI](https://github.com/fluxorsoft/onedoorai) (formerly llm-gateway): which release runs, which models and
 places are allowed, and one file per team. The gateway's code stays in its own repository; nothing here is code.
@@ -7,7 +7,7 @@ Make a **private** repository from this folder: its settings name projects, and 
 
 | Path | What it is | Who changes it |
 |---|---|---|
-| `GATEWAY_VERSION` | The release this organisation runs (also in the two `uses:` lines of `deploy.yml`) | Platform team |
+| `GATEWAY_VERSION` | The release this organisation runs (also in `deploy.yml`, on its `uses:` and `version:` lines) | Platform team |
 | `settings/catalogue.yaml` | Approved models, places, residency rules and limits | Platform team, with security |
 | `settings/platform.json` | The platform's choices: address, alerts, admins, size, switches (`variables.tf` in the gateway lists them all) | Platform team |
 | `settings/teams/<team>.yaml` | One file per team | Platform team writes it; the team's owner approves |

@@ -1,4 +1,4 @@
-"""onedoorai: one door to AI. The Python parts of the LLM gateway (github.com/fluxorsoft/onedoorai).
+"""onedoorai: the Python parts of OneDoorAI (github.com/fluxorsoft/onedoorai).
 
   onedoorai.litellm    the request filter, the full-check Model Armor guardrail and the usage record, for a LiteLLM proxy
                        (pip install "onedoorai[litellm]")

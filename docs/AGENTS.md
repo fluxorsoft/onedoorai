@@ -83,7 +83,3 @@ provider_tools: [google_search]
 ```
 
 Every other team is still refused. Names: `google_search`, `url_context`, `code_execution`.
-
-## Not in 1.1.0
-
-Agents calling agents (A2A). Each agent still calls the gateway with its own identity, so it is counted.

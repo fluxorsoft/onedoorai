@@ -7,8 +7,8 @@ A second door for coding tools, beside the one for apps. It is the same image an
 and the Gemini API), checks every question whole with Model Armor, and refuses what a tool should not send: pictures, files,
 and the provider's own tools such as web search.
 
-Proven with Codex CLI 0.172 and Gemini CLI 0.71 against Gemini on Vertex AI (24 November 2026). Claude Code is not part of
-1.1.0.
+Proven with Codex CLI 0.172 and Gemini CLI 0.71 against Gemini on Vertex AI (24 November 2026). Claude Code is not
+supported.
 
 ## 1. The platform team turns it on
 

@@ -6,7 +6,7 @@ from . import __version__
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="onedoorai", description="One door to AI: tools for the LLM gateway.")
+    p = argparse.ArgumentParser(prog="onedoorai", description="OneDoorAI: tools for the gateway.")
     p.add_argument("--version", action="version", version=f"onedoorai {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
     a = sub.add_parser("admin", help="open a local door to the gateway's admin service (adds your Google identity)")

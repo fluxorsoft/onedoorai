@@ -1,8 +1,7 @@
 # The contract
 
-What any cloud and any gateway must provide to be a door in this project. Today one of each is built: Google Cloud
-(`clouds/gcp`) and LiteLLM (`gateways/litellm`). Another cloud or gateway is a new folder beside them, and it is a door
-when it passes the same checks (`apps/check.py`) and writes the same usage record.
+What the Google Cloud part (`clouds/gcp`) and the LiteLLM part (`gateways/litellm`) provide, together, as the door. The
+checks (`apps/check.py`) prove it on every deploy, and every call writes the usage record below.
 
 Settings (`settings/`) and the rules that check them (`core/settings`) name no cloud and no gateway unless they must.
 
@@ -39,7 +38,7 @@ them.
 | 429 | too fast, or an agent's task has made its `calls_per_task` | `calls_per_task` for the latter | wait and retry; or start a new task |
 | 5xx | the door or a model is failing | | wait and retry |
 
-A gateway may say more, but it must say at least these words, so that checks and apps can rely on them. A refused tool call
+The gateway may say more, but it always says at least these words, so that checks and apps can rely on them. A refused tool call
 is a JSON-RPC error whose message starts `refused:`.
 
 ## 3. The safety rule
@@ -50,7 +49,7 @@ checked whole is refused. If the check cannot run, or did not run fully, the cal
 
 Proven by `gateways/litellm/gateway/tests/integration` for LiteLLM, against a pretend safety service, on every change.
 
-## 4. What a cloud provides
+## 4. What Google Cloud provides
 
 | Part | Google Cloud (`clouds/gcp`) |
 |---|---|
@@ -64,7 +63,7 @@ Proven by `gateways/litellm/gateway/tests/integration` for LiteLLM, against a pr
 | Stores the usage record | Cloud Logging, copied to BigQuery |
 | Delivers without stored passwords | GitHub Actions with workload identity federation |
 
-## 5. What a gateway provides
+## 5. What the gateway (LiteLLM) provides
 
 Models with places and failover; teams with models, budgets and limits; keys per team (made by the gateway, written by the
 runner to the team's secret); the safety rule above; the usage record below; and an admin interface reachable only from
@@ -77,7 +76,7 @@ One line per call, `message: "llm usage"`, field `llm_usage`. Never the question
 | Field | Since | Meaning |
 |---|---|---|
 | `schema` | 2 | the record's version |
-| `cloud`, `gateway`, `door` | 2 | where it ran: for example `gcp`, `litellm`, `apps` |
+| `cloud`, `gateway`, `door` | 2 | where it ran: `gcp`, `litellm`, and `apps` or `developers` |
 | `task` | 2 | the task id from `X-Task-Id`, when given; never used for access |
 | `agent`, `acting_for` | 2 | the agent that called, and the person it acted for (from a signed token only) |
 | `tool`, `tool_server` | 2 | for a tool-server call: the tool and its server |
@@ -97,5 +96,5 @@ reads them, on every path; no request body is changed.
 
 ## 8. Settings versions
 
-`settings/catalogue.yaml` may say `schema: N`. A gateway refuses settings newer than it reads, and names the version it
-needs. Every new field has a default that equals the older behaviour, so older settings keep planning unchanged.
+`settings/catalogue.yaml` may say `schema: N`. The gateway refuses settings newer than it reads, and names the version it
+needs. Every field added since schema 1 has a default that equals the older behaviour, so older settings keep planning unchanged.

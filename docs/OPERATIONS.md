@@ -117,4 +117,4 @@ with the time to a whole answer and to the first streamed words.
 ## Limits across regions
 
 Each region counts limits in its own Redis, so 60 a minute can allow up to 120 across two regions. Measured: one shared
-Redis counts exactly, and adds about 7 ms a Redis call across regions. Not offered as a switch in 1.1.0.
+Redis counts exactly, and adds about 7 ms a Redis call across regions. There is no switch for a shared Redis.

@@ -1,7 +1,7 @@
 """One structured log line per call: who, which model, where, how many tokens, what it cost. Never the prompt or the
 answer. Cloud Logging keeps it, and a log sink copies it to BigQuery for chargeback.
 
-The fields are the contract (docs/CONTRACT.md): any cloud and any gateway writes the same ones. Version 2 adds cloud,
+The fields are the contract (docs/CONTRACT.md). Version 2 adds cloud,
 gateway, door and task; version 1 readers ignore them.
 """
 import json

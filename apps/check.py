@@ -31,7 +31,7 @@ def raw(path, body=None, method=None, key=KEY, headers=None, url=URL, context=ll
 
 
 def blocked(body):
-    """A safety refusal, as the contract (docs/CONTRACT.md) words it, for any gateway: its message says "blocked"."""
+    """A safety refusal, as the contract (docs/CONTRACT.md) words it: its message says "blocked"."""
     return "blocked" in body.lower()
 
 
