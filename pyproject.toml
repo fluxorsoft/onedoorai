@@ -25,7 +25,7 @@ litellm = ["litellm>=1.108.15"]
 onedoorai = "onedoorai.cli:main"
 
 [project.urls]
-Homepage = "https://www.getpipewright.dev/litellm-gateway.html"
+Homepage = "https://github.com/fluxorsoft/onedoorai"
 Source = "https://github.com/fluxorsoft/onedoorai"
 
 [tool.hatch.version]
