@@ -1,0 +1,252 @@
+"""The adapter interface: five kinds, found by Python entry points, chosen in the catalogue by name.
+
+  kind             entry-point group              Google Cloud adapter (installed with onedoorai)
+  model_provider   onedoorai.model_provider       vertex          onedoorai.adapters.model_provider.vertex:Vertex
+  guardrail        onedoorai.guardrail            model-armor     onedoorai.adapters.guardrail.model_armor:ModelArmor
+  identity         onedoorai.identity             google          onedoorai.adapters.identity.google:GoogleIdentity
+  cost_sink        onedoorai.cost_sink            bigquery        onedoorai.adapters.cost_sink.bigquery:BigQuery
+  evidence_store   onedoorai.evidence_store       gcs             onedoorai.adapters.evidence_store.gcs:CloudStorage
+
+Another package adds an adapter by naming its class under one of these groups in its own pyproject.toml; the core never
+names a package. The settings choose one adapter per kind (catalogue `adapters:`, schema 3; each kind defaults to the
+Google Cloud adapter, which is what 1.1 does), and the settings rules refuse a name this release does not install.
+
+Rules the core enforces, whatever the adapter does:
+- Fail closed (guardrail): guard() is the only way the core asks a guardrail. A raise, a timeout, an answer that is not a
+  Verdict, or a check that was not complete refuses the call; text longer than the adapter can check is refused before.
+- A cost sink never fails a call: write_cost() counts and logs the sink's failure and returns.
+- An evidence store refuses to overwrite (EvidenceExists); the gate exits 2 when evidence cannot be stored.
+- Adapters get references (a secret's name, a bucket), never secret values, in their settings.
+"""
+import asyncio
+import json
+import sys
+from dataclasses import dataclass, field
+from importlib.metadata import EntryPoint, entry_points
+from typing import Iterable, Literal, Mapping, Protocol, runtime_checkable
+
+KINDS = {
+    "model_provider": "onedoorai.model_provider",
+    "guardrail": "onedoorai.guardrail",
+    "identity": "onedoorai.identity",
+    "cost_sink": "onedoorai.cost_sink",
+    "evidence_store": "onedoorai.evidence_store",
+}
+# what a catalogue with no adapters block gets: the Google Cloud edition, as in 1.1
+DEFAULTS = {"model_provider": "vertex", "guardrail": "model-armor", "identity": "google", "cost_sink": "bigquery",
+            "evidence_store": "gcs"}
+
+
+class AdapterError(Exception):
+    """The adapter could not do its job."""
+
+
+class SettingsError(AdapterError):
+    """The settings ask for something the adapter cannot serve: the plan stops."""
+
+
+class Unauthenticated(AdapterError):
+    """Identity: the token is not valid (401)."""
+
+
+class EvidenceExists(AdapterError):
+    """Evidence store: something is already stored there; evidence is never overwritten."""
+
+
+# ---- 1. model provider --------------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Deployment:
+    model_name: str            # the door's model name, "<team>-<alias>"
+    litellm_params: Mapping    # what LiteLLM needs to call it; secrets by reference only
+    model_info: Mapping = field(default_factory=dict)  # facts evaluators are shown: base_model, context, prices
+    order: int = 1             # failover order
+
+
+@runtime_checkable
+class ModelProvider(Protocol):
+    name: str
+
+    def check(self, model: str, locations: list) -> list: ...       # reasons to refuse; [] = fine
+
+    def deployments(self, team: str, alias: str, model: str, locations: list) -> list: ...
+
+    def price(self, model: str, location: str): ...                  # (USD per input token, per output token) or None
+
+
+# ---- 2. guardrail -------------------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Verdict:
+    allowed: bool
+    complete: bool             # every filter ran over all the text; False refuses (fail closed)
+    filters: tuple = ()        # the filters that matched, e.g. ("sdp",); never the words
+    detail: str = ""           # no user text in here
+
+
+@runtime_checkable
+class Guardrail(Protocol):
+    name: str
+    max_characters: int        # longer text is refused before the check
+
+    async def check(self, text: str, *, direction: Literal["request", "response"], team: str,
+                    rule_set=None) -> Verdict: ...                   # may raise: any raise refuses
+
+
+# ---- 3. identity --------------------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Principal:
+    subject: str
+    email: str = None
+    groups: tuple = ()
+    kind: Literal["person", "agent", "service"] = "person"
+
+
+@runtime_checkable
+class Identity(Protocol):
+    name: str
+
+    def verify(self, token: str, audience: str) -> Principal: ...    # raises Unauthenticated
+
+
+# ---- 4. cost sink -------------------------------------------------------------------------------------------------------
+@runtime_checkable
+class CostSink(Protocol):
+    name: str
+
+    def write(self, record: Mapping) -> None: ...                     # write_cost() wraps it: never raises into a call
+
+    def query(self, *, team=None, task_prefix=None, since=None) -> Iterable: ...
+
+
+# ---- 5. evidence store --------------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class EvidenceRef:
+    alias: str
+    run_id: str                # "<utc>-<settings digest>"
+    uri: str
+
+
+@runtime_checkable
+class EvidenceStore(Protocol):
+    name: str
+
+    def log_dir(self, alias: str, run_id: str) -> str: ...            # where Inspect writes (gs://, file://)
+
+    def put(self, alias: str, run_id: str, files: Mapping) -> EvidenceRef: ...   # raises EvidenceExists
+
+    def list(self, alias=None) -> Iterable: ...
+
+    def get(self, uri: str) -> bytes: ...
+
+
+PROTOCOLS = {"model_provider": ModelProvider, "guardrail": Guardrail, "identity": Identity, "cost_sink": CostSink,
+             "evidence_store": EvidenceStore}
+
+
+# ---- the registry -------------------------------------------------------------------------------------------------------
+# the adapters that ship with onedoorai, as pyproject.toml registers them; also found where the package runs from its source
+# (the gateway image puts src/onedoorai on the path without installing it)
+BUILT_IN = {
+    "model_provider": {"vertex": "onedoorai.adapters.model_provider.vertex:Vertex"},
+    "guardrail": {"model-armor": "onedoorai.adapters.guardrail.model_armor:ModelArmor"},
+    "identity": {"google": "onedoorai.adapters.identity.google:GoogleIdentity"},
+    "cost_sink": {"bigquery": "onedoorai.adapters.cost_sink.bigquery:BigQuery"},
+    "evidence_store": {"gcs": "onedoorai.adapters.evidence_store.gcs:CloudStorage"},
+}
+
+
+def installed(kind):
+    """{name: entry point} of the adapters of one kind in this environment: the built-in ones and every package's."""
+    if kind not in KINDS:
+        raise SettingsError(f"'{kind}' is not a kind of adapter (kinds: {', '.join(KINDS)})")
+    found = {n: EntryPoint(n, v, KINDS[kind]) for n, v in BUILT_IN[kind].items()}
+    found.update({e.name: e for e in entry_points(group=KINDS[kind])})
+    return found
+
+
+def chosen(adapters=None):
+    """{kind: (name, settings)} from a catalogue's `adapters:` block; a kind not named gets the default. A value is a
+    name ("gcs") or a mapping with a name and the adapter's settings ({name: gcs, bucket: ...})."""
+    out = {k: (n, {}) for k, n in DEFAULTS.items()}
+    for kind, value in (adapters or {}).items():
+        if isinstance(value, Mapping):
+            out[kind] = (value.get("name"), {k: v for k, v in value.items() if k != "name"})
+        else:
+            out[kind] = (value, {})
+    return out
+
+
+def problems(adapters=None):
+    """Reasons the settings' adapters cannot be served here: the same rule as the settings rules (core/settings), against
+    what is installed in this environment rather than in the pinned release."""
+    reasons = []
+    for kind, (name, _) in chosen(adapters).items():
+        if kind not in KINDS:
+            reasons.append(f"catalogue: adapters.{kind} is not a kind of adapter (kinds: {', '.join(KINDS)})")
+            continue
+        have = installed(kind)
+        if name not in have:
+            reasons.append(f"catalogue: adapters.{kind} '{name}' is not installed (installed: {', '.join(sorted(have)) or 'none'})")
+    return reasons
+
+
+def load(kind, name=None, **settings):
+    """An instance of the named adapter (default: the kind's default), made with its settings. Refuses a name that is not
+    installed, and a class that does not meet its kind's interface."""
+    name = name or DEFAULTS[kind]
+    have = installed(kind)
+    if name not in have:
+        raise SettingsError(f"no {kind} adapter '{name}' is installed (installed: {', '.join(sorted(have)) or 'none'})")
+    adapter = have[name].load()(**settings)
+    if not isinstance(adapter, PROTOCOLS[kind]):
+        raise SettingsError(f"the {kind} adapter '{name}' does not meet the {kind} interface")
+    if getattr(adapter, "name", None) != name:
+        raise SettingsError(f"the {kind} adapter registered as '{name}' calls itself '{getattr(adapter, 'name', None)}'")
+    return adapter
+
+
+# ---- what the core enforces ---------------------------------------------------------------------------------------------
+GUARD_SECONDS = 10.0
+
+
+def _refused(adapter, why):
+    return Verdict(allowed=False, complete=False, filters=(), detail=f"{getattr(adapter, 'name', 'guardrail')}: {why}")
+
+
+async def guard(adapter, text, *, direction, team, rule_set=None, timeout=GUARD_SECONDS):
+    """Asks a guardrail about one text and fails closed: the Verdict to act on is allowed only when the adapter answered
+    in time, with a Verdict, for a complete check, and allowed it."""
+    if len(text or "") > int(getattr(adapter, "max_characters", 0) or 0):
+        return _refused(adapter, f"{len(text or '')} characters; at most {getattr(adapter, 'max_characters', 0)} can be checked")
+    try:
+        verdict = await asyncio.wait_for(adapter.check(text, direction=direction, team=team, rule_set=rule_set), timeout)
+    except asyncio.TimeoutError:
+        return _refused(adapter, f"no answer in {timeout:g} s")
+    except Exception as e:  # any raise refuses: no check, no call
+        return _refused(adapter, f"the check failed ({type(e).__name__})")
+    if not isinstance(verdict, Verdict):
+        return _refused(adapter, "the answer is not a verdict")
+    if not verdict.complete:
+        return Verdict(allowed=False, complete=False, filters=verdict.filters, detail=verdict.detail or "the check was not complete")
+    return verdict
+
+
+def refusal(adapter_name, verdict):
+    """The refusal's words: they say "blocked" and name the adapter and the filters (or why), never the caller's words."""
+    parts = list(verdict.filters) + ([verdict.detail] if not verdict.complete and verdict.detail else [])
+    return f"Content blocked by {adapter_name}" + (f" ({adapter_name}: {', '.join(parts)})" if parts else "")
+
+
+FAILED_WRITES = {"count": 0}
+
+
+def write_cost(sink, record):
+    """Gives one usage record to a cost sink. Never raises: a logging fault must not stop traffic. A failure is counted and
+    written as one line on stderr, for the alert."""
+    try:
+        sink.write(record)
+        return True
+    except Exception as e:
+        FAILED_WRITES["count"] += 1
+        print(json.dumps({"message": "llm cost sink failed", "severity": "ERROR", "sink": getattr(sink, "name", "?"),
+                          "error": type(e).__name__, "failures": FAILED_WRITES["count"]}), file=sys.stderr, flush=True)
+        return False

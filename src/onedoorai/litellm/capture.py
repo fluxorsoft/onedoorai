@@ -9,7 +9,7 @@ import os
 
 from litellm.integrations.custom_logger import CustomLogger
 
-from .armor import everything, team_of
+from .text import everything, team_of
 
 TEAMS = set(json.loads(os.environ.get("CAPTURE_TEAMS") or "[]"))
 LIMIT = 100_000  # characters per line: Cloud Logging takes up to 256 KB an entry

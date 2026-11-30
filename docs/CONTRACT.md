@@ -135,6 +135,7 @@ reads only schema 2 refuses them rather than ignoring them:
 | catalogue model | `suites`, `replaced_by`, `price: {input, output}` (USD per million tokens), `context_length`, `output_tokens` | the suites it must pass; its replacement; facts for evaluators |
 | team model | `suite` | the team's own suite for this model, run in addition to the model's suites |
 | eval team | `eval_keys: {candidate, judge, redteam}` | each `{models: "*candidates" or [the team's models], budget_usd}`, made by the key step |
+| catalogue | `adapters: {model_provider, guardrail, identity, cost_sink, evidence_store}` | the adapter of each kind, by name (`gcs`) or `{name, ...settings}`; a kind not named gets the Google Cloud adapter (`vertex`, `model-armor`, `google`, `bigquery`, `gcs`), as before. A name this release does not install is refused |
 
 The rules a plan checks, each refusal naming its reason:
 

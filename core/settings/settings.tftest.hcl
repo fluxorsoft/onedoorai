@@ -135,7 +135,7 @@ run "schema_2_settings_have_nothing_new" {
     dir = "./testdata/people"
   }
   assert {
-    condition     = output.evals == null && output.eval_keys == {} && output.candidates == {} && length(output.errors) == 0
+    condition     = output.evals == null && output.eval_keys == {} && output.candidates == {} && output.adapters.guardrail == "model-armor" && length(output.errors) == 0
     error_message = "a schema 2 catalogue must read exactly as before"
   }
 }
@@ -149,6 +149,42 @@ run "a_new_judge_makes_every_summary_stale" {
   assert {
     condition = alltrue([for w in ["model 'gemini-3.5-flash' is approved without passing evidence", "support/chat: its own suite has no passing evidence"] :
     anytrue([for e in output.errors : strcontains(e, w)])]) && length(output.errors) == 2
+    error_message = join("\n", output.errors)
+  }
+}
+
+run "adapters_are_chosen_by_name" {
+  command = plan
+  variables {
+    dir = "./testdata/adapters"
+  }
+  assert {
+    condition     = length(output.errors) == 0 && output.adapters == { model_provider = "vertex", guardrail = "model-armor", identity = "google", cost_sink = "bigquery", evidence_store = "gcs" }
+    error_message = jsonencode([output.errors, output.adapters])
+  }
+}
+
+run "an_adapter_not_installed_is_refused" {
+  command = plan
+  variables {
+    dir = "./testdata/adapters-broken"
+  }
+  expect_failures = [output.teams, output.deployments]
+  assert {
+    condition = alltrue([for w in ["adapters.guardrail 'presidio' is not installed in this release", "adapters.evidence_store 's3' is not installed", "adapters.vector_store is not a kind of adapter"] :
+    anytrue([for e in output.errors : strcontains(e, w)])]) && length(output.errors) == 3
+    error_message = join("\n", output.errors)
+  }
+}
+
+run "adapters_need_schema_3" {
+  command = plan
+  variables {
+    dir = "./testdata/adapters-schema2"
+  }
+  expect_failures = [output.teams, output.deployments]
+  assert {
+    condition     = anytrue([for e in output.errors : strcontains(e, "adapters needs schema: 3")])
     error_message = join("\n", output.errors)
   }
 }

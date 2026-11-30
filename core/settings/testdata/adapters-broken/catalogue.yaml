@@ -1,0 +1,12 @@
+# Adapters this release does not install, and a kind that does not exist: refused, each with its reason.
+schema: 3
+key_maker: litellm
+adapters:
+  guardrail: presidio
+  evidence_store: {name: s3, bucket: b}
+  vector_store: chroma
+models:
+  gemini-3.5-flash: {locations: [eu], review_by: "2099-01-01"}
+residency:
+  eu: {locations: [eu]}
+limits: {max_monthly_usd: 100, max_key_days: 90}

@@ -19,7 +19,20 @@ locals {
   schema    = try(local.catalogue.schema, 1)
   readable  = 3 # the newest settings schema this version reads
   clouds    = ["gcp"]
-  providers = ["vertex"]
+  providers = local.installed_adapters.model_provider
+
+  # adapters (schema 3): the ones installed in this release, by kind; the same names as the entry points in pyproject.toml
+  # (tests/test_adapters.py keeps the two lists equal). A kind not named in the catalogue gets the Google Cloud adapter.
+  installed_adapters = {
+    model_provider = ["vertex"]
+    guardrail      = ["model-armor"]
+    identity       = ["google"]
+    cost_sink      = ["bigquery"]
+    evidence_store = ["gcs"]
+  }
+  default_adapters = { model_provider = "vertex", guardrail = "model-armor", identity = "google", cost_sink = "bigquery", evidence_store = "gcs" }
+  adapters_given   = try(local.catalogue.adapters, {})
+  adapter_names    = try({ for k, v in local.adapters_given : k => try(tostring(v), tostring(v.name), "") }, {})
 
   # people with a personal key (the developers' door): a handle from the address names their key and their secret
   members = { for t, v in local.whole : t => [for m in try(v.members, []) : {
@@ -130,6 +143,10 @@ locals {
 
   eval_errors = concat(
     local.schema < 3 && local.evals != null ? ["catalogue: evals needs schema: 3"] : [],
+    local.schema < 3 && can(local.catalogue.adapters) ? ["catalogue: adapters needs schema: 3"] : [],
+    can(keys(local.adapters_given)) ? [] : ["catalogue: adapters is {kind: name}, or {kind: {name, ...}}"],
+    [for k, n in local.adapter_names : "catalogue: adapters.${k} is not a kind of adapter (kinds: ${join(", ", keys(local.installed_adapters))})" if !contains(keys(local.installed_adapters), k)],
+    [for k, n in local.adapter_names : "catalogue: adapters.${k} '${n}' is not installed in this release (installed: ${join(", ", local.installed_adapters[k])})" if contains(keys(local.installed_adapters), k) && !contains(try(local.installed_adapters[k], []), n)],
     flatten([for m, c in local.catalogue.models : "catalogue: model '${m}' sets ${join(", ", [for f in local.new_model_fields : f if can(c[f])])}, which need schema: 3" if local.schema < 3 && anytrue([for f in local.new_model_fields : can(c[f])])]),
     [for t, v in local.whole : "${t}: eval_keys need schema: 3" if local.schema < 3 && can(v.eval_keys)],
     [for k, m in local.models : "${k}: a model's own suite needs schema: 3" if local.schema < 3 && m.suite != null],
@@ -301,6 +318,11 @@ output "evals" {
     } }
     team_models = { for k, m in local.models : "${m.team}-${m.alias}" => { model = m.model, suite = m.suite, digest = local.alias_digest[k] } if m.suite != null }
   }
+}
+
+# the adapter of each kind the settings choose (schema 3; the Google Cloud adapters when not named)
+output "adapters" {
+  value = merge(local.default_adapters, { for k, n in local.adapter_names : k => n if contains(keys(local.installed_adapters), k) })
 }
 
 # each team's eval keys for the key step: {team: {role: {name, models (gateway model names), budget_usd}}}

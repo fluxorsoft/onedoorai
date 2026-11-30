@@ -23,14 +23,18 @@ jobs:
         run: |
           python3 -m pip install -q pyyaml==6.0.2
           python3 -m unittest discover -s gateways/litellm/gateway/tests
-      - name: The key step
-        run: python3 -m unittest discover -s tests
+      - name: The key step, the evidence, and the adapters' conformance (pretend services)
+        run: |
+          python3 -m pip install -q google-auth==2.40.3 cryptography==50.0.2
+          python3 -m unittest discover -s tests 2>&1 | tee unit.txt
+          grep -q "^OK" unit.txt && ! grep -q "google-auth and cryptography are not installed" unit.txt
       - name: The onedoorai package builds, installs and runs
         run: |
           python3 -m pip install -q build==1.2.2.post1
           python3 -m build --wheel --outdir dist . > build.txt || { cat build.txt; exit 1; }
           python3 -m venv /tmp/w && /tmp/w/bin/pip install -q dist/onedoorai-*.whl
           /tmp/w/bin/onedoorai --version
+          /tmp/w/bin/python -c "from importlib.metadata import entry_points as e; from onedoorai.core.adapters import BUILT_IN as b, KINDS as k; assert {x: {p.name: p.value for p in e(group=g)} for x, g in k.items()} == b"
           ! /tmp/w/bin/onedoorai admin 2> err.txt && grep -q "address is needed" err.txt
       - name: The Inspect plug-in tags every call of a sample (onedoorai[inspect], a pretend door)
         run: |

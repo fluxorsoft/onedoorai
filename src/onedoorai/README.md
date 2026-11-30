@@ -15,10 +15,12 @@ pip install "onedoorai[inspect]" # the Inspect plug-in: each sample's id on ever
 | | |
 |---|---|
 | `onedoorai admin --url https://...` | A local door to the gateway's admin service: adds your Google identity, then open http://127.0.0.1:9000/ui/ |
-| `onedoorai.litellm.armor.FullArmor` | A Model Armor guardrail that reads every message and every answer, or refuses the call |
+| `onedoorai.adapters.guardrail.model_armor.FullArmor` | A Model Armor guardrail that reads every message and every answer, or refuses the call (also still at `onedoorai.litellm.armor`) |
 | `onedoorai.litellm.guard` | The request filter that sees the raw request before LiteLLM does |
 | `onedoorai.litellm.usage` | One usage record per call, never the words |
 | `onedoorai.inspect` | The Inspect plug-in (loaded by Inspect; `INSPECT_REQUIRED_HOOKS=onedoorai/onedoorai_correlation`) and catalogue prices for Inspect |
+| `onedoorai.core.adapters` | The adapter interface: model provider, guardrail, identity, cost sink and evidence store, found by entry points (`onedoorai.<kind>`); fail closed enforced by the core |
+| `onedoorai.adapters` | The Google Cloud adapters: `vertex`, `model-armor`, `google` (ID tokens and IAP), `bigquery`, `gcs` (write-once evidence) |
 | `onedoorai.evidence` | The evidence summary and suite digest that the settings rules check before a model is approved |
 
 Apache 2.0. Not affiliated with BerriAI or Google.

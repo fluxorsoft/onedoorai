@@ -1,0 +1,12 @@
+# Adapters chosen by name (schema 3): the Google Cloud ones, written out; any kind not named gets the same default.
+schema: 3
+key_maker: litellm
+adapters:
+  guardrail: model-armor
+  cost_sink: bigquery
+  evidence_store: {name: gcs, bucket: your-evidence-bucket}
+models:
+  gemini-3.5-flash: {locations: [eu], review_by: "2099-01-01"}
+residency:
+  eu: {locations: [eu]}
+limits: {max_monthly_usd: 100, max_key_days: 90}

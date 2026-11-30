@@ -28,6 +28,23 @@ inspect = ["inspect_ai>=0.3.292,<0.3.300"]
 [project.entry-points.inspect_ai]
 onedoorai = "onedoorai.inspect._registry"
 
+# The adapters (onedoorai.core.adapters): one group per kind, chosen in the catalogue by name. core/settings lists the
+# same names as installed in this release (tests/test_adapters.py keeps the two equal).
+[project.entry-points."onedoorai.model_provider"]
+vertex = "onedoorai.adapters.model_provider.vertex:Vertex"
+
+[project.entry-points."onedoorai.guardrail"]
+model-armor = "onedoorai.adapters.guardrail.model_armor:ModelArmor"
+
+[project.entry-points."onedoorai.identity"]
+google = "onedoorai.adapters.identity.google:GoogleIdentity"
+
+[project.entry-points."onedoorai.cost_sink"]
+bigquery = "onedoorai.adapters.cost_sink.bigquery:BigQuery"
+
+[project.entry-points."onedoorai.evidence_store"]
+gcs = "onedoorai.adapters.evidence_store.gcs:CloudStorage"
+
 [project.scripts]
 onedoorai = "onedoorai.cli:main"
 

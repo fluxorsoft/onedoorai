@@ -1,0 +1,8 @@
+# An adapters block in a schema 2 catalogue: refused, so an older gateway never ignores it.
+schema: 2
+adapters: {guardrail: model-armor}
+models:
+  gemini-3.5-flash: {locations: [eu], review_by: "2099-01-01"}
+residency:
+  eu: {locations: [eu]}
+limits: {max_monthly_usd: 100, max_key_days: 90}

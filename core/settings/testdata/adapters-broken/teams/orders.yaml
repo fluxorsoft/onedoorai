@@ -1,0 +1,10 @@
+owner: orders-leads@example.com
+project: orders-project-id
+residency: eu
+models:
+  chat: {model: gemini-3.5-flash, locations: [eu]}
+budget_monthly_usd: 10
+limits: {rpm: 60, tpm: 100000}
+keys: [1]
+key_days: 30
+app_service_account: llm-app
