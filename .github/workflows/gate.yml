@@ -1,0 +1,133 @@
+# The eval gate, started from GitHub; it runs inside the network, as a mode of the runner job (MODE=gate), with the eval
+# keys the runner reads from Secret Manager. GitHub holds no key: it starts the job, copies the summaries the gate wrote
+# next to its evidence, and opens the bot pull request with its own token.
+#
+# Needs eval_gate in the platform settings (the evidence bucket, and a runner image with the gate), settings schema 3 with
+# an evals block, and the change already deployed (the runner tests the settings it was built with): an onboarding
+# repository calls this after `deploy` with action `settings`. The caller grants contents: write and pull-requests: write,
+# and its repository allows GitHub Actions to open pull requests. Pull requests opened with the workflow token start no
+# other workflow: the approval PR that follows is planned as usual.
+name: gate
+on:
+  workflow_dispatch:
+    inputs:
+      aliases:
+        description: "Catalogue models, <team>/<alias>, or 'candidates'; empty: what changed since base"
+        type: string
+        default: ""
+      base:
+        description: "A git ref: test what changed in the settings since it"
+        type: string
+        default: "HEAD~1"
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+        description: "The gateway release, for example v1.1.3"
+      gateway_repository:
+        type: string
+        default: fluxorsoft/onedoorai
+      environment:
+        type: string
+        default: gateway
+      aliases:
+        type: string
+        default: ""
+      base:
+        type: string
+        default: "HEAD~1"
+      pull_request:
+        type: boolean
+        default: true
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: gateway # never at the same time as a deploy
+  cancel-in-progress: false
+env:
+  PROJECT: ${{ vars.GCP_PROJECT }}
+  NAME: llmgw
+  REGION: ${{ vars.GCP_REGION || 'europe-west2' }}
+  SETTINGS: ${{ inputs.version && 'org' || '.' }}
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    environment: ${{ (inputs.version && format('{0}', inputs.environment)) || (!inputs.version && 'gateway') || '' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.version && inputs.gateway_repository || github.repository }}
+          ref: ${{ inputs.version || github.ref }}
+          path: gw
+      - name: The organisation's settings
+        if: inputs.version
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: org
+          fetch-depth: 0 # the diff against base
+      - name: What the change must be tested for (from the settings alone)
+        id: plan
+        env:
+          ALIASES: ${{ inputs.aliases }}
+          BASE: ${{ inputs.base }}
+        run: |
+          python3 -m venv /tmp/g && /tmp/g/bin/pip install -q pyyaml==6.0.2 && /tmp/g/bin/pip install -q --no-deps ./gw
+          root="$( [ -d org ] && echo org || echo gw )"
+          settings="$( [ -d org ] && echo settings || echo "${SETTINGS_DIR:-settings/example}" )"
+          if [ -n "$ALIASES" ]; then what=(--aliases "$ALIASES"); else what=(--base "$BASE"); fi
+          (cd "$root" && /tmp/g/bin/onedoorai gate --settings "$settings" "${what[@]}" --list) > subjects.json
+          jq . subjects.json | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "aliases=$(jq -r '[.[].subject] | join(",")' subjects.json)" >> "$GITHUB_OUTPUT"
+          echo "run_id=$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
+          echo "root=$root" >> "$GITHUB_OUTPUT"
+          echo "settings=$settings" >> "$GITHUB_OUTPUT"
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        if: steps.plan.outputs.aliases != ''
+        with:
+          workload_identity_provider: ${{ vars.GCP_PROVIDER }}
+          service_account: ${{ vars.GCP_IDENTITY }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        if: steps.plan.outputs.aliases != ''
+      - name: The gate, inside the network (the runner job, MODE=gate)
+        id: gate
+        if: steps.plan.outputs.aliases != ''
+        env:
+          ALIASES: ${{ steps.plan.outputs.aliases }}
+          RUN_ID: ${{ steps.plan.outputs.run_id }}
+        run: |
+          # ^@^ makes @ the separator, so the comma-separated list stays one value
+          code=0
+          gcloud run jobs execute "$NAME-config" --project="$PROJECT" --region="$REGION" --task-timeout=3600s --wait \
+            --update-env-vars="^@^MODE=gate@GATE_ALIASES=$ALIASES@GATE_RUN_ID=$RUN_ID@GATE_COMMIT=$GITHUB_SHA" || code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: The summaries the gate stored
+        if: steps.plan.outputs.aliases != ''
+        env:
+          RUN_ID: ${{ steps.plan.outputs.run_id }}
+        run: |
+          bucket="$PROJECT-$NAME-evidence"
+          mkdir -p summaries
+          for u in $(gcloud storage ls "gs://$bucket/evidence/**" | grep "/$RUN_ID/summary/" || true); do
+            rel="${u#gs://$bucket/}"
+            mkdir -p "summaries/$(dirname "$rel")" && gcloud storage cp -q "$u" "summaries/$rel"
+          done
+          find summaries -name '*.json' -exec jq -c '{subject, verdict, evidence}' {} \; | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The bot pull request with the summaries
+        if: steps.plan.outputs.aliases != '' && inputs.pull_request != false && hashFiles('summaries/**/*.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.plan.outputs.run_id }}
+          ROOT: ${{ steps.plan.outputs.root }}
+          SETTINGS_FOLDER: ${{ steps.plan.outputs.settings }}
+        run: cd "$ROOT" && /tmp/g/bin/onedoorai gate pr --from "$GITHUB_WORKSPACE/summaries" --settings "$SETTINGS_FOLDER" --run-id "$RUN_ID" --base "${GITHUB_REF_NAME:-main}"
+      - name: The gate's verdict
+        if: steps.plan.outputs.aliases != ''
+        run: |
+          [ "${{ steps.gate.outputs.code }}" = 0 ] || { echo "::error::the eval gate did not pass (see the runner job's log: llm eval gate)"; exit 1; }

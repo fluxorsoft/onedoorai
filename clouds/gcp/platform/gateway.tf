@@ -387,6 +387,13 @@ resource "google_cloud_run_v2_job" "runner" {
             value = env.value
           }
         }
+        dynamic "env" {
+          for_each = local.gate_env # eval_gate: only then (evals.tf)
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
         image = var.images.runner
         resources {
           limits = { cpu = "1", memory = "2Gi" }

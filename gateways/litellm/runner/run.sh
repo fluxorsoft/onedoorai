@@ -5,6 +5,19 @@ fail() {
   echo "{\"severity\":\"ERROR\",\"message\":\"config run failed\",\"mode\":\"${MODE:-plan}\",\"why\":\"$1\"}"
   exit 1
 }
+if [ "${MODE:-plan}" = gate ]; then
+  # the eval gate (eval_gate): no admin service and no Terraform; the eval keys are read from Secret Manager by this job's
+  # own identity. PYTHONPATH is emptied so the installed package is used: Inspect names the plug-in's hook after it.
+  PYTHONPATH= python -c "import inspect_ai, onedoorai.gate" 2>/dev/null || fail "this runner image has no eval gate (build it with GATE=on)"
+  if [ -n "${LLM_CA_PEM:-}" ]; then # a private certificate authority for the door
+    cat /etc/ssl/certs/ca-certificates.crt > /tmp/ca.pem && printf '%s\n' "$LLM_CA_PEM" >> /tmp/ca.pem && export SSL_CERT_FILE=/tmp/ca.pem
+  fi
+  PYTHONPATH= python -m onedoorai gate --settings "${GATE_SETTINGS:-/repo/settings/current}" --keys secret-manager
+  code=$?
+  [ "$code" = 0 ] && exit 0
+  [ "$code" = 1 ] && fail "the eval gate: a score is below its threshold"
+  fail "the eval gate gave no verdict"
+fi
 cat > /tmp/terraformrc <<EOF
 provider_installation {
   filesystem_mirror { path = "/providers" }
@@ -13,7 +26,7 @@ EOF
 export TF_CLI_CONFIG_FILE=/tmp/terraformrc
 python -m onedoorai admin &
 for i in $(seq 1 60); do
-  wget -q -O /dev/null http://127.0.0.1:9000/health/liveliness && break
+  python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:9000/health/liveliness', timeout=5)" 2>/dev/null && break
   [ "$i" = 60 ] && fail "the admin service did not answer"
   sleep 3
 done
@@ -45,5 +58,5 @@ case "${MODE:-plan}" in
     [ "$code" = 2 ] && fail "the keys differ from the settings"
     [ "$code" = 0 ] || fail "the key step"
     ;;
-  *) fail "MODE is plan, apply, audit, budgets, pricecheck, probe or destroy" ;;
+  *) fail "MODE is plan, apply, audit, budgets, pricecheck, probe, gate or destroy" ;;
 esac

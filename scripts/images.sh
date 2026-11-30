@@ -10,10 +10,15 @@ cosign verify "$base" \
   --certificate-oidc-issuer="https://token.actions.githubusercontent.com" > /dev/null
 echo "signature verified: $base" >&2
 tag="$(git rev-parse --short HEAD)-${GITHUB_RUN_ID:-local}"
+# RUNNER_GATE=on (eval_gate in the platform settings): the runner image also holds the eval gate (onedoorai[inspect])
+gate=()
+if [ "${RUNNER_GATE:-off}" = on ]; then
+  gate=(--build-arg GATE=on --build-arg BASE=python:3.13-slim --build-arg "GATE_PACKAGES=${GATE_PACKAGES:-}")
+fi
 build() {
   case "$1" in
     gateway) docker build -q --build-arg "LITELLM_IMAGE=$base" -t "$REPO/gateway:$tag" -f gateways/litellm/gateway/Dockerfile . ;;
-    runner) docker build -q --build-arg "SETTINGS_DIR=$SETTINGS_DIR" -t "$REPO/runner:$tag" -f gateways/litellm/runner/Dockerfile . ;;
+    runner) docker build -q --build-arg "SETTINGS_DIR=$SETTINGS_DIR" "${gate[@]}" -t "$REPO/runner:$tag" -f gateways/litellm/runner/Dockerfile . ;;
     app) docker build -q -t "$REPO/app:$tag" apps ;;
   esac
 }

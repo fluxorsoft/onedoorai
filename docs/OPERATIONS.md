@@ -67,6 +67,28 @@ alert when they differ by more than 10 per cent. A billing administrator turns t
 `price_check.billing_export`. The bill also counts Vertex AI use that does not pass the gateway (RAG Engine's own
 embeddings, for example): such a team always differs, and the alert is for a change.
 
+## The eval gate (`eval_gate`)
+
+Off by default; since 1.1.3. With `"eval_gate": {"days": 365}` in the platform settings (`lock: true` locks the
+retention policy for good), and settings schema 3 with an `evals:` block:
+
+- **Where it runs.** As a mode of the runner job (`MODE=gate`), inside the network, so it reaches the internal door.
+  GitHub only starts it (`.github/workflows/gate.yml`, called by an onboarding repository after a settings deploy, or
+  run by hand) and holds no key.
+- **The image.** The deploy builds the runner with the gate (`GATE=on`: `onedoorai[inspect]` on a Debian base, as
+  Inspect's libraries have no Alpine builds). Packages the suites need, such as `inspect_evals`, go in `GATE_PACKAGES`.
+  Without `eval_gate` the runner image is as before.
+- **Keys.** The runner reads `llm-eval-key-candidate` and `llm-eval-key-judge` from the eval team's project with its own
+  identity, the only one allowed (the key step writes them). They never leave the job.
+- **Evidence.** The bucket `<project>-<name>-evidence`: the runner may create and read objects, never delete them; the
+  retention policy keeps each unchanged for `days`; objects are written only if not already there. The `.eval` logs
+  hold the suites' prompts and answers: use synthetic or approved data, and give readers the same care as kept words.
+- **The bot PR.** The workflow copies the run's summaries from the bucket and opens a PR with them (its own token; the
+  repository must allow GitHub Actions to open pull requests). Approval is the next PR, `status: approved`.
+- **Runs.** `gcloud run jobs execute <name>-config --task-timeout=3600s --update-env-vars="^@^MODE=gate@GATE_ALIASES=candidates@GATE_RUN_ID=<id>"`.
+  The job's log has one line per subject, `llm eval gate`, with the verdict and the evidence's address; a failed or
+  inconclusive gate fails the job (`config run failed`).
+
 ## Old spend records (`spend_log_days`)
 
 LiteLLM's own retention deletes spend rows older than this many days. The usage record in BigQuery keeps everything.

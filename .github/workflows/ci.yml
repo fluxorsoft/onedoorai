@@ -28,6 +28,7 @@ jobs:
           python3 -m pip install -q google-auth==2.40.3 cryptography==50.0.2
           python3 -m unittest discover -s tests 2>&1 | tee unit.txt
           grep -q "^OK" unit.txt && ! grep -q "google-auth and cryptography are not installed" unit.txt
+          python3 scripts/levels.py check
       - name: The onedoorai package builds, installs and runs
         run: |
           python3 -m pip install -q build==1.2.2.post1
@@ -55,6 +56,8 @@ jobs:
           done
       - name: The settings' rules
         run: terraform -chdir=core/settings test -no-color
+      - name: The platform plans with every switch off and on (pretend providers)
+        run: terraform -chdir=clouds/gcp/platform test -no-color
       - name: The example settings pass
         run: terraform -chdir=core/settings plan -input=false -no-color -var dir=../../settings/example > /dev/null
       - name: The onboarding template's settings pass (schema 2, no warning)
@@ -121,6 +124,15 @@ jobs:
         run: GATEWAY=http://127.0.0.1:8080 python3 gateways/litellm/gateway/tests/integration/test_tool_traffic.py
       - name: The developers' door
         run: GATEWAY=http://127.0.0.1:8080 DEVELOPER=http://127.0.0.1:8081 GOOGLE=http://127.0.0.1:9100 python3 gateways/litellm/gateway/tests/integration/test_developer_door.py
+      - name: The runner image with the eval gate (GATE=on) builds, and the gate plans in it
+        run: |
+          docker build -q --build-arg GATE=on --build-arg BASE=python:3.13-slim --build-arg SETTINGS_DIR=core/settings/testdata/evals             -t runner:gate -f gateways/litellm/runner/Dockerfile . > /dev/null
+          docker run --rm --entrypoint sh runner:gate -c 'PYTHONPATH= python -m onedoorai gate --settings /repo/settings/current --list' | tee gate.json
+          jq -e '.[0].alias == "evals-next"' gate.json > /dev/null
+          docker run --rm -e MODE=gate runner:gate | tee gate-run.txt || true
+          grep -q "the door's address is needed" gate-run.txt
+          docker build -q -t runner:plain -f gateways/litellm/runner/Dockerfile . > /dev/null
+          docker run --rm -e MODE=gate runner:plain | grep -q "this runner image has no eval gate"
       - name: What the gateway said
         if: failure()
         run: docker logs gateway | tail -60; docker logs developer | tail -60

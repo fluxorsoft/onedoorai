@@ -36,6 +36,7 @@ run "every_switch_on" {
     db_replica         = true
     price_check        = { billing_export = "billing-project.billing_export.gcp_billing_export_v1_X" }
     audit_record       = { days = 30 }
+    eval_gate          = { days = 30 }
     check_tool_traffic = true
     canary             = { region = "europe-west1", gateway = "y@sha256:1111111111111111111111111111111111111111111111111111111111111111" }
     cmek_keys = {
@@ -63,4 +64,17 @@ run "promoted_copy_refused" {
     values = { instances = [{ name = "llmgw-abc123-copy", instance_type = "CLOUD_SQL_INSTANCE" }] }
   }
   expect_failures = [google_sql_database_instance.replica]
+}
+
+# The eval gate with governed-evaluation settings: the bucket, the runner's create and read rights, its settings
+run "eval_gate_on" {
+  command = plan
+  variables {
+    settings_dir = "../../../core/settings/testdata/evals"
+    eval_gate    = { days = 30 }
+  }
+  assert {
+    condition     = google_storage_bucket.evidence[0].retention_policy[0].retention_period == 2592000 && length(google_storage_bucket_iam_member.evidence) == 2
+    error_message = "the evidence bucket keeps every object, and the runner may only create and read"
+  }
 }

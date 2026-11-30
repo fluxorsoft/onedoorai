@@ -84,6 +84,15 @@ except for the fixes below.
   threshold, 2 no verdict (a run that did not finish, tagging off, the judge on the graded model, evidence not stored).
   A model is approved in two reviewed steps: candidate, then `status: approved` with a passing summary
   ([the eval gate](docs/EVALUATING.md#the-eval-gate-onedoorai-gate)).
+- **The gate in the runner job, off by default** (`eval_gate` in the platform settings): `MODE=gate` runs inside the
+  network with the eval keys the runner alone reads from Secret Manager; the evidence goes to a new write-once bucket
+  (retention policy; the runner may create and read only). GitHub only starts it (`.github/workflows/gate.yml`) and opens
+  the bot PR. Without `eval_gate`, the runner image and every plan are as in 1.1.2
+  ([operations](docs/OPERATIONS.md#the-eval-gate-eval_gate)).
+- **Adapter levels** (`adapters/<kind>/<name>/level.yaml`): written only from a live run's results
+  (`scripts/levels.py record`, the `levels` workflow); a release in which an adapter is called Certified without its own
+  live pass is refused by the publish workflow. Every adapter is at Community (conformance with pretend services) until
+  its live results are recorded.
 
 ## New in 1.1.2
 

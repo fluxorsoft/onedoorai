@@ -93,6 +93,8 @@ jobs:
         run: |
           # an onboarding repository keeps the platform's settings in a reviewed file
           if [ -f org/settings/platform.json ]; then PLATFORM_TFVARS="$(cat org/settings/platform.json)"; fi
+          # the eval gate (eval_gate) needs a runner image with onedoorai[inspect]
+          if jq -e '.eval_gate != null' <<< "$PLATFORM_TFVARS" > /dev/null; then echo "RUNNER_GATE=on" >> "$GITHUB_ENV"; fi
           gcloud auth configure-docker "$REPO_LOCATION-docker.pkg.dev" --quiet
           none="none@sha256:$(printf '0%.0s' $(seq 64))"
           jq --arg p "$PROJECT" --arg d "../../../$SETTINGS_DIR" --arg n "$none" \

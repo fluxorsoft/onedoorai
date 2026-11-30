@@ -229,3 +229,16 @@ variable "deletion_protection" {
   type    = bool
   default = true
 }
+
+variable "eval_gate" {
+  type = object({
+    days = optional(number, 365) # every evidence object is kept unchanged this long (the bucket's retention policy)
+    lock = optional(bool, false) # lock the retention policy: it can then never be shortened or removed (not even by you)
+  })
+  default     = null
+  description = "The eval gate as a mode of the runner job (MODE=gate, settings schema 3): eval suites through the door, evidence in a write-once bucket. The runner image must be built with GATE=on"
+  validation {
+    condition     = var.eval_gate == null || try(var.eval_gate.days >= 1, false)
+    error_message = "eval_gate.days is 1 or more."
+  }
+}
