@@ -10,6 +10,7 @@ permissions:
   id-token: write
 jobs:
   publish:
+    if: github.repository == 'fluxorsoft/onedoorai'  # the private dev repo never publishes
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
