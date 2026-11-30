@@ -75,7 +75,7 @@ run "a_candidate_is_only_for_eval_keys_and_approval_needs_evidence" {
   }
   assert {
     # the same digests as src/onedoorai/evidence.py (tests/test_evidence.py checks these values too)
-    condition     = output.evals.models["gemini-3.5-flash"].digest == "sha256:6927d0cf17b45e5bc75c4cb6ccae5413d5ad91dd26a48acdd366e230bbb4e5c2" && output.evals.team_models["support-chat"].digest == "sha256:b410b1a9cecab5560c7c2fa3547aa0aeac3a2458cd634d5669e431fd7291c116"
+    condition     = output.evals.models["gemini-3.5-flash"].digest == "sha256:d94a1263686416fca0ab4dd28258fa49d65c8f665b25bc156d82f531047be4fa" && output.evals.team_models["support-chat"].digest == "sha256:d1a12c27c5e4b876f841e537861c806c2a7ba445a657fc588938ba30e85a76f6"
     error_message = jsonencode(output.evals)
   }
   assert {
@@ -137,5 +137,18 @@ run "schema_2_settings_have_nothing_new" {
   assert {
     condition     = output.evals == null && output.eval_keys == {} && output.candidates == {} && length(output.errors) == 0
     error_message = "a schema 2 catalogue must read exactly as before"
+  }
+}
+
+run "a_new_judge_makes_every_summary_stale" {
+  command = plan
+  variables {
+    dir = "./testdata/evals-newjudge"
+  }
+  expect_failures = [output.teams, output.deployments, check.retiring_models]
+  assert {
+    condition = alltrue([for w in ["model 'gemini-3.5-flash' is approved without passing evidence", "support/chat: its own suite has no passing evidence"] :
+    anytrue([for e in output.errors : strcontains(e, w)])]) && length(output.errors) == 2
+    error_message = join("\n", output.errors)
   }
 }

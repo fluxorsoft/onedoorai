@@ -21,11 +21,16 @@ The summary (format 1). The gate writes it, from its evidence JSON, through a re
     "gateway_version": "1.1.3"
   }
 
-The suite digest is "sha256:" + the SHA-256 of the suites in Terraform's jsonencode form (keys sorted, no spaces,
-whole numbers without a decimal point, <, > and & escaped), so Terraform and Python compute the same value:
+The suite digest is "sha256:" + the SHA-256 of the suites and the judge in Terraform's jsonencode form (keys sorted, no
+spaces, whole numbers without a decimal point, <, > and & escaped), so Terraform and Python compute the same value:
 
-  a catalogue model:  {"suites": {<name>: <the suite's entries>, ...}}   (each name in the model's `suites`)
-  a team model:       {"suite": <the model's own suite entries>}
+  a catalogue model:  {"judge": J, "suites": {<name>: <the suite's entries>, ...}}   (each name in the model's `suites`)
+  a team model:       {"judge": J, "suite": <the model's own suite entries>}
+
+  J = {"alias": "<eval team>-<evals.judge>", "model": <the catalogue model the judge alias uses>}
+
+The judge is in the digest (founder, 30 November 2026): changing the judge alias, or moving the judge to another model,
+makes every summary stale, so each approved model is tested again with the new judge.
 """
 import hashlib
 import json
@@ -64,14 +69,27 @@ def terraform_json(value):
     raise TypeError(f"not a settings value: {type(value).__name__}")
 
 
-def suite_digest(catalogue, model=None, team_file=None, alias=None):
-    """The digest of a catalogue model's suites, or (with team_file and alias) of a team model's own suite."""
+def judge(catalogue, eval_team_file):
+    """The judge as the digest names it: {"alias": "<eval team>-<judge>", "model": <its catalogue model>}; None without
+    an evals block. eval_team_file is the eval team's file (settings/teams/<evals.team>.yaml)."""
+    evals = (catalogue or {}).get("evals")
+    if evals is None:
+        return None
+    name = evals.get("judge")
+    model = (((eval_team_file or {}).get("models") or {}).get(name) or {}).get("model")
+    return {"alias": f"{evals.get('team') or '-'}-{name or '-'}", "model": model}
+
+
+def suite_digest(catalogue, model=None, team_file=None, alias=None, eval_team_file=None):
+    """The digest of a catalogue model's suites, or (with team_file and alias) of a team model's own suite, with the
+    judge (from eval_team_file, the eval team's file)."""
+    j = judge(catalogue, eval_team_file)
     if alias is not None:
-        value = {"suite": ((team_file or {}).get("models") or {})[alias].get("suite")}
+        value = {"judge": j, "suite": ((team_file or {}).get("models") or {})[alias].get("suite")}
     else:
         named = ((catalogue.get("models") or {})[model].get("suites")) or []
         suites = (catalogue.get("evals") or {}).get("suites") or {}
-        value = {"suites": {n: suites.get(n) for n in named}}
+        value = {"judge": j, "suites": {n: suites.get(n) for n in named}}
     return "sha256:" + hashlib.sha256(terraform_json(value).encode("utf-8")).hexdigest()
 
 

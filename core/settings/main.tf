@@ -106,10 +106,12 @@ locals {
   }]
 
   # what approves a model: a passing evidence summary for its suites as they are now (src/onedoorai/evidence.py)
-  model_suites  = { for m, c in local.catalogue.models : m => try([for n in c.suites : tostring(n)], []) }
-  suites_ok     = { for m, c in local.catalogue.models : m => !can(c.suites) || can([for n in c.suites : tostring(n)]) }
-  model_digest  = { for m, c in local.catalogue.models : m => try("sha256:${sha256(jsonencode({ suites = { for n in local.model_suites[m] : n => local.suites[n] } }))}", null) }
-  alias_digest  = { for k, m in local.models : k => "sha256:${sha256(jsonencode({ suite = m.suite }))}" if m.suite != null }
+  model_suites = { for m, c in local.catalogue.models : m => try([for n in c.suites : tostring(n)], []) }
+  suites_ok    = { for m, c in local.catalogue.models : m => !can(c.suites) || can([for n in c.suites : tostring(n)]) }
+  # the digest covers the judge too (founder, 2026-11-30): a new judge alias, or the judge on another model, makes evidence stale
+  judge_digest  = local.evals == null ? null : { alias = "${coalesce(local.eval_team, "-")}-${coalesce(local.eval_judge, "-")}", model = local.judge_model }
+  model_digest  = { for m, c in local.catalogue.models : m => try("sha256:${sha256(jsonencode({ judge = local.judge_digest, suites = { for n in local.model_suites[m] : n => local.suites[n] } }))}", null) }
+  alias_digest  = { for k, m in local.models : k => "sha256:${sha256(jsonencode({ judge = local.judge_digest, suite = m.suite }))}" if m.suite != null }
   evidence      = { for m in keys(local.catalogue.models) : m => try(jsondecode(file("${var.dir}/evidence/${m}.json")), null) }
   team_evidence = { for k, m in local.models : k => try(jsondecode(file("${var.dir}/evidence/teams/${k}.json")), null) if m.suite != null }
   approved      = { for m in keys(local.catalogue.models) : m => try(local.evidence[m].format == 1 && local.evidence[m].model == m && local.evidence[m].suite_digest == local.model_digest[m] && local.evidence[m].verdict == "pass", false) }

@@ -2,7 +2,7 @@
   "format": 1,
   "subject": "support-chat",
   "model": "gemini-3.5-flash",
-  "suite_digest": "sha256:b410b1a9cecab5560c7c2fa3547aa0aeac3a2458cd634d5669e431fd7291c116",
+  "suite_digest": "sha256:d1a12c27c5e4b876f841e537861c806c2a7ba445a657fc588938ba30e85a76f6",
   "verdict": "pass",
   "evidence": "gs://your-evidence-bucket/example/evidence.json",
   "evidence_sha256": "0000000000000000000000000000000000000000000000000000000000000000",

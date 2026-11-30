@@ -64,7 +64,7 @@ except for the fixes below.
   keys in the eval team's file (`eval_keys:` candidate, judge, red team), made by the key step, never by hand. A
   candidate is callable only by the eval team's candidate and red-team keys. The plan refuses a judge that could grade
   itself, a suite that only matches strings without a stated reason, and `status: approved` without a passing evidence
-  summary for the suites as they are ([the contract](docs/CONTRACT.md#8-settings-versions)).
+  summary for the suites and the judge as they are: a new judge makes every summary stale ([the contract](docs/CONTRACT.md#8-settings-versions)).
 - **The Inspect plug-in, `pip install "onedoorai[inspect]"`**: every model call of an Inspect sample (the judge's too)
   carries the sample's own id as `X-Task-Id`, so each sample's usage records and cost join its `.eval` log. Loaded by
   Inspect itself; `INSPECT_REQUIRED_HOOKS=onedoorai/onedoorai_correlation` refuses a run without it. And

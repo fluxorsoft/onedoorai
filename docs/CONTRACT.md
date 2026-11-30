@@ -147,7 +147,9 @@ The rules a plan checks, each refusal naming its reason:
   needs `exact_only: "<reason>"`.
 - **Evidence before approval**: a model that says `status: approved` names its suites and has a summary
   `settings/evidence/<model>.json` that says pass for those suites as they are now (the suite digest); a team model with
-  its own `suite` has `settings/evidence/teams/<team>/<model>.json` for its catalogue model and suite. The summary's format
+  its own `suite` has `settings/evidence/teams/<team>/<model>.json` for its catalogue model and suite. The suite digest
+  covers the suites and the judge (the judge alias and the catalogue model it uses): changing a suite, a threshold, the
+  judge alias or the judge's model makes every summary stale, so approved models are tested again. The summary's format
   and the digest are defined in `src/onedoorai/evidence.py`. A model with no `status` needs no evidence.
 - **Eval key names** are `<team>_<role>` (`evals_candidate`): `_` is never in a team's name, so the name means nothing
   else, and it is valid in LiteLLM's key alias pattern and the filter's characters. Each key's secret is
