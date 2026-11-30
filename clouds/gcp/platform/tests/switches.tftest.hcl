@@ -66,11 +66,12 @@ run "promoted_copy_refused" {
   expect_failures = [google_sql_database_instance.replica]
 }
 
-# The eval gate with governed-evaluation settings: the bucket, the runner's create and read rights, its settings
+# The eval gate with schema 3 settings: the bucket, the runner's create and read rights. (The evals test settings name a
+# retiring model on purpose, a warning that a test plan counts as a failure, so the adapters settings are used here.)
 run "eval_gate_on" {
   command = plan
   variables {
-    settings_dir = "../../../core/settings/testdata/evals"
+    settings_dir = "../../../core/settings/testdata/adapters"
     eval_gate    = { days = 30 }
   }
   assert {

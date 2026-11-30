@@ -172,6 +172,15 @@ class PlanTest(unittest.TestCase):
 
         self.assertEqual(main(["--settings", str(DATA), "--list"]), 0)
 
+    def test_settings_without_governed_evaluation_have_nothing_to_gate(self):
+        from onedoorai.gate.cli import main
+
+        example = ROOT / "settings" / "example"
+        self.assertEqual(gplan.subjects(gplan.Settings.read(example), ["candidates"]), [])
+        self.assertEqual(main(["--settings", str(example)]), 0)  # nothing to test: no keys, no door needed
+        with self.assertRaises(gplan.PlanError):
+            gplan.subjects(gplan.Settings.read(example), ["gemini-3.5-flash"])
+
 
 # ---- the bot pull request -------------------------------------------------------------------------------------------
 class PullRequestTest(unittest.TestCase):

@@ -155,8 +155,10 @@ def subjects(settings, names=None, base=None):
     """The subjects to test. names: catalogue models or "<team>/<alias>"; "candidates" means every candidate. With base
     (the settings before the change) and no names: every candidate, every model whose suites or judge changed (its
     digest differs), and every team model with its own suite that is new or whose model or suite changed."""
-    if settings.evals is None:
-        raise PlanError("the catalogue has no evals block: nothing to gate")
+    if settings.evals is None:  # no governed evaluation in these settings: nothing needs evidence
+        if names and set(names) != {"candidates"}:
+            raise PlanError("the catalogue has no evals block: nothing to gate")
+        return []
     wanted = []
     if names:
         for n in names:
