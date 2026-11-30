@@ -7,7 +7,9 @@ The filter is an ASGI middleware, so it sees the raw request before LiteLLM does
 - messages are text in plain shapes, and tools are the app's own functions: a provider's tools (web search, opening an
   address, running code) would act from the provider's side, where this network's walls do not reach;
 - headers are kept by name, so LiteLLM's control headers never reach it;
-- the body passed on is rebuilt from the parsed one: the filter and LiteLLM can never read it differently.
+- the body passed on is rebuilt from the parsed one: the filter and LiteLLM can never read it differently;
+- with MODEL_INFO_ON=1, the apps' door also answers GET /v1/model/info for evaluators (Inspect reads it for context
+  windows and prices), cut down to the facts in MODEL_FACTS: LiteLLM's own answer never leaves.
 
 A LiteLLM hook cannot do this: LiteLLM has already changed the body when a hook sees it. The admin service
 (GATEWAY_ROLE=admin) is not filtered; Cloud Run IAM protects it.
@@ -44,11 +46,68 @@ DEVELOPER_HEADERS = KEEP_HEADERS | {b"x-goog-api-key"}
 
 MCP = {"jsonrpc", "id", "method", "params"}  # tool servers: JSON-RPC, when the platform lists any (MCP_ON)
 
+# ---- model facts for evaluators (MODEL_INFO_ON=1, the apps' door only) ------------------------------------------------
+# LiteLLM answers /v1/model/info with the caller key's models only, but with everything it knows about them: providers'
+# addresses, places, pretend answers, 200 other fields. The filter passes the request on and sends back only these facts.
+MODEL_INFO = ("GET", "/v1/model/info")
+MODEL_FACTS = {"base_model": str, "max_input_tokens": int, "max_output_tokens": int, "input_cost_per_token": float,
+               "output_cost_per_token": float, "cache_read_input_token_cost": float,
+               "cache_creation_input_token_cost": float, "supports_reasoning": bool, "supports_function_calling": bool,
+               "supports_vision": bool, "supports_response_schema": bool, "mode": str}
+PROVIDER_MODEL = re.compile(r"^[A-Za-z0-9_.-]{1,40}/[A-Za-z0-9_.:@-]{1,120}$")  # "gemini/gemini-3.5-flash": no path, no place
+
+
+def model_facts(body):
+    """LiteLLM's /v1/model/info answer cut down to each row's alias and the facts in MODEL_FACTS, of the right type."""
+    rows = []
+    for row in json.loads(body).get("data") or []:
+        if not isinstance(row, dict) or not isinstance(row.get("model_name"), str):
+            continue
+        info = row.get("model_info") if isinstance(row.get("model_info"), dict) else {}
+        facts = {}
+        for k, kind in MODEL_FACTS.items():
+            v = info.get(k)
+            if kind is bool and isinstance(v, bool) or kind is str and isinstance(v, str) and len(v) <= 200 or                     kind in (int, float) and isinstance(v, (int, float)) and not isinstance(v, bool):
+                facts[k] = v
+        # the provider's model id names the model (Inspect needs it when no base_model was given); only a plain
+        # "<provider>/<model>" is used, never a path that could hold a project or a place
+        model = (row.get("litellm_params") or {}).get("model") if isinstance(row.get("litellm_params"), dict) else None
+        if "base_model" not in facts and isinstance(model, str) and PROVIDER_MODEL.match(model):
+            facts["base_model"] = model
+        rows.append({"model_name": row["model_name"], "model_info": facts})
+    return json.dumps({"data": rows}).encode()
+
+
+def facts_only(send):
+    """A send that keeps LiteLLM's /v1/model/info answer and sends only model_facts() of it, or a short error."""
+    start, chunks = {}, []
+
+    async def cut(message):
+        if message["type"] == "http.response.start":
+            start.update(message)
+            return
+        chunks.append(message.get("body", b""))
+        if message.get("more_body"):
+            return
+        status = start.get("status", 500)
+        if status != 200:
+            return await refuse(send, status, "model facts are not available")
+        try:
+            body = model_facts(b"".join(chunks))
+        except Exception:  # anything unexpected: say nothing rather than pass LiteLLM's answer on
+            return await refuse(send, 502, "model facts are not available")
+        await send({"type": "http.response.start", "status": 200,
+                    "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+        await send({"type": "http.response.body", "body": body})
+    return cut
+
 
 def route(role, method, path, query):
     """The fields a request may carry, None for no body, or False: not here. And why a query string is refused, if it is."""
     if os.environ.get("MCP_ON") == "1" and method == "POST" and path in ("/mcp", "/mcp/"):
         return MCP, ("query parameters are not allowed" if query else None)
+    if role == "gateway" and (method, path) == MODEL_INFO and os.environ.get("MODEL_INFO_ON") == "1":
+        return None, ("query parameters are not allowed" if query else None)
     if role != "developer":
         return PATHS.get((method, path), False), ("query parameters are not allowed" if query else None)
     if method == "POST" and GEMINI_PATH.match(path):
@@ -258,6 +317,13 @@ class Filter:
         # what the filter itself knows, for the usage record, as headers only it can set (callers' own are dropped above),
         # so every path carries them and no body is changed
         headers += [(b"x-onedoor-" + k.replace("_", "-").encode(), str(v).encode()) for k, v in extra.items()]
+        # TASK_IN_SPEND_LOGS=1: the task id in LiteLLM's own spend logs too (metadata.spend_logs_metadata.task), from a
+        # header only the filter sets (a caller's x-litellm-* headers were dropped above); never as a tag, which makes a
+        # daily tag-spend row per task
+        if extra.get("task") and os.environ.get("TASK_IN_SPEND_LOGS") == "1":
+            headers.append((b"x-litellm-spend-logs-metadata", json.dumps({"task": extra["task"]}).encode()))
+        if (scope["method"], scope["path"]) == MODEL_INFO:
+            send = facts_only(send)
 
         sent = False
 

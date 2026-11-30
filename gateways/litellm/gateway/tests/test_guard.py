@@ -112,6 +112,135 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(call(chunks=[raw[:20], raw[20:]])[0], 400)
 
 
+class TaskInSpendLogsTest(unittest.TestCase):
+    TASK = [(b"authorization", b"Bearer k"), (b"x-task-id", b"ev1.s1")]
+
+    def headers(self, extra=()):
+        _, seen = call(headers=self.TASK + list(extra))
+        return seen["headers"]
+
+    def test_off_by_default_the_task_reaches_the_usage_record_only(self):
+        import os
+        os.environ.pop("TASK_IN_SPEND_LOGS", None)
+        self.assertEqual(sorted(self.headers()), ["authorization", "content-length", "content-type", "x-onedoor-task"])
+
+    def test_on_the_filter_sets_the_spend_logs_metadata_itself(self):
+        import os
+        os.environ["TASK_IN_SPEND_LOGS"] = "1"
+        try:
+            out = []
+
+            async def app(scope, receive, send):
+                out.append(dict(scope["headers"]))
+                await receive()
+                await send({"type": "http.response.start", "status": 200, "headers": []})
+                await send({"type": "http.response.body", "body": b"{}"})
+
+            async def receive():
+                return {"type": "http.request", "body": json.dumps(OK).encode(), "more_body": False}
+
+            async def send(m):
+                pass
+
+            forged = [(b"x-litellm-spend-logs-metadata", b'{"task": "someone-else"}'), (b"x-litellm-tags", b"task:x")]
+            scope = {"type": "http", "method": "POST", "path": "/v1/chat/completions", "query_string": b"",
+                     "headers": self.TASK + forged}
+            asyncio.run(Filter(app)(scope, receive, send))
+            got = out[0]
+            self.assertEqual(json.loads(got[b"x-litellm-spend-logs-metadata"]), {"task": "ev1.s1"})
+            self.assertNotIn(b"x-litellm-tags", got)
+            self.assertEqual(json.loads(call(body=OK)[1]["body"]), OK)  # the body is never changed
+            # no task id, no header
+            _, seen = call(headers=[(b"authorization", b"Bearer k")] + forged)
+            self.assertNotIn("x-litellm-spend-logs-metadata", seen["headers"])
+        finally:
+            os.environ.pop("TASK_IN_SPEND_LOGS")
+
+
+LITELLM_INFO = {"data": [
+    {"model_name": "eval-fast", "litellm_params": {"model": "gemini/gemini-3.5-flash-lite", "api_key": "sk-secret-1",
+                                                   "api_base": "https://secret-upstream.example.com/v1"},
+     "model_info": {"id": "abc", "max_input_tokens": 1048576, "max_output_tokens": 65536, "input_cost_per_token": 3e-07,
+                    "output_cost_per_token": 2.5e-06, "supports_reasoning": True, "mode": "chat", "team_id": "t1",
+                    "description": "runs in europe-west2 for your-project-id", "litellm_provider": "gemini"}},
+    {"model_name": "pretend", "litellm_params": {"model": "openai/p", "mock_response": "a pretend answer"},
+     "model_info": {"input_cost_per_token": "0.1", "supports_vision": "yes"}},
+    {"model_name": "tuned", "litellm_params": {"model": "vertex_ai/projects/your-project-id/locations/europe-west2/endpoints/1"},
+     "model_info": {}}]}
+
+
+def info_app(status=200, body=None):
+    async def app(scope, receive, send):
+        raw = json.dumps(LITELLM_INFO if body is None else body).encode() if not isinstance(body, bytes) else body
+        await send({"type": "http.response.start", "status": status, "headers": [(b"x-litellm-version", b"1")]})
+        await send({"type": "http.response.body", "body": raw[:50], "more_body": True})
+        await send({"type": "http.response.body", "body": raw[50:]})
+    return app
+
+
+def info(app=None, query=b"", role="gateway"):
+    import os
+    out = []
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(m):
+        out.append(m)
+
+    os.environ["GATEWAY_ROLE"] = role
+    try:
+        scope = {"type": "http", "method": "GET", "path": "/v1/model/info", "query_string": query,
+                 "headers": [(b"authorization", b"Bearer k")]}
+        asyncio.run(Filter(app or info_app())(scope, receive, send))
+    finally:
+        os.environ.pop("GATEWAY_ROLE")
+    return out[0]["status"], out[0].get("headers"), b"".join(m.get("body", b"") for m in out[1:])
+
+
+class ModelInfoTest(unittest.TestCase):
+    def setUp(self):
+        import os
+        os.environ["MODEL_INFO_ON"] = "1"
+
+    def tearDown(self):
+        import os
+        os.environ.pop("MODEL_INFO_ON", None)
+
+    def test_off_by_default(self):
+        import os
+        os.environ.pop("MODEL_INFO_ON")
+        self.assertEqual(info()[0], 404)
+
+    def test_only_the_allowed_facts_leave(self):
+        status, headers, body = info()
+        self.assertEqual(status, 200)
+        self.assertEqual(headers, [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())])
+        rows = {r["model_name"]: r["model_info"] for r in json.loads(body)["data"]}
+        self.assertEqual(rows["eval-fast"], {"base_model": "gemini/gemini-3.5-flash-lite", "max_input_tokens": 1048576,
+                                             "max_output_tokens": 65536, "input_cost_per_token": 3e-07,
+                                             "output_cost_per_token": 2.5e-06, "supports_reasoning": True, "mode": "chat"})
+        self.assertEqual(rows["pretend"], {"base_model": "openai/p"})  # wrong types are dropped
+        self.assertEqual(rows["tuned"], {})  # a provider path with a project and a place is never named
+        for secret in ("sk-secret", "api_key", "api_base", "secret-upstream", "europe-west", "your-project-id",
+                       "litellm_params", "pretend answer", "mock_response", '"id"', "team_id", "description", "abc"):
+            self.assertNotIn(secret, body.decode(), secret)
+
+    def test_litellm_errors_are_not_passed_on(self):
+        status, _, body = info(info_app(401, {"error": {"message": "key sk-secret-1 is not valid"}}))
+        self.assertEqual(status, 401)
+        self.assertEqual(json.loads(body)["error"]["message"], "model facts are not available")
+        status, _, body = info(info_app(200, b"not json sk-secret-1"))
+        self.assertEqual(status, 502)
+        self.assertNotIn(b"sk-secret", body)
+
+    def test_query_strings_are_refused_and_other_doors_do_not_have_it(self):
+        self.assertEqual(info(query=b"litellm_model_id=abc")[0], 400)
+        self.assertEqual(info(role="developer")[0], 404)
+        for path in ("/model/info", "/v2/model/info", "/model_group/info", "/key/info", "/team/info"):
+            self.assertEqual(call(path=path, method="GET")[0], 404, path)
+
+
 class SettingsFromEnvironmentTest(unittest.TestCase):
     def test_without_settings_nothing_changes(self):
         argv = ["guard", "--config", "/etc/litellm/config.yaml"]
