@@ -75,7 +75,7 @@ run "eval_gate_on" {
     eval_gate    = { days = 30 }
   }
   assert {
-    condition     = google_storage_bucket.evidence[0].retention_policy[0].retention_period == 2592000 && length(google_storage_bucket_iam_member.evidence) == 2
+    condition     = tostring(google_storage_bucket.evidence[0].retention_policy[0].retention_period) == "2592000" && length(google_storage_bucket_iam_member.evidence) == 2
     error_message = "the evidence bucket keeps every object, and the runner may only create and read"
   }
 }
