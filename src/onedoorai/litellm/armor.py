@@ -9,11 +9,13 @@ was skipped for a pass, and does not read embeddings input or a model's reasonin
 - reads a model's reasoning with its answer;
 - names the guardrail and the filters that matched in its refusal, e.g. "(modelarmor: sdp, pi_and_jailbreak)".
 
-The rest (the call to Model Armor, streamed answers held until checked, failing closed) is LiteLLM's.
+The rest (the call to Model Armor, streamed answers held until checked, failing closed) is LiteLLM's. A streamed answer
+it refuses gets its usage record here (see async_post_call_streaming_iterator_hook).
 """
 import contextvars
 import json
 import os
+import time
 
 from fastapi import HTTPException
 from litellm.proxy.guardrails.guardrail_hooks.model_armor.model_armor import ModelArmorAPIError, ModelArmorGuardrail
@@ -26,6 +28,8 @@ from .text import FIELDS, FORMAT, MAX_TEXT, OPAQUE, WITH_NAMES, everything, inco
 TEMPLATES = json.loads(os.environ.get("ARMOR_TEMPLATES") or "{}")
 PROVIDER_TOOLS = json.loads(os.environ.get("PROVIDER_TOOLS") or "{}")  # {team: [google_search, ...]}: allowed by request
 _template = contextvars.ContextVar("armor_template", default=None)
+# the refusal of the streamed answer being checked, if any: {"exception": HTTPException}; one per stream
+_refusal = contextvars.ContextVar("armor_stream_refusal", default=None)
 
 
 
@@ -96,8 +100,52 @@ class FullArmor(ModelArmorGuardrail):
     # would go out unchecked. gateways/litellm/gateway/tests/integration proves it does not.
     async_moderation_hook = ModelArmorGuardrail.async_moderation_hook
     async_post_call_success_hook = ModelArmorGuardrail.async_post_call_success_hook
-    async_post_call_streaming_iterator_hook = ModelArmorGuardrail.async_post_call_streaming_iterator_hook
     apply_guardrail = ModelArmorGuardrail.apply_guardrail
+
+    async def async_post_call_streaming_iterator_hook(self, user_api_key_dict, response, request_data):
+        """LiteLLM's streamed answer check (held until Model Armor has seen it all), unchanged for the caller, plus one
+        usage record when it refuses the answer.
+
+        Works around LiteLLM 1.110.3: its streaming hook (proxy/guardrails/guardrail_hooks/model_armor/model_armor.py,
+        _moderated_stream, about lines 1258 to 1292) yields a refusal as a terminal error item rather than raising it, so
+        no logging hook runs for the call and its spent tokens had no record. Remove when LiteLLM logs such a call."""
+        chunks, refusal, started = [], {}, time.monotonic()
+
+        async def kept():
+            async for chunk in response:
+                chunks.append(chunk)
+                yield chunk
+
+        token = _refusal.set(refusal)
+        try:
+            async for item in ModelArmorGuardrail.async_post_call_streaming_iterator_hook(self, user_api_key_dict, kept(), request_data):
+                if refusal.get("exception") is not None and not refusal.get("recorded"):
+                    refusal["recorded"] = True
+                    self._record_refusal(request_data, refusal["exception"], chunks, time.monotonic() - started)
+                yield item
+        finally:
+            try:
+                _refusal.reset(token)
+            except ValueError:  # closed from another context: nothing of ours is left in it
+                pass
+
+    @staticmethod
+    def _record_refusal(request_data, exception, chunks, seconds):
+        try:
+            from .usage import registered
+
+            usage = registered()
+            if usage is not None:
+                usage.refused_stream(request_data, exception, chunks, seconds)
+        except Exception:  # a logging fault must not change the refusal
+            pass
+
+    def _stream_error_items(self, exc, *, surface):
+        # every refusal of a streamed answer (a match, an incomplete check, Model Armor unreachable) is framed here
+        refusal = _refusal.get()
+        if refusal is not None and refusal.get("exception") is None:
+            refusal["exception"] = exc
+        return super()._stream_error_items(exc, surface=surface)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)

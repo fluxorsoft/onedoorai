@@ -85,7 +85,9 @@ class FailedCallTest(unittest.TestCase):
         self.assertEqual(len(got), 1, got)
         r = got[0]["llm_usage"]
         self.assertEqual((r["ok"], r["call_id"], r["team"], r["key"], r["name"], r["task"], r["error"], r["error_code"]),
-                         (False, "call-1", "evals", "evals-candidate", "eval-fast", "ev1.s1", "Upstream429", "429"))
+                         (False, "call-1", "evals", "evals-candidate", "eval-fast", "ev1.s1", "RateLimitError", "429"))
+        # as a whole failure's record: zeros, not nulls (LiteLLM 1.110.3 gives the proxy hook no counts)
+        self.assertEqual((r["input_tokens"], r["output_tokens"], r["cost_usd"], r["seconds"]), (0, 0, 0.0, 0.0))
         self.assertEqual(got[0]["severity"], "ERROR")
         self.assertNotIn("sk-never", json.dumps(got))
 
@@ -148,6 +150,70 @@ class FailedCallTest(unittest.TestCase):
             await self.settle(u)
         got = lines(run)
         self.assertEqual([g["message"] for g in got], ["llm usage record failed"])
+
+
+class Chunk:
+    def __init__(self, model="gemini-3.5-flash", usage=None):
+        self.model, self.usage = model, usage
+
+
+class RefusedStreamTest(unittest.TestCase):
+    """A streamed answer the guardrail refuses gets one record. Works around LiteLLM 1.110.3, whose Model Armor streaming
+    hook yields the refusal as a terminal error item, so no logging hook runs; remove when LiteLLM logs it."""
+
+    REFUSAL = HTTPException(400, {"error": "Streaming response blocked by Model Armor (modelarmor: rai.dangerous, sdp)"})
+
+    def test_one_record_with_the_filters_and_the_tokens_never_the_words(self):
+        u = usage.Usage()
+        chunks = [Chunk(), Chunk(usage={"prompt_tokens": 12, "completion_tokens": 30})]
+
+        async def run():
+            u.refused_stream(dict(REQUEST), self.REFUSAL, chunks, 1.23456)
+            u.refused_stream(dict(REQUEST), self.REFUSAL, chunks, 1.2)  # the same call again: no second record
+            await u.async_log_failure_event(dict(EVENT), None, None, None)  # nor if LiteLLM later reports it
+            await u.async_log_success_event(dict(EVENT), None, None, None)
+        got = lines(run)
+        self.assertEqual(len(got), 1, got)
+        r = got[0]["llm_usage"]
+        self.assertEqual((r["ok"], r["error"], r["error_code"], r["filters"], r["task"], r["key"]),
+                         (False, "HTTPException", "400", ["rai.dangerous", "sdp"], "ev1.s1", "evals-candidate"))
+        self.assertEqual((r["input_tokens"], r["output_tokens"], r["seconds"]), (12, 30, 1.2346))
+        self.assertIsInstance(r["cost_usd"], float)
+        self.assertEqual(r["model"], "gemini-3.5-flash")  # from the answer, when the deployment is not known here
+        self.assertNotIn("sk-never", json.dumps(got))
+
+    def test_zeros_when_the_answer_carries_no_counts(self):
+        r = lines(lambda: asyncio.sleep(0, usage.Usage().refused_stream(dict(REQUEST), self.REFUSAL, [Chunk()])))
+        self.assertEqual([(x["llm_usage"]["input_tokens"], x["llm_usage"]["output_tokens"], x["llm_usage"]["cost_usd"],
+                           x["llm_usage"]["seconds"]) for x in r], [(0, 0, 0.0, 0.0)])
+
+    def test_a_fault_never_changes_the_refusal(self):
+        got = lines(lambda: asyncio.sleep(0, usage.Usage().refused_stream({"litellm_call_id": "x", "metadata": "no"}, self.REFUSAL)))
+        self.assertEqual([g["message"] for g in got], ["llm usage record failed"])
+        self.assertEqual(lines(lambda: asyncio.sleep(0, usage.Usage().refused_stream(None, self.REFUSAL))), [])
+
+
+class NamesTest(unittest.TestCase):
+    def test_a_refusal_names_its_filters_only(self):
+        self.assertEqual(usage.filters("Content blocked by Model Armor (modelarmor: sdp, pi_and_jailbreak)"), ["sdp", "pi_and_jailbreak"])
+        self.assertEqual(usage.filters({"error": "Response blocked by Model Armor (modelarmor: malicious_uris)"}), ["malicious_uris"])
+        self.assertIsNone(usage.filters("Rate limit reached"))
+        self.assertIsNone(usage.filters(None))
+
+    def test_an_unmapped_provider_error_gets_litellms_name(self):
+        class VertexAIError(Exception):
+            status_code = 429
+        self.assertEqual(usage.error_name(VertexAIError()), "RateLimitError")
+        import litellm
+        self.assertEqual(usage.error_name(litellm.ServiceUnavailableError("x", "m", "p")), "ServiceUnavailableError")
+        self.assertEqual(usage.error_name(ValueError()), "ValueError")
+
+    def test_a_whole_refusal_names_its_filters(self):
+        r = usage.record({"standard_logging_object": {"error_information": {
+            "error_class": "HTTPException", "error_code": 400,
+            "error_message": "400: {'error': 'Content blocked by Model Armor (modelarmor: sdp)'}"}}}, False)
+        self.assertEqual(r["filters"], ["sdp"])
+        self.assertIsNone(usage.record({"standard_logging_object": {}}, True)["filters"])
 
 
 if __name__ == "__main__":

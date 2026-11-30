@@ -1,6 +1,7 @@
 """A call the provider refuses (429) leaves one usage record, whole or streamed: GATEWAY=http://... python test_failed_calls.py
 
-Needs fake_upstream.py on port 9200 and the gateway's container (GATEWAY_CONTAINER, default "gateway") to read its log.
+Needs fake_upstream.py on port 9200 and the gateway's container (GATEWAY_CONTAINER, default "gateway") to read its log,
+or GATEWAY_LOG: the log file of a gateway run without Docker.
 """
 import json
 import os
@@ -28,9 +29,14 @@ def call(model, stream, task, text="hello"):
 
 
 def records(task):
-    log = subprocess.run(["docker", "logs", CONTAINER], capture_output=True, text=True, timeout=60)
+    if os.environ.get("GATEWAY_LOG"):  # a gateway run outside Docker, writing to this file
+        with open(os.environ["GATEWAY_LOG"], encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    else:
+        log = subprocess.run(["docker", "logs", CONTAINER], capture_output=True, text=True, timeout=60)
+        text = log.stdout + log.stderr
     out = []
-    for line in (log.stdout + log.stderr).splitlines():
+    for line in text.splitlines():
         try:
             x = json.loads(line)
         except ValueError:
@@ -57,6 +63,50 @@ class FailedCallsTest(unittest.TestCase):
                 self.assertEqual((got[0]["ok"], got[0]["name"], got[0]["key"] is None or isinstance(got[0]["key"], str)),
                                  (False, cases[task][0], True))
                 self.assertEqual(got[0]["error_code"], "429", got[0])
+
+    def test_a_streamed_failure_record_matches_a_whole_one(self):
+        """LiteLLM 1.110.3 hands a streamed upstream failure only to async_post_call_failure_hook, without its logging
+        object and with the provider's own exception (VertexAIError); the record fills the rest in. Remove the fill-in
+        when LiteLLM reports streamed failures like whole ones."""
+        run = uuid.uuid4().hex[:8]
+        for model in ("pretend-limited-gemini", "pretend-limited-openai"):
+            whole, streamed = f"{run}-{model}-w", f"{run}-{model}-s"
+            self.assertEqual(call(model, False, whole)[0], 429)
+            self.assertEqual(call(model, True, streamed)[0], 429)
+            time.sleep(WAIT)
+            (w,), (s,) = records(whole), records(streamed)
+            with self.subTest(model):
+                for k in ("ok", "name", "model", "error", "error_code", "input_tokens", "output_tokens", "cost_usd"):
+                    self.assertEqual(s[k], w[k], (k, s, w))
+                self.assertEqual(s["error"], "RateLimitError")
+                self.assertTrue(s["model"], s)
+                self.assertEqual((s["input_tokens"], s["output_tokens"], s["cost_usd"]), (0, 0, 0.0))
+                self.assertIsInstance(s["seconds"], float)
+
+    def test_a_refused_streamed_answer_leaves_one_record(self):
+        """The model answered, the guardrail held the streamed answer and refused it: one record, as for a whole answer.
+        Works around LiteLLM 1.110.3, whose Model Armor streaming hook yields the refusal as a terminal error item, so no
+        logging hook runs (FullArmor writes the record). Remove when LiteLLM logs such a call itself."""
+        run = uuid.uuid4().hex[:8]
+        cases = {"pretend-bad": ["pi_and_jailbreak"], "pretend-skip": ["a filter was not run"]}
+        for model, named in cases.items():
+            for stream in (False, True):
+                task = f"{run}-{model}-{'s' if stream else 'w'}"
+                status, body = call(model, stream, task)
+                with self.subTest(task):
+                    self.assertEqual(status, 400, body[:200])
+                    self.assertIn("blocked", body)
+        time.sleep(WAIT)
+        for model, named in cases.items():
+            whole, streamed = records(f"{run}-{model}-w"), records(f"{run}-{model}-s")
+            with self.subTest(model):
+                self.assertEqual((len(whole), len(streamed)), (1, 1), (whole, streamed))
+                s, w = streamed[0], whole[0]
+                self.assertEqual((s["ok"], s["error"], s["error_code"], s["filters"]), (False, "HTTPException", "400", named))
+                self.assertEqual((s["name"], s["model"], s["filters"]), (w["name"], w["model"], w["filters"]))
+                self.assertGreater(s["output_tokens"], 0)  # the model was called: its tokens are charged
+                self.assertNotIn("BLOCKWORD", json.dumps(s))  # never the answer's words
+                self.assertNotIn("SKIPWORD", json.dumps(s))
 
     def test_a_refusal_is_not_recorded_twice(self):
         task = "refused-" + uuid.uuid4().hex[:8]

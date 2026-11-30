@@ -99,11 +99,16 @@ One line per call, `message: "llm usage"`, field `llm_usage`. Never the question
 | `project`, `location` | 1 | where the model ran and was billed |
 | `input_tokens`, `output_tokens`, `cost_usd`, `seconds` | 1 | what it took |
 | `error`, `error_code` | 1 | why it failed |
+| `filters` | 2 (1.1.3) | for a guardrail's refusal: what the refusal named (the matched filters, such as `sdp` or `rai.dangerous`, or why the check did not count); otherwise null. Never the words |
 
 A reader of version 1 ignores the newer fields.
 
 A failed call has one record (`ok: false`), whole or streamed, including a call the provider refused (a 429 when it is
-over its limit). A refusal by the safety check is recorded as before.
+over its limit). A refusal by the safety check is recorded as before, and so is a streamed answer the safety check held and
+refused (since 1.1.3): the model was called, so the record carries its tokens when the answer gave them.
+
+A streamed failure's record has the same shape as a whole one's: the provider model, `0` (not null) for tokens, cost and
+seconds that were not counted, and LiteLLM's name for the error (`RateLimitError`), not the provider's own.
 
 ## 7. What the filter tells the gateway
 

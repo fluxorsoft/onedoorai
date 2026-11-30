@@ -45,6 +45,20 @@ It runs [LiteLLM](https://github.com/BerriAI/litellm) on Cloud Run. This project
 - **Cost by team**, in LiteLLM and in BigQuery, without storing prompts or answers.
 - **Keyless delivery** by GitHub Actions, and LiteLLM's image signature verified before every build.
 
+## New in 1.1.3
+
+Fixes, and additions that are off by default: a 1.1.2 deployment upgraded with the same settings behaves as before,
+except for the fixes below.
+
+- **Fixed: a streamed answer refused by the guardrail left no usage record.** The model had answered (and its tokens
+  were spent) when Model Armor refused the held answer, but LiteLLM ran none of its logging hooks for it. Such a call now
+  has one record (`ok: false`, `error_code` 400, the filters that matched, the tokens when the answer gave them); the
+  caller sees the same refusal as before.
+- **Fixed: a streamed failure's record now matches a whole one's**: the provider model, `0` rather than null for tokens,
+  cost and seconds, and LiteLLM's name for the error (`RateLimitError`, not `VertexAIError`).
+- **The usage record names a refusal's filters** in a new field, `filters` (for example `["sdp"]`); null for every other
+  call ([the contract](docs/CONTRACT.md#6-the-usage-record)).
+
 ## New in 1.1.2
 
 Fixes, and two switches that are off by default: a 1.1.1 deployment upgraded with the same settings behaves as before,
