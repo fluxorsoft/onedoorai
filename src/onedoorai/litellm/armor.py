@@ -6,7 +6,8 @@ was skipped for a pass, and does not read embeddings input or a model's reasonin
 - reads every message (system, user, assistant, tool), embeddings input, tools, the response format and stop words;
 - refuses a request too long to be checked whole;
 - refuses when Model Armor did not run, or skipped, any filter (no full check, no call), for questions and for answers;
-- reads a model's reasoning with its answer.
+- reads a model's reasoning with its answer;
+- names the guardrail and the filters that matched in its refusal, e.g. "(modelarmor: sdp, pi_and_jailbreak)".
 
 The rest (the call to Model Armor, streamed answers held until checked, failing closed) is LiteLLM's.
 """
@@ -27,6 +28,42 @@ PROVIDER_TOOLS = json.loads(os.environ.get("PROVIDER_TOOLS") or "{}")  # {team: 
 _template = contextvars.ContextVar("armor_template", default=None)
 
 
+
+
+ADAPTER = "modelarmor"  # how a refusal names this guardrail
+# Model Armor's filter results, by the key each result carries, and the name a refusal gives the filter
+FILTERS = {"raiFilterResult": "rai", "sdpFilterResult": "sdp", "piAndJailbreakFilterResult": "pi_and_jailbreak",
+           "maliciousUriFilterResult": "malicious_uris", "csamFilterFilterResult": "csam",
+           "virusScanFilterResult": "virus_scan"}
+
+
+def matched(answer):
+    """The filters that matched in a Model Armor answer, in a stable order: ("sdp", "rai.dangerous", ...). Responsible
+    AI matches name their category (rai.dangerous, rai.harassment, ...). Never the words that matched."""
+    found = []
+    results = ((answer or {}).get("sanitizationResult") or {}).get("filterResults") or {}
+    entries = list(results.values()) if isinstance(results, dict) else results if isinstance(results, list) else []
+    for entry in entries:
+        for key, result in (entry.items() if isinstance(entry, dict) else ()):
+            name = FILTERS.get(key)
+            if not name or not isinstance(result, dict):
+                continue
+            if name == "sdp":
+                hit = any((result.get(k) or {}).get("matchState") == "MATCH_FOUND" for k in ("inspectResult", "deidentifyResult"))
+            else:
+                hit = result.get("matchState") == "MATCH_FOUND"
+            if not hit:
+                continue
+            kinds = sorted(k for k, v in (result.get("raiFilterTypeResults") or {}).items()
+                           if isinstance(v, dict) and v.get("matchState") == "MATCH_FOUND") if name == "rai" else []
+            found += [f"rai.{k}" for k in kinds] or [name]
+    return tuple(sorted(set(found), key=found.index))
+
+
+def named(message, answer, why=None):
+    """A refusal's message that names the guardrail and what matched (or why the check did not count)."""
+    parts = list(matched(answer)) + ([why] if why else [])
+    return f"{message} ({ADAPTER}: {', '.join(parts)})" if parts else message
 
 
 NOTHING_TO_CHECK = {"sanitizationResult": {"filterMatchState": "NO_MATCH_FOUND", "invocationResult": "SUCCESS",
@@ -69,6 +106,11 @@ class FullArmor(ModelArmorGuardrail):
         if missing or not self.use_native_lifecycle_hooks:  # a new LiteLLM: look at it before it runs
             raise RuntimeError("LiteLLM's Model Armor guardrail has changed; armor.py must be reviewed: " + ", ".join(missing))
 
+    def _build_block_error_detail(self, message, armor_response):
+        # every refusal LiteLLM's guardrail makes (answers, streamed answers) is worded here: it names the filters
+        why = incomplete(armor_response) if isinstance(armor_response, dict) else None
+        return super()._build_block_error_detail(named(message, armor_response, why), armor_response)
+
     def _should_block_content(self, armor_response, allow_sanitization=False):
         return bool(incomplete(armor_response)) or super()._should_block_content(armor_response, allow_sanitization)
 
@@ -103,6 +145,5 @@ class FullArmor(ModelArmorGuardrail):
         except Exception as e:  # no check, no call
             raise ModelArmorAPIError(f"Model Armor API error ({type(e).__name__})") from None
         if self._should_block_content(answer):
-            why = incomplete(answer)
-            raise HTTPException(400, {"error": "Content blocked by Model Armor" + (f" ({why})" if why else "")})
+            raise HTTPException(400, {"error": named("Content blocked by Model Armor", answer, incomplete(answer))})
         return data

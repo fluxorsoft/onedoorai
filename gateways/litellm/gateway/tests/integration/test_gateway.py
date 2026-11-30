@@ -65,6 +65,16 @@ class GatewayTest(unittest.TestCase):
                     self.assertIn("Model Armor", b)
                     self.assertNotIn("an answer with", b)
 
+    def test_a_refusal_names_the_guardrail_and_the_filter(self):
+        for model, messages in (("pretend", (say("user", BAD),)), ("pretend-bad", (say("user", "x"),))):
+            for stream in (False, True):
+                with self.subTest(f"{model} stream={stream}"):
+                    s, b = chat(*messages, model=model, stream=stream)
+                    self.assertEqual(s, 400, b)
+                    self.assertIn("blocked by Model Armor (modelarmor: pi_and_jailbreak)", b)
+        s, b = chat(say("user", "SKIPWORD"))
+        self.assertIn("(modelarmor: a filter was not run)", b)
+
     def test_bad_words_are_found_wherever_they_are(self):
         result = {"role": "tool", "tool_call_id": "1"}
         cases = {
