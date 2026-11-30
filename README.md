@@ -90,15 +90,20 @@ except for the fixes below.
 - **Approval is for one evaluation configuration**: the suites (thresholds, limits, arguments), the task and sample files,
   the judge, the provider model and the guardrail. When one changes, approved models become **stale**: they keep
   serving until a deadline written in the settings (`stale_until`, or `evals.changed` plus `evals.stale_days`), every
-  plan says so, the gate tests them again with the retest key, and a passed summary makes them approved again. A failed
-  one makes them rejected (served until the deadline). Past it, only that model's team models leave the deployments; no
+  plan says so, the gate tests them again with the retest key, and a passed summary makes them approved again. The pull
+  request making such a change must set (or move) `evals.changed`: the onboarding plan compares it with its base and
+  refuses it otherwise. A failed re-test makes a model rejected, with its own grace period (`evals.stale_days` from the
+  failed summary, or its `stale_until` if later) and a loud warning on every plan naming the model, the teams on it and
+  the date. Past a deadline, that model's team models leave the deployments and the keys' model lists (a caller is
+  refused by its key; the key step gives them back when served again, and never leaves a key with an empty list); no
   team may start using a stale or rejected model ([states and the deadline](docs/EVALUATING.md#states-stale-evidence-and-the-deadline)).
 - **The gate in the runner job, off by default** (`eval_gate` in the platform settings): `MODE=gate` runs inside the
   network with the eval keys the runner alone reads from Secret Manager; the evidence goes to a new write-once bucket
   (retention policy; the runner may create and read only), with an alert when a run's evidence cannot be stored. Locking
   the bucket's retention policy is its own step, run by a person (`clouds/gcp/scripts/lock_evidence.sh`), never a
-  deploy or a workflow. GitHub only starts the gate (`.github/workflows/gate.yml`) and opens the bot PR. The deploy now
-  passes the repository variable `GATE_PACKAGES` to the runner's build. Without `eval_gate`, the runner image and every
+  deploy or a workflow: a script, as the Google provider has no separate lock resource and a second Terraform root would
+  fight the platform's state for the same bucket. GitHub only starts the gate (`.github/workflows/gate.yml`) and opens
+  the bot PR. The deploy now passes the repository variable `GATE_PACKAGES` to the runner's build. Without `eval_gate`, the runner image and every
   plan are as in 1.1.2 ([operations](docs/OPERATIONS.md#the-eval-gate-eval_gate)).
 - **The guardrail scorecard, `onedoorai/scorecard`** (`onedoorai[inspect]`, `inspect eval onedoorai/scorecard`): attacks
   (a test card number, test bank details with a request to move money, an injection, a test malicious link) and normal
@@ -111,8 +116,9 @@ except for the fixes below.
   affected team's own suite, and comments on the model's issue with each status, the cost per 1,000 samples (old and
   new) and the evidence ([the re-test](docs/EVALUATING.md#the-retirement-re-test); `onedoorai retest`).
 - **Governed evaluation in the onboarding template**, inert until turned on: `evals.yml` (the gate after each settings
-  deploy), `scorecard.yml` (weekly), an example eval team and suites (`onboarding/examples/evals/`); `plan.yml` reads a
-  pull request's base (so no team adopts a stale model) and checks every workflow pins the release
+  deploy), `scorecard.yml` (weekly, trigger `scheduled`), an example eval team and suites
+  (`onboarding/examples/evals/`); `plan.yml` reads a pull request's base (so no team adopts a stale model, and a change
+  that makes evidence stale sets `evals.changed`) and checks every workflow pins the release
   ([end to end](docs/EVALUATING.md#end-to-end-from-candidate-to-approval-re-test-and-scorecard)).
 - **Adapter levels** (`adapters/<kind>/<name>/level.yaml`): written only from a live run's results
   (`scripts/levels.py record`, the `levels` workflow); a release in which an adapter is called Certified without its own

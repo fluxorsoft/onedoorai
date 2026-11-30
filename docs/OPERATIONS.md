@@ -113,7 +113,13 @@ settings, and Terraform leaves the bucket's lock as it finds it. Locking is a se
    ```
 
    It refuses under GitHub Actions or another CI, unless `DAYS` equals the bucket's current period, and without the
-   confirmation.
+   confirmation (`tests/test_lock_evidence.py` checks each refusal with a pretend gcloud).
+
+Why a script and not a Terraform apply of its own: the Google provider has no separate lock resource; the lock is an
+attribute (`retention_policy.is_locked`) of the same bucket the platform's Terraform creates and manages. A second
+Terraform root holding that bucket would fight the platform's state (two states owning one resource, each planning to
+undo the other). So the platform keeps the bucket with the lock ignored, and the one irreversible change is a short,
+reviewed script that a person runs once.
 
 What Cloud Storage guarantees once the policy is locked (Google's Bucket Lock documentation): the policy cannot be
 removed and its period cannot be reduced, though it can be increased; no object can be deleted or replaced before it has

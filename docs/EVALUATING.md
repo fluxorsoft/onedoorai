@@ -224,16 +224,33 @@ token.
 |---|---|---|
 | `approved` | the newest verdict for the configuration as it is now is passed (or the model needs no evidence) | yes |
 | `stale` | it passed before, not for the configuration as it is now (its suites, the judge or its provider model changed) | until its deadline |
-| `rejected` | the newest verdict for the configuration as it is now is failed | until its deadline, if it passed before |
+| `rejected` | the newest verdict for the configuration as it is now is failed | for its own grace period, if it passed before |
 | `pending` | it never passed; a candidate | a candidate: only to the eval team's keys; `status: approved` is refused |
 
-The deadline is the model's (or team model's) `stale_until: "YYYY-MM-DD"`, else `evals.changed` plus `evals.stale_days`
-(14 by default). Write `changed`, to the day, in the pull request that changes the suites or the judge: the plan reads
-dates from the settings, so it gives the same answer wherever it runs. Every plan warns with each stale or rejected model
-and its deadline. After the deadline the plan still succeeds, and only that model's team models leave the deployments.
-The gate picks stale models up after the change is deployed and tests them again with the retest key; a passed summary
-makes them approved again. No team may start using a stale or rejected model (the onboarding plan reads the pull
-request's base). The states are in the settings output `evals` (`state`, `deadline`, `served`).
+A stale model's deadline is the model's (or team model's) `stale_until: "YYYY-MM-DD"`, else `evals.changed` plus
+`evals.stale_days` (14 by default). Write `changed`, to the day, in the pull request that changes a model's suites, the
+judge or a model's provider model: the onboarding plan compares the pull request with its base and refuses it unless
+`evals.changed` is set, or moved to another date, in the same change ("set evals.changed to today's date"). The plan
+reads dates from the settings, so it gives the same answer wherever it runs. Every plan warns with each stale model and
+its deadline.
+
+A rejected model that passed before (its re-test failed) gets its own grace period, counted from the failed summary's
+timestamp: `evals.stale_days`, or its `stale_until` if that is later (an earlier `stale_until` never shortens it). So a
+re-test that fails long after the last change still leaves the teams time to move. Every plan warns loudly
+(`REJECTED <model>: its re-test failed on <day>; teams on it: ...; serving until <date>`). A model that never passed is
+refused as before.
+
+After a deadline the plan still succeeds, and only that model's team models are withdrawn: they leave the deployments,
+and the key step takes them off the team, person and agent keys' model lists (and gives them back when they are served
+again; only what it took off). A caller is refused by its key, not told the model does not exist. No key is ever left
+with an empty model list, which LiteLLM reads as every model: a key whose every model is withdrawn is left as it is
+(nothing on it is deployed), and a new key with no model to call is not made. The eval keys leave a withdrawn model out
+too, so to re-test a model past its deadline, first move its deadline (`stale_until`) so that it is served again.
+
+The gate picks stale and rejected models up after the change is deployed and tests them again with the retest key; a
+passed summary makes them approved again. No team may start using a stale or rejected model (the onboarding plan reads
+the pull request's base). The states are in the settings output `evals` (`state`, `deadline`, `served`), and the
+withdrawn models in the output `withdrawn`.
 
 ## The guardrail scorecard: `onedoorai/scorecard`
 
@@ -272,8 +289,9 @@ A samples file is a list (`.yaml`, `.json`) or one per line (`.jsonl`) of `{id, 
 optional. A door that never answers is not counted as a refusal: the run is an error.
 
 The scheduled scorecard (`scorecard.yml` in an onboarding repository) runs only the scorecard's tasks for every model
-and team model whose suites name it, through the gate (`--tasks onedoorai/scorecard`): evidence in the bucket, no
-summary, and the job fails when a threshold is missed.
+and team model whose suites name it, through the gate (`--aliases all#scheduled --tasks onedoorai/scorecard`): evidence
+in the bucket with the trigger `scheduled` (`manual_revalidation` when the workflow is started by hand), no summary,
+and the job fails when a threshold is missed.
 
 **A fail-closed run.** With the guardrail unreachable, the door must refuse every call. Run the scorecard against a door
 whose guardrail cannot be reached (a test deployment, or the open edition with the guardrail's address pointed at a
@@ -321,10 +339,12 @@ repository setting that lets GitHub Actions open pull requests:
    kept, passed or not.
 4. **The approval PR.** Change `status: candidate` to `status: approved` and give the model to teams. `plan.yml` refuses
    it unless the newest verdict for the configuration as it is now is passed. The approver is the PR's reviewer, in Git.
-5. **A change, and the re-test.** A PR that changes a suite or the judge sets `evals.changed`; it plans with a warning
-   naming each stale model and its deadline, and merges. After the deploy, `evals.yml` runs the gate on the stale models
-   with the retest key; the bot PR's passed summaries make them approved again. A failed one makes the model rejected:
-   it serves until the deadline, and the plan says so.
+5. **A change, and the re-test.** A PR that changes a suite or the judge sets `evals.changed` to the day (`plan.yml`
+   refuses it otherwise); it plans with a warning naming each stale model and its deadline, and merges. After the
+   deploy, `evals.yml` runs the gate on the stale models with the retest key; the bot PR's passed summaries make them
+   approved again. A failed one makes the model rejected: it serves for `evals.stale_days` from the failure, and every
+   plan names it, the teams on it and the date. Past that, its team models are withdrawn from the deployments and the
+   keys.
 6. **Retirement.** When a model with `replaced_by` reaches its review window, `model-watch.yml` proposes the replacement
    as a candidate, tests it and each affected team's suite on it, and comments on the model's issue (above).
 7. **The scorecard.** Every Monday `scorecard.yml` runs `onedoorai/scorecard` for every model whose suites name it:

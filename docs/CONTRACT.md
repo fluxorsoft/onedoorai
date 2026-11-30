@@ -130,10 +130,10 @@ reads only schema 2 refuses them rather than ignoring them:
 
 | Where | Field | Meaning |
 |---|---|---|
-| catalogue | `evals: {team, judge, suites, changed, stale_days}` | the eval team (a team file), its model that grades (`judge`, one of the eval team's models), named suites (lists of `{task, thresholds: {scorer or metric: minimum, <name>_max: maximum}, limit, args, exact_only}`), the date the evaluation configuration last changed (`"YYYY-MM-DD"`) and how long a stale model keeps serving (days, default 14) |
+| catalogue | `evals: {team, judge, suites, changed, stale_days}` | the eval team (a team file), its model that grades (`judge`, one of the eval team's models), named suites (lists of `{task, thresholds: {scorer or metric: minimum, <name>_max: maximum}, limit, args, exact_only}`), the date the evaluation configuration last changed (`"YYYY-MM-DD"`) and how long a stale model keeps serving, and a rejected one after its failed re-test (days, default 14) |
 | catalogue model | `status` | `candidate`, `approved` or `retiring`; not set = approved, as in schema 2 |
-| catalogue model | `suites`, `replaced_by`, `price: {input, output}` (USD per million tokens), `context_length`, `output_tokens`, `stale_until` | the suites it must pass; its replacement; facts for evaluators; its own deadline when stale (`"YYYY-MM-DD"`) |
-| team model | `suite`, `stale_until` | the team's own suite for this model, run in addition to the model's suites; its deadline when stale |
+| catalogue model | `suites`, `replaced_by`, `price: {input, output}` (USD per million tokens), `context_length`, `output_tokens`, `stale_until` | the suites it must pass; its replacement; facts for evaluators; its own deadline when stale, and when rejected if later than its grace period (`"YYYY-MM-DD"`) |
+| team model | `suite`, `stale_until` | the team's own suite for this model, run in addition to the model's suites; its deadline when stale (when rejected: if later than its grace period) |
 | eval team | `eval_keys: {candidate, retest, judge, redteam}` | each `{models: "*candidates", "*approved" or [the team's models], budget_usd}`, made by the key step |
 | catalogue | `adapters: {model_provider, guardrail, identity, cost_sink, evidence_store}` | the adapter of each kind, by name (`gcs`) or `{name, ...settings}`; a kind not named gets the Google Cloud adapter (`vertex`, `model-armor`, `google`, `bigquery`, `gcs`), as before. A name this release does not install is refused |
 
@@ -163,12 +163,23 @@ The rules a plan checks, each refusal naming its reason:
   `stale` (it passed before, not for the configuration as it is now: its suites, the judge or its provider model
   changed); `rejected` (the newest verdict for the configuration as it is now is failed); `pending` (never passed; a
   candidate is pending or rejected).
-- **Stale and rejected models keep serving until their deadline**, and every plan warns, naming each with its
-  deadline: the model's own `stale_until`, else `evals.changed` plus `evals.stale_days`. A stale model with neither is
-  refused, with the reason (the plan needs a date in the settings, so it gives the same answer wherever it runs). After
-  the deadline the plan still succeeds, but that model's team models leave the deployments; every other team and model
-  deploys. A passed summary for the configuration as it is now makes it approved again. A model that never passed is
-  refused as before.
+- **Stale and rejected models keep serving until their deadline**, and every plan warns. A stale model's deadline is its
+  own `stale_until`, else `evals.changed` plus `evals.stale_days` (check `stale_models`). A stale model with neither is
+  refused, with the reason (the plan needs a date in the settings, so it gives the same answer wherever it runs). A
+  rejected model that passed before (a failed re-test) has its own grace period: `evals.stale_days` from the failed
+  summary's timestamp (its file name), or its `stale_until` if that is later; every plan warns loudly (check
+  `rejected_models`), naming the model, the team models on it, the day the re-test failed and the deadline. After a
+  deadline the plan still succeeds, but that model's team models leave the deployments and the keys: the settings output
+  `withdrawn` (`{team: [model names]}`) lists them, the eval keys leave them out, and the key step takes them off the
+  team, person and agent keys' model lists (noted in the key's metadata `withdrawn`, and given back when they are served
+  again), so a caller is refused by its key. No key is ever left with an empty model list (LiteLLM reads it as every
+  model): a key whose every model is withdrawn is left as it is, an eval key with none is deleted, and a new key with no
+  model to call is not made. Every other team and model deploys. A passed summary for the configuration as it is now
+  makes it approved again. A model that never passed is refused as before.
+- **A change that makes evidence stale writes its date**: with `base_dir`, a change to an approved model's suites, the
+  judge, or a model's provider model (and to a team model's own suite) must set `evals.changed`, or move it to another
+  date, in the same change; the plan refuses it otherwise ("set evals.changed to today's date"). Without `base_dir` the
+  rule above (a stale model needs a deadline) is the safety net.
 - **No team adopts a stale or rejected model**: with `base_dir` (the settings before the change; the onboarding
   repository's plan passes the pull request's base), a team model on such a model that the base did not have is refused.
 - The summary's format, the states and the digest are defined in `src/onedoorai/evidence.py`:
@@ -184,7 +195,8 @@ The rules a plan checks, each refusal naming its reason:
   ```
 
   `evaluation_type` is `qualification` (not approved before) or `retest`; `trigger` is `new_model`, `suite_changed`,
-  `judge_changed`, `model_version_changed` or `manual_revalidation`; `status` is `passed`, `failed` (with
+  `judge_changed`, `model_version_changed`, `manual_revalidation` or `scheduled` (a run on a schedule: the Monday
+  scorecard); `status` is `passed`, `failed` (with
   `failure_category: quality_threshold`), `error`, `incomplete` or `cancelled` (with `why`); `previous_summary` is the
   subject's newest summary before this one (`{path, sha256}`).
 - **Eval key names** are `<team>_<role>` (`evals_candidate`, `evals_retest`): `_` is never in a team's name, so the name means nothing
