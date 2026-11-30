@@ -64,6 +64,7 @@ jobs:
   pypi:
     # PyPI's trusted publishing: no token; PyPI trusts this repository's publish.yml in the pypi environment
     needs: [publish, package]
+    if: github.repository == 'fluxorsoft/onedoorai'  # the private dev repo never publishes
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: pypi
