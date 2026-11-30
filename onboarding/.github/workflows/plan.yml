@@ -1,4 +1,5 @@
 # Every pull request: the settings against every rule, offline (no cloud access). A broken rule fails, with every reason.
+# The pull request's base is read too, so a team cannot start using a stale or rejected model (governed evaluation).
 name: plan
 on:
   pull_request:
@@ -12,12 +13,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: org
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.base_ref }}
+          path: base
       - name: The pinned release
         id: version
         run: |
           v="$(tr -d '[:space:]' < org/GATEWAY_VERSION)"
-          for f in org/.github/workflows/deploy.yml; do
-            grep -q "deploy.yml@$v" "$f" && grep -q "version: $v" "$f" || { echo "::error::$f does not use $v (GATEWAY_VERSION)"; exit 1; }
+          # every workflow that calls the gateway's own workflows (deploy, gate) uses the pinned release
+          for f in $(grep -l "fluxorsoft/onedoorai/.github/workflows/" org/.github/workflows/*.yml); do
+            if grep -oE "fluxorsoft/onedoorai/.github/workflows/[a-z-]+\.yml@[^ ]+" "$f" | grep -vq "@$v$" \
+              || grep -E "^ +version: " "$f" | grep -vq "version: $v$"; then
+              echo "::error::$f does not use $v (GATEWAY_VERSION)"; exit 1
+            fi
           done
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,7 +40,10 @@ jobs:
           terraform_wrapper: false
       - name: The settings' rules
         run: |
+          base=()
+          # the settings before this change (releases from 1.1.3 read them: no team adopts a stale or rejected model)
+          if [ -d base/settings/teams ] && grep -q 'variable "base_dir"' gw/core/settings/main.tf; then base=(-var base_dir=../../../base/settings); fi
           terraform -chdir=gw/core/settings init -backend=false -input=false > /dev/null
-          terraform -chdir=gw/core/settings plan -input=false -no-color -var dir=../../../org/settings > plan.txt 2>&1 || { cat plan.txt; exit 1; }
+          terraform -chdir=gw/core/settings plan -input=false -no-color -var dir=../../../org/settings "${base[@]}" > plan.txt 2>&1 || { cat plan.txt; exit 1; }
           grep -A3 "Warning" plan.txt || true
           echo "The settings follow every rule." >> "$GITHUB_STEP_SUMMARY"

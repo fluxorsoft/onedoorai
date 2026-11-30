@@ -17,7 +17,7 @@ if [ -n "${GITHUB_ACTIONS:-}" ] || [ -n "${CI:-}" ]; then
   echo "lock_evidence.sh is run by a person, not by a workflow" >&2
   exit 1
 fi
-: "${PROJECT:?PROJECT is the gateway's project}" "${DAYS:?DAYS is the retention period you chose, in days}"
+: "${PROJECT:?PROJECT is the gateway project}" "${DAYS:?DAYS is the retention period you chose, in days}"
 NAME="${NAME:-llmgw}"
 bucket="$PROJECT-$NAME-evidence"
 [ "${CONFIRM:-}" = "lock-$bucket" ] || { echo "set CONFIRM=lock-$bucket to lock gs://$bucket for good" >&2; exit 1; }

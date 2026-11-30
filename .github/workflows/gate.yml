@@ -48,6 +48,10 @@ on:
       pull_request:
         type: boolean
         default: true
+      report:
+        type: string
+        default: ""
+        description: 'The retirement re-test (model-watch): [{"model": <retiring model>, "issue": <its issue>}] to comment on'
     outputs:
       run_id:
         description: "The gate's run id: gs://<project>-<name>-evidence/evidence/<subject>/<run id>/"
@@ -58,6 +62,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write # the retirement re-test's comment
   id-token: write
 defaults:
   run:
@@ -148,6 +153,28 @@ jobs:
           ROOT: ${{ steps.plan.outputs.root }}
           SETTINGS_FOLDER: ${{ steps.plan.outputs.settings }}
         run: cd "$ROOT" && /tmp/g/bin/onedoorai gate pr --from "$GITHUB_WORKSPACE/summaries" --settings "$SETTINGS_FOLDER" --run-id "$RUN_ID" --base "${GITHUB_REF_NAME:-main}"
+      - name: The retirement re-test's report on each model's issue
+        if: steps.plan.outputs.aliases != '' && inputs.report != '' && inputs.report != '[]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.plan.outputs.run_id }}
+          ROOT: ${{ steps.plan.outputs.root }}
+          SETTINGS_FOLDER: ${{ steps.plan.outputs.settings }}
+          REPORT: ${{ inputs.report }}
+        run: |
+          bucket="$PROJECT-$NAME-evidence"
+          mkdir -p runs
+          for u in $(gcloud storage ls "gs://$bucket/evidence/**" | grep "/$RUN_ID/evidence.json$" || true); do
+            d="runs/$(basename "$(dirname "$(dirname "$u")")")" && mkdir -p "$d" && gcloud storage cp -q "$u" "$d/evidence.json"
+          done
+          jq -c '.[]' <<< "$REPORT" | while read -r r; do
+            model="$(jq -r .model <<< "$r")" issue="$(jq -r .issue <<< "$r")" old=()
+            # the retiring model's last passed evidence, for its measured cost per 1,000 samples
+            last="$(for f in $(ls "$ROOT/$SETTINGS_FOLDER/evidence/$model/"*.json 2>/dev/null | sort -r); do jq -r 'select(.status == "passed") | .evidence' "$f"; done | head -1)"
+            if [ -n "$last" ] && gcloud storage cp -q "$last" old.json 2>/dev/null; then old=(--old-evidence old.json); fi
+            (cd "$ROOT" && /tmp/g/bin/onedoorai retest report --settings "$SETTINGS_FOLDER" --model "$model" --evidence "$GITHUB_WORKSPACE/runs" "${old[@]}") > comment.md
+            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body-file comment.md
+          done
       - name: The gate's outcome
         if: steps.plan.outputs.aliases != ''
         run: |

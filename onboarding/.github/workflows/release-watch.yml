@@ -36,7 +36,9 @@ jobs:
           if [ -n "$PR_TOKEN" ]; then
             git checkout -b "gateway-$new"
             echo "$new" > GATEWAY_VERSION
-            sed -i "s/deploy.yml@$now/deploy.yml@$new/; s/version: $now/version: $new/" .github/workflows/deploy.yml
+            for f in $(grep -l "fluxorsoft/onedoorai/.github/workflows/" .github/workflows/*.yml); do # deploy, evals, scorecard, model-watch
+              sed -i -E "s#(fluxorsoft/onedoorai/.github/workflows/[a-z-]+\.yml)@$now#\1@$new#; s/version: $now/version: $new/" "$f"
+            done
             git -c user.name="release-watch" -c user.email="release-watch@users.noreply.github.com" commit -qam "$title"
             git push -q origin "gateway-$new"
             GH_TOKEN="$PR_TOKEN" gh pr create --title "$title" --body "A newer gateway release: $notes"
@@ -45,5 +47,6 @@ jobs:
               || { echo "already open: $title"; exit 0; }
             gh issue create --title "$title" --body "$(printf '%s\n' "A newer gateway release: $notes" "" \
               "After reading the release notes, change \`$now\` to \`$new\` in one pull request:" "" \
-              "- \`GATEWAY_VERSION\`" "- \`.github/workflows/deploy.yml\`: \`uses: ...deploy.yml@$now\` and \`version: $now\`")"
+              "- \`GATEWAY_VERSION\`" "- \`.github/workflows/deploy.yml\`: \`uses: ...deploy.yml@$now\` and \`version: $now\`" \
+              "- every other workflow calling the gateway's workflows (\`evals.yml\`, \`scorecard.yml\`, \`model-watch.yml\`): the same two lines")"
           fi

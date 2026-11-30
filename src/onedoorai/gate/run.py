@@ -257,7 +257,7 @@ class Gate:
         when = now().isoformat(timespec="seconds")
         failure = "quality_threshold" if status == "failed" else None
         doc = {
-            "format": 1, "subject": subject.name, "alias": subject.door_alias, "model": subject.model,
+            "format": 1, "uri": base + "evidence.json", "subject": subject.name, "alias": subject.door_alias, "model": subject.model,
             "provider_model": subject.provider_model, "door": self.door,
             "settings_digest": self.settings.fingerprint(), "suite_digest": subject.digest, "commit": self.commit,
             "gateway_version": __version__, "litellm_version": os.environ.get("LITELLM_VERSION"),

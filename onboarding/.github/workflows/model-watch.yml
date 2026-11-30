@@ -1,5 +1,12 @@
 # Mondays: an issue for each catalogue model within 30 days of its review_by date, naming the teams that use it. The plan
 # already refuses a model past its date; this gives a month to test a replacement with each team's own examples first.
+#
+# The retirement re-test (since 1.1.3; off unless a catalogue model says replaced_by:, with the evals block and
+# eval_gate): for a model in its review window, a bot pull request makes the replacement testable (an eval team alias on
+# it, and status: candidate with the old model's suites when no team uses it yet). Once that is merged and deployed, the
+# gate runs the replacement's suites and each affected team's own suite on it, commits every outcome through its own bot
+# pull request, and comments on the model's issue with each status, the cost per 1,000 samples (old and new) and the
+# evidence. Moving a team stays a reviewed pull request. Needs "Allow GitHub Actions to create and approve pull requests".
 name: model-watch
 on:
   schedule:
@@ -34,3 +41,99 @@ jobs:
             gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$title in:title" --json number --jq length | grep -qx 0 || continue
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$(jq -r '"Used by: \(.teams | join(", ")). \(.days_left) days left.\n\n- [ ] choose the replacement and add it to the catalogue\n- [ ] run each team'"'"'s own examples against it, and compare\n- [ ] change each team file to the replacement, through review\n- [ ] move review_by, or remove the old model"' <<< "$line")"
           done
+
+  retest:
+    needs: watch
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
+    outputs:
+      aliases: ${{ steps.plan.outputs.aliases }}
+      report: ${{ steps.plan.outputs.report }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: org
+          fetch-depth: 0
+      - name: Off unless a model says replaced_by
+        id: on
+        run: |
+          if grep -Eq '^[[:space:]]+replaced_by:' org/settings/catalogue.yaml && grep -Eq '^evals:' org/settings/catalogue.yaml; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No model says replaced_by (or no evals block): nothing to re-test."
+          fi
+      - name: The pinned release
+        if: steps.on.outputs.on == 'true'
+        id: version
+        run: echo "version=$(tr -d '[:space:]' < org/GATEWAY_VERSION)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.on.outputs.on == 'true'
+        with:
+          repository: fluxorsoft/onedoorai
+          ref: ${{ steps.version.outputs.version }}
+          path: gw
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        if: steps.on.outputs.on == 'true'
+        with:
+          terraform_version: 1.16.5
+          terraform_wrapper: false
+      - name: What each replacement needs
+        if: steps.on.outputs.on == 'true'
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: org
+        run: |
+          python3 -m venv /tmp/g && /tmp/g/bin/pip install -q pyyaml==6.0.2 && /tmp/g/bin/pip install -q --no-deps ../gw
+          /tmp/g/bin/onedoorai retest plan --settings settings --days 30 | tee ../retest.json
+          # ready: the gate runs, unless the model's issue already has the report for this configuration (its marker)
+          aliases="" report="[]"
+          while read -r line; do
+            [ "$(jq -r .state <<< "$line")" = ready ] || continue
+            title="Review model $(jq -r .model <<< "$line") by $(jq -r .review_by <<< "$line")"
+            issue="$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number // empty')"
+            [ -n "$issue" ] || continue
+            marker="$(jq -r .marker <<< "$line")"
+            if gh api "repos/$GITHUB_REPOSITORY/issues/$issue/comments" --paginate --jq '.[].body' | grep -qF "$marker"; then continue; fi
+            aliases="${aliases:+$aliases,}$(jq -r '.subjects | join(",")' <<< "$line")"
+            report="$(jq -c --argjson i "$issue" --argjson l "$line" '. + [{model: $l.model, issue: $i}]' <<< "$report")"
+          done < ../retest.json
+          echo "aliases=$aliases" >> "$GITHUB_OUTPUT"
+          echo "report=$report" >> "$GITHUB_OUTPUT"
+      - name: The bot pull request that makes each replacement testable
+        if: steps.on.outputs.on == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: org
+        run: |
+          jq -e 'select(.state == "propose")' ../retest.json > /dev/null || { echo "nothing to propose"; exit 0; }
+          title="Re-test the replacements of retiring models"
+          [ -z "$(gh pr list --state open --search "\"$title\" in:title" --json number --jq '.[0].number')" ] || { echo "already open: $title"; exit 0; }
+          /tmp/g/bin/onedoorai retest propose --settings settings --write | tee ../changes.json
+          terraform -chdir=../gw/core/settings init -backend=false -input=false > /dev/null
+          terraform -chdir=../gw/core/settings plan -input=false -no-color -var dir=../../../org/settings > ../rules.txt 2>&1 \
+            || { cat ../rules.txt; echo "::error::the proposed settings break a rule"; exit 1; }
+          branch="retest-$(date -u +%Y%m%d-%H%M)"
+          git checkout -b "$branch"
+          git -c user.name="model-watch" -c user.email="model-watch@users.noreply.github.com" commit -qam "$title, $(date -u +%Y-%m-%d)"
+          git push -q origin "$branch"
+          gh pr create --title "$title" --body "$(jq -r '"- \(.file): \(.model)\(if .status then ", status: \(.status), suites: \(.suites | join(", "))" else "" end)\(if .alias then ", eval alias \(.alias)" else "" end)"' ../changes.json; printf '\n%s\n' "Merging this makes each replacement callable by the eval team only. After the deploy, the next model-watch run tests it with the gate and reports on the model's issue.")"
+
+  gate:
+    needs: retest
+    if: needs.retest.outputs.aliases != ''
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+    uses: fluxorsoft/onedoorai/.github/workflows/gate.yml@v1.1.2
+    with:
+      version: v1.1.2
+      aliases: ${{ needs.retest.outputs.aliases }}
+      report: ${{ needs.retest.outputs.report }}
+    secrets: inherit

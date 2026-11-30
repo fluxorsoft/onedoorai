@@ -5,4 +5,5 @@
                             entry point: no import in the task. Required in a run with
                             INSPECT_REQUIRED_HOOKS=onedoorai/onedoorai_correlation
   onedoorai.inspect.facts   model facts (context window, prices) for runs through a door whose MODEL_INFO_ON is off
+  onedoorai/scorecard       the guardrail scorecard task (onedoorai.inspect.scorecard): attacks stopped, false refusals
 """

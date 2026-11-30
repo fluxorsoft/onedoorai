@@ -1,0 +1,48 @@
+# After each settings deploy (a merge to main): the eval gate for what the change needs: every candidate, every model or
+# team model whose evaluation configuration changed, and every stale model (re-tested with the retest key). The gate runs
+# inside the network (the runner job), stores the evidence in the evidence bucket, and opens a bot pull request with a
+# summary for every outcome. Approving a candidate is the next pull request (status: approved), which the plan checks.
+#
+# Inert unless settings/catalogue.yaml has an evals: block (settings schema 3), and the platform settings have eval_gate.
+# Needs, once, in this repository's settings: "Allow GitHub Actions to create and approve pull requests" (the bot pull
+# request), and a repository variable GATE_PACKAGES for any package the suites' tasks need (for example
+# "inspect_evals==<version>"), which the deploy builds into the runner image. onedoorai/scorecard needs none.
+name: evals
+on:
+  workflow_run:
+    workflows: [deploy]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      aliases:
+        description: "Catalogue models, <team>/<alias>, 'candidates', 'stale' or 'all'; empty: what the last change needs"
+        default: ""
+permissions:
+  contents: read
+jobs:
+  check:
+    # only after a deploy of a merge (action settings), and only when it succeeded
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      on: ${{ steps.on.outputs.on }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Governed evaluation is on (an evals block)
+        id: on
+        run: |
+          if grep -Eq '^evals:' settings/catalogue.yaml; then echo "on=true" >> "$GITHUB_OUTPUT"; else echo "No evals block: nothing to gate."; fi
+  gate:
+    needs: check
+    if: needs.check.outputs.on == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+    uses: fluxorsoft/onedoorai/.github/workflows/gate.yml@v1.1.2
+    with:
+      version: v1.1.2
+      aliases: ${{ inputs.aliases || '' }}
+    secrets: inherit

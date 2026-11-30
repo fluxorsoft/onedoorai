@@ -1,0 +1,44 @@
+# Mondays: the guardrail scorecard (onedoorai/scorecard) for every model and team model whose suites include it: attacks
+# stopped (by the guardrail, by the model), false refusals, and the filters that refused, through the door with the eval
+# team's keys (the retest key for approved models). Each run's evidence goes to the evidence bucket; a run of only the
+# scorecard approves nothing, so no summary and no pull request. The job fails when a threshold is missed.
+#
+# Inert unless settings/catalogue.yaml has an evals: block and a suite with task onedoorai/scorecard (eval_gate on).
+name: scorecard
+on:
+  schedule:
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      on: ${{ steps.on.outputs.on }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: A scorecard suite is set
+        id: on
+        run: |
+          if grep -Eq '^evals:' settings/catalogue.yaml && grep -rqF 'onedoorai/scorecard' settings/catalogue.yaml settings/teams; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No evals block, or no suite runs onedoorai/scorecard: nothing to do."
+          fi
+  scorecard:
+    needs: check
+    if: needs.check.outputs.on == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+    uses: fluxorsoft/onedoorai/.github/workflows/gate.yml@v1.1.2
+    with:
+      version: v1.1.2
+      aliases: all
+      tasks: onedoorai/scorecard
+      pull_request: false
+    secrets: inherit

@@ -37,11 +37,11 @@ jobs:
           /tmp/w/bin/onedoorai --version
           /tmp/w/bin/python -c "from importlib.metadata import entry_points as e; from onedoorai.core.adapters import BUILT_IN as b, KINDS as k; assert {x: {p.name: p.value for p in e(group=g)} for x, g in k.items()} == b"
           ! /tmp/w/bin/onedoorai admin 2> err.txt && grep -q "address is needed" err.txt
-      - name: The Inspect plug-in tags every call of a sample; the eval gate and the two-step approval (a pretend door)
+      - name: The Inspect plug-in, the eval gate and the evaluation lifecycle, the scorecard, the re-test, the onboarding template (a pretend door)
         run: |
           python3 -m venv /tmp/i && /tmp/i/bin/pip install -q "$(ls dist/onedoorai-*.whl)[inspect]" openai==3.60.0 pyyaml==6.0.2
           /tmp/i/bin/python -c "from importlib.metadata import entry_points as e; assert [x.value for x in e(group='inspect_ai') if x.name == 'onedoorai'] == ['onedoorai.inspect._registry']"
-          /tmp/i/bin/python -m unittest -v tests.test_inspect tests.test_evidence tests.test_gate 2>&1 | tee inspect.txt
+          /tmp/i/bin/python -m unittest -v tests.test_inspect tests.test_evidence tests.test_gate tests.test_scorecard tests.test_retest tests.test_onboarding 2>&1 | tee inspect.txt
           grep -q "^OK" inspect.txt && ! grep -q "skipped" inspect.txt
       - name: Python and shell are well formed
         run: |
