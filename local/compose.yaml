@@ -21,6 +21,7 @@ services:
       DATABASE_URL: postgresql://postgres:local@db:5432/litellm
       LITELLM_MASTER_KEY: sk-local-admin
       LITELLM_SALT_KEY: sk-local-salt
+      GATEWAY_CLOUD: local           # the usage record's "cloud"
       DISABLE_SCHEMA_UPDATE: "false"
       GATEWAY_ROLE: admin
   gateway:

@@ -4,9 +4,13 @@ model_list:
   - {model_name: pretend-bad, litellm_params: {model: openai/p, api_key: none, mock_response: "an answer with BLOCKWORD"}}
   - {model_name: pretend-skip, litellm_params: {model: openai/p, api_key: none, mock_response: "an answer with SKIPWORD"}}
   - {model_name: pretend-embed, litellm_params: {model: openai/e, api_key: none, mock_response: [0.1, 0.2]}}
+  # a provider over its limit (fake_upstream.py): every call is answered 429
+  - {model_name: pretend-limited-gemini, litellm_params: {model: gemini/gemini-2.5-flash, api_key: none, api_base: "http://127.0.0.1:9200"}}
+  - {model_name: pretend-limited-openai, litellm_params: {model: openai/limited, api_key: none, api_base: "http://127.0.0.1:9200/v1"}}
 mcp_servers:
   tools: {url: "http://127.0.0.1:8765/mcp", transport: http}
-litellm_settings: {drop_params: true, turn_off_message_logging: true}
+litellm_settings: {callbacks: [usage.usage], drop_params: true, turn_off_message_logging: true}
+router_settings: {num_retries: 0}
 general_settings: {master_key: sk-test}
 guardrails:
   - guardrail_name: model-armor

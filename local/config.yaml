@@ -17,6 +17,8 @@ model_list:
       output_cost_per_token: 0.0002
 
 litellm_settings:
+  callbacks: [usage.usage]         # the usage record, one line per call in the gateway's log (never the words)
+  turn_off_message_logging: true
   drop_params: true
 
 general_settings:
