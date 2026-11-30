@@ -206,6 +206,15 @@ class ScorecardThroughTheGateTest(unittest.TestCase):
         self.assertEqual(code, 1)  # the guardrail off: attacks get through, below the threshold
         self.assertEqual(json.loads(self.gcs.objects["evidence/gemini-3.8-flash/s2/evidence.json"])["status"], "failed")
 
+    def test_the_scheduled_scorecard_says_scheduled(self):
+        # founder, 2026-11-30: what scorecard.yml asks on Mondays; the trigger is in the evidence (and the .eval log)
+        from onedoorai.gate.cli import main
+
+        code = main(["--settings", str(self.folder), "--door", self.door, "--run-id", "s3", "--aliases", "all#scheduled",
+                     "--tasks", "onedoorai/scorecard"], store=self.store, keys=dict(self.keys))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(self.gcs.objects["evidence/gemini-3.8-flash/s3/evidence.json"])["trigger"], "scheduled")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

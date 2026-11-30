@@ -133,6 +133,19 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(evidence.trigger_for(found(make()), "m", "sha256:2", j, "vertex/m"), "suite_changed")
         self.assertEqual(evidence.trigger_for(found(make()), "n", "sha256:2", j, "vertex/n"), "model_version_changed")
 
+    def test_scheduled_is_a_trigger_the_caller_gives(self):
+        # founder, 2026-11-30: the scheduled scorecard says scheduled, not manual_revalidation; never derived
+        self.assertIn("scheduled", evidence.TRIGGERS)
+        s = evidence.summary(subject="m", evaluation_type="retest", trigger="scheduled", run_id="r", status="passed",
+                             model="m", provider_model="vertex/m", judge=None, digest="sha256:1", previous_summary=None,
+                             evidence="gs://b/e.json", evidence_sha256="0", logs=[], when="2026-12-07T09:00:00+00:00",
+                             gateway_version="1.1.3")
+        self.assertTrue(evidence.is_summary(s))
+        with self.assertRaises(ValueError):
+            evidence.summary(**{**{k: s[k] for k in ("subject", "evaluation_type", "run_id", "status", "model", "provider_model",
+                                                     "judge", "previous_summary", "evidence", "evidence_sha256", "logs", "when",
+                                                     "gateway_version")}, "digest": "sha256:1", "trigger": "weekly"})
+
     def test_summaries_are_read_oldest_first_and_named_by_their_time(self):
         d = Path(tempfile.mkdtemp())
         (d / "evidence" / "m").mkdir(parents=True)

@@ -16,6 +16,14 @@ models and monthly budget, written to the team's secret `llm-eval-key-<role>`. A
 added or approved) is updated; one with no models left is deleted, never left calling every model of the team. A team's
 candidate models are only on its candidate and red-team eval keys: never on team, person or agent keys. The retest key
 calls approved models only (the settings rules); its model list in LiteLLM is what keeps it there.
+
+Withdrawn models (settings schema 3 with an evals block: `withdrawn` in wanted.json): a team model past its stale or
+rejected deadline is no longer deployed. The step takes it off the model lists of the team's existing team, person and
+agent keys, notes it in the key's metadata (`withdrawn`), and gives it back when it is served again, so a caller is
+refused by its key ("key not allowed to access model") rather than told there is no such model. Eval keys get their lists
+from the settings, which leave such a model out. No key ever gets an empty list (LiteLLM reads it as every model): a key
+whose every model is withdrawn is left as it is (it names only models that are not deployed), and a new key with no
+model to call is never made (the step stops with an error).
 """
 import base64
 import hashlib
@@ -74,11 +82,41 @@ def eval_key(w, alias):
 
 
 def usual_models(models, w):
-    """A team's models for its team, person and agent keys: never its candidates (those are for eval keys only)."""
-    out = [m for m in models if m not in set(w.get("candidates") or [])]
-    if not out and models:  # LiteLLM reads an empty list as "every model of the team": never that
-        raise RuntimeError("every model of the team is a candidate: its team, person and agent keys need another model")
+    """A team's models for its team, person and agent keys: never its candidates (those are for eval keys only), never a
+    model past its deadline (withdrawn)."""
+    out = [m for m in models if m not in set(w.get("candidates") or []) | set(w.get("withdrawn") or [])]
+    if not out:  # LiteLLM reads an empty list as "every model of the team": never that
+        raise RuntimeError("no model of the team may be on its team, person and agent keys (every one is a candidate or "
+                           "past its deadline): a key with an empty list would call every model, so none is made")
     return out
+
+
+def key_models(key, w):
+    """The model list and metadata an existing team, person or agent key should have now that some of the team's models
+    are withdrawn (past their deadline) or served again: (models, metadata, removed, restored), "empty" when every
+    model on it is withdrawn (it is left as it is: an empty list would call every model), or None when nothing changes.
+    Only what this step took off (the key's metadata `withdrawn`) is given back."""
+    if "withdrawn" not in w:  # no evals block: as in 1.1, a key's models are never changed after it is made
+        return None
+    have = list(key.get("models") or [])
+    if not have:  # an empty list is LiteLLM's "every model"; not one this step makes, so not one it changes
+        return None
+    gone, served = set(w.get("withdrawn") or []), set(w.get("models") or [])
+    meta = dict(key.get("metadata") or {})
+    taken = [m for m in meta.get("withdrawn") or [] if isinstance(m, str)]
+    removed = [m for m in have if m in gone]
+    restored = [m for m in taken if m not in gone and m in served and m not in have]
+    models = [m for m in have if m not in gone] + restored
+    still = sorted({m for m in taken if m in gone} | set(removed))
+    if models == have and still == sorted(taken):
+        return None
+    if not models:
+        return "empty"
+    if still:
+        meta["withdrawn"] = still
+    else:
+        meta.pop("withdrawn", None)
+    return models, meta, removed, restored
 
 
 class Admin:
@@ -141,6 +179,10 @@ class Admin:
         if value:
             body["key"] = value
         return self.call("POST", "/key/generate", body)["key"]
+
+    def set_key_models(self, token, models, metadata):
+        """A team, person or agent key's model list, with its metadata (all of it: the key's own fields are kept)."""
+        self.call("POST", "/key/update", {"key": token, "models": models, "metadata": metadata})
 
     def update_eval(self, token, models, budget_usd):
         self.call("POST", "/key/update", {"key": token, "models": models, "max_budget": budget_usd, "budget_duration": "1mo"})
@@ -257,6 +299,18 @@ def run(wanted, admin, write=write_secret, apply=False, say=print, agents_secret
         if action == "keep" and apply and "." in alias and team in teams and                 (existing[team][alias].get("aliases") or {}) != (w.get("aliases") or {}):  # a person's key: the tools' names
             admin.set_key_aliases(existing[team][alias]["token"], w.get("aliases") or {})
             line["aliases"] = "updated"
+        if action in ("keep", "stop", "start") and not EVAL.match(alias):  # withdrawn models leave the key, and come back
+            moved = key_models(existing[team][alias], w)
+            if moved == "empty":
+                line["models"] = "left as they are: every model on this key is past its deadline (an empty list would call every model)"
+            elif moved is not None:
+                models, meta, removed, restored = moved
+                changes += 1
+                line.update(models=models, withdrawn=removed, restored=restored)
+                if not apply:
+                    line["models_action"] = "would update"
+                elif team in teams:
+                    admin.set_key_models(existing[team][alias]["token"], models, meta)
         if action != "keep":
             changes += 1
         if action == "keep":

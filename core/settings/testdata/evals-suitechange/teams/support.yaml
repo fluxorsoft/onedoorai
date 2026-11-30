@@ -1,0 +1,15 @@
+owner: support-leads@example.com
+project: support-project-id
+residency: eu
+models:
+  chat:
+    model: gemini-3.5-flash
+    locations: [eu]
+    suite:                           # the team's own examples; evidence/teams/support/chat/
+      - {task: suites/support_faq.py, thresholds: {includes: 0.95, model_graded_fact: 0.9}}
+  old: {model: gemini-2.5-flash, locations: [eu]}
+budget_monthly_usd: 10
+limits: {rpm: 60, tpm: 100000}
+keys: [1]
+key_days: 30
+app_service_account: llm-app

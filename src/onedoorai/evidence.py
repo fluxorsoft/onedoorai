@@ -18,7 +18,7 @@ The summary (format 1):
     "subject": "gemini-3.5-flash",                 the catalogue model, or "<team>/<alias>"
     "evaluation_type": "qualification",            qualification (not approved before) | retest (approved before)
     "trigger": "new_model",                        new_model | suite_changed | judge_changed | model_version_changed |
-                                                   manual_revalidation
+                                                   manual_revalidation | scheduled (a run on a schedule: the scorecard)
     "run_id": "20261215T100000Z-...",
     "status": "passed",                            passed | failed | error | incomplete | cancelled
     "failure_category": null,                      for failed only: quality_threshold
@@ -57,7 +57,8 @@ The state of a model that needs evidence (status: approved with suites; a team m
 summaries for the current configuration:
 
   approved   the newest verdict (passed or failed) for the current configuration is passed
-  rejected   the newest verdict for the current configuration is failed
+  rejected   the newest verdict for the current configuration is failed (if it passed before, it keeps serving for its
+             own grace period: evals.stale_days from the failed summary's timestamp, or its stale_until if later)
   stale      no verdict for the current configuration, but it passed for an earlier one (the suites, the judge or the
              provider model changed since): it keeps serving until its deadline
   pending    it never passed (for a team model: never on this catalogue model)
@@ -74,7 +75,7 @@ FORMAT = 1
 STATUSES = ("passed", "failed", "error", "incomplete", "cancelled")
 VERDICTS = ("passed", "failed")  # a judgement of the model; the others are about the run
 EVALUATION_TYPES = ("qualification", "retest")
-TRIGGERS = ("new_model", "suite_changed", "judge_changed", "model_version_changed", "manual_revalidation")
+TRIGGERS = ("new_model", "suite_changed", "judge_changed", "model_version_changed", "manual_revalidation", "scheduled")
 FAILURE_CATEGORIES = ("quality_threshold",)
 STATES = ("approved", "stale", "rejected", "pending")
 DEFAULT_GUARDRAIL = "model-armor"

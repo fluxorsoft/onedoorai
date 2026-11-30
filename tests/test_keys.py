@@ -286,6 +286,89 @@ class EvalKeysTest(unittest.TestCase):
             self.assertFalse(keys.EVAL.match(name))
 
 
+class WithdrawnAdmin(FakeAdmin):
+    def teams(self):
+        return {"support": {"team_id": "id-support", "models": ["support-chat", "support-old"]}}
+
+    def set_key_models(self, token, models, metadata):
+        self.set_models = getattr(self, "set_models", []) + [(token, models, metadata)]
+
+
+class WithdrawnModelsTest(unittest.TestCase):
+    """Founder, 2026-11-30: past its deadline a model leaves the keys' model lists too, so a caller is refused by its key;
+    it comes back when served again; no key ever gets an empty list (LiteLLM reads it as every model)."""
+    run_keys = KeysTest.run_keys
+
+    @staticmethod
+    def wanted(withdrawn, models, **extra):
+        return {"support": {"keys": [1], "days": 30, "project": "support-project", "models": models, "withdrawn": withdrawn,
+                            **extra}}
+
+    def test_a_withdrawn_model_leaves_team_person_and_agent_keys_and_comes_back(self):
+        have = {"support-1": {"token": "t1", "models": ["support-chat", "support-old"]},
+                "support.ann": {"token": "ta", "models": ["support-chat", "support-old"], "aliases": {}},
+                "support~bot": {"token": "tb", "models": ["support-chat", "support-old"], "metadata": {"agent": "bot", "identity": "b@p.iam.gserviceaccount.com"}},
+                "support-9": {"models": ["support-old"]}}  # not listed: deleted, never updated
+        w = self.wanted(["support-chat"], ["support-old"], members=[{"id": "ann@example.com", "handle": "ann"}],
+                        agents=[{"name": "bot", "identity": "b@p.iam.gserviceaccount.com"}])
+        a = WithdrawnAdmin({"support": have})
+        changes, lines, _ = self.run_keys(a, w)
+        self.assertEqual(sorted(a.set_models), [
+            ("t1", ["support-old"], {"withdrawn": ["support-chat"]}),
+            ("ta", ["support-old"], {"withdrawn": ["support-chat"]}),
+            ("tb", ["support-old"], {"agent": "bot", "identity": "b@p.iam.gserviceaccount.com", "withdrawn": ["support-chat"]})])
+        self.assertEqual(a.deleted, ["support-9"])
+        self.assertEqual(changes, 4)
+        self.assertEqual({l["alias"]: l.get("withdrawn") for l in lines if "withdrawn" in l},
+                         {"support-1": ["support-chat"], "support.ann": ["support-chat"], "support~bot": ["support-chat"]})
+        # served again: given back, and the note goes
+        back = {"support-1": {"token": "t1", "models": ["support-old"], "metadata": {"withdrawn": ["support-chat"]}}}
+        a = WithdrawnAdmin({"support": back})
+        self.run_keys(a, self.wanted([], ["support-chat", "support-old"]))
+        self.assertEqual(a.set_models, [("t1", ["support-old", "support-chat"], {})])
+        # nothing to do the second time
+        a = WithdrawnAdmin({"support": {"support-1": {"token": "t1", "models": ["support-old", "support-chat"]}}})
+        changes, _, _ = self.run_keys(a, self.wanted([], ["support-chat", "support-old"]))
+        self.assertEqual((changes, hasattr(a, "set_models")), (0, False))
+
+    def test_only_what_the_step_took_off_is_given_back(self):
+        # a key made with fewer models than the team has keeps its own list: nothing is added that was not taken off
+        a = WithdrawnAdmin({"support": {"support-1": {"token": "t1", "models": ["support-old"]}}})
+        changes, _, _ = self.run_keys(a, self.wanted([], ["support-chat", "support-old"]))
+        self.assertEqual((changes, hasattr(a, "set_models")), (0, False))
+
+    def test_a_key_is_never_left_with_an_empty_list(self):
+        a = WithdrawnAdmin({"support": {"support-1": {"token": "t1", "models": ["support-chat"]}}})
+        changes, lines, _ = self.run_keys(a, self.wanted(["support-chat"], ["support-old"]))
+        self.assertFalse(hasattr(a, "set_models"))  # left naming only a model that is not deployed
+        self.assertIn("every model on this key is past its deadline", lines[0]["models"])
+        # a key LiteLLM holds with an empty list (every model) is not one this step made: never touched
+        a = WithdrawnAdmin({"support": {"support-1": {"token": "t1", "models": []}}})
+        self.run_keys(a, self.wanted(["support-chat"], ["support-old"]))
+        self.assertFalse(hasattr(a, "set_models"))
+
+    def test_a_new_key_never_gets_a_withdrawn_model_nor_an_empty_list(self):
+        a = WithdrawnAdmin({})
+        self.run_keys(a, self.wanted(["support-chat"], ["support-old"]))
+        self.assertEqual(a.created, [("support-1", ["support-old"], 30, None)])
+        with self.assertRaises(RuntimeError):  # every model withdrawn: no key is made at all
+            keys.usual_models(["support-chat"], {"withdrawn": ["support-chat"]})
+        with self.assertRaises(RuntimeError):  # and none from an empty team list either
+            keys.usual_models([], {})
+
+    def test_without_an_evals_block_keys_are_never_changed(self):
+        a = WithdrawnAdmin({"support": {"support-1": {"token": "t1", "models": ["support-chat", "support-old"]}}})
+        w = self.wanted([], ["support-old"])
+        del w["support"]["withdrawn"]
+        changes, _, _ = self.run_keys(a, w)
+        self.assertEqual((changes, hasattr(a, "set_models")), (0, False))
+
+    def test_without_apply_the_change_is_counted_and_nothing_is_sent(self):
+        a = WithdrawnAdmin({"support": {"support-1": {"token": "t1", "models": ["support-chat", "support-old"]}}})
+        changes, lines, _ = self.run_keys(a, self.wanted(["support-chat"], ["support-old"]), apply=False)
+        self.assertEqual((changes, hasattr(a, "set_models"), lines[0]["models_action"]), (1, False, "would update"))
+
+
 class HandleTest(unittest.TestCase):
     def test_the_helper_and_the_settings_agree(self):
         from onedoorai.key import handle

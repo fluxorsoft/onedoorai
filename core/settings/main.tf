@@ -112,9 +112,11 @@ locals {
   eval_key_name    = "^[a-z][a-z0-9-]{1,19}_(candidate|judge|redteam|retest)$" # team_role: valid for LiteLLM and the filter
   judge_model      = try(local.whole[local.eval_team].models[local.eval_judge].model, null)
   eval_types       = ["qualification", "retest"]
-  triggers         = ["new_model", "suite_changed", "judge_changed", "model_version_changed", "manual_revalidation"]
-  # stale evidence (founder, 2026-11-30): a stale or rejected model keeps serving until its deadline: its own stale_until,
-  # else evals.changed (the date of the change, written by the change's pull request) plus evals.stale_days (14)
+  triggers         = ["new_model", "suite_changed", "judge_changed", "model_version_changed", "manual_revalidation", "scheduled"]
+  # stale evidence (founder, 2026-11-30): a stale model keeps serving until its deadline: its own stale_until, else
+  # evals.changed (the date of the change, written by the change's pull request) plus evals.stale_days (14). A rejected
+  # model that passed before (a failed re-test) gets its own grace period: evals.stale_days from the failed summary's
+  # timestamp, or its stale_until if that is later.
   stale_days       = try(tonumber(local.evals.stale_days), 14)
   evals_changed    = try(tostring(local.evals.changed), null)
   changed_deadline = try(timeadd("${local.evals_changed}T00:00:00Z", "${local.stale_days * 24}h"), null)
@@ -154,18 +156,22 @@ locals {
   alias_digest = { for k, m in local.models : k => "sha256:${sha256(jsonencode({ files = local.files_of[k], guardrail = local.guardrail_digest, judge = local.judge_digest, model = try(local.provider_of[m.model], { provider = "vertex", model = m.model }), suite = m.suite }))}" if m.suite != null }
 
   # the summaries, append-only: evidence/<model>/<UTC timestamp>.json and evidence/teams/<team>/<alias>/<UTC timestamp>.json
-  stamp           = "^[0-9]{8}T[0-9]{6}Z\\.json$"
-  model_summaries = { for m in keys(local.catalogue.models) : m => [for f in sort(fileset(var.dir, "evidence/${m}/*.json")) : try(jsondecode(file("${var.dir}/${f}")), null) if can(regex(local.stamp, basename(f)))] }
-  team_summaries  = { for k, m in local.models : k => [for f in sort(fileset(var.dir, "evidence/teams/${k}/*.json")) : try(jsondecode(file("${var.dir}/${f}")), null) if can(regex(local.stamp, basename(f)))] if m.suite != null }
+  stamp = "^[0-9]{8}T[0-9]{6}Z\\.json$"
+  # each summary with its file's timestamp (at, RFC 3339): a failed re-test's grace period counts from it
+  stamp_time      = "/^([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z\\.json$/"
+  stamp_rfc       = "$1-$2-$${3}T$4:$5:$${6}Z" # braces: "$3T" would name a group "3T"
+  model_summaries = { for m in keys(local.catalogue.models) : m => [for f in sort(fileset(var.dir, "evidence/${m}/*.json")) : { s = try(jsondecode(file("${var.dir}/${f}")), null), at = replace(basename(f), local.stamp_time, local.stamp_rfc) } if can(regex(local.stamp, basename(f)))] }
+  team_summaries  = { for k, m in local.models : k => [for f in sort(fileset(var.dir, "evidence/teams/${k}/*.json")) : { s = try(jsondecode(file("${var.dir}/${f}")), null), at = replace(basename(f), local.stamp_time, local.stamp_rfc) } if can(regex(local.stamp, basename(f)))] if m.suite != null }
   # the verdicts (passed, failed) for the configuration as it is now, oldest first; errors and incomplete runs are no verdict
-  model_verdicts = { for m, ss in local.model_summaries : m => [for s in ss : s.status if try(s.format == 1 && s.model == m && s.suite_digest == local.model_digest[m] && contains(["passed", "failed"], s.status) && contains(local.eval_types, s.evaluation_type) && contains(local.triggers, s.trigger), false)] }
-  model_passed   = { for m, ss in local.model_summaries : m => anytrue([for s in ss : try(s.format == 1 && s.model == m && s.status == "passed" && contains(local.eval_types, s.evaluation_type) && contains(local.triggers, s.trigger), false)]) }
-  team_verdicts  = { for k, ss in local.team_summaries : k => [for s in ss : s.status if try(s.format == 1 && s.model == local.models[k].model && s.suite_digest == local.alias_digest[k] && contains(["passed", "failed"], s.status) && contains(local.eval_types, s.evaluation_type) && contains(local.triggers, s.trigger), false)] }
-  team_passed    = { for k, ss in local.team_summaries : k => anytrue([for s in ss : try(s.format == 1 && s.model == local.models[k].model && s.status == "passed" && contains(local.eval_types, s.evaluation_type) && contains(local.triggers, s.trigger), false)]) }
+  model_verdicts = { for m, ss in local.model_summaries : m => [for x in ss : { status = x.s.status, at = x.at } if try(x.s.format == 1 && x.s.model == m && x.s.suite_digest == local.model_digest[m] && contains(["passed", "failed"], x.s.status) && contains(local.eval_types, x.s.evaluation_type) && contains(local.triggers, x.s.trigger), false)] }
+  model_passed   = { for m, ss in local.model_summaries : m => anytrue([for x in ss : try(x.s.format == 1 && x.s.model == m && x.s.status == "passed" && contains(local.eval_types, x.s.evaluation_type) && contains(local.triggers, x.s.trigger), false)]) }
+  team_verdicts  = { for k, ss in local.team_summaries : k => [for x in ss : { status = x.s.status, at = x.at } if try(x.s.format == 1 && x.s.model == local.models[k].model && x.s.suite_digest == local.alias_digest[k] && contains(["passed", "failed"], x.s.status) && contains(local.eval_types, x.s.evaluation_type) && contains(local.triggers, x.s.trigger), false)] }
+  team_passed    = { for k, ss in local.team_summaries : k => anytrue([for x in ss : try(x.s.format == 1 && x.s.model == local.models[k].model && x.s.status == "passed" && contains(local.eval_types, x.s.evaluation_type) && contains(local.triggers, x.s.trigger), false)]) }
 
   # the state: approved | stale | rejected | pending (src/onedoorai/evidence.py says what each means)
   needs_evidence = { for m, c in local.catalogue.models : m => try(c.status, "") == "approved" && local.evals != null && length(local.model_suites[m]) > 0 }
-  model_last     = { for m, v in local.model_verdicts : m => length(v) == 0 ? "" : v[length(v) - 1] }
+  model_last     = { for m, v in local.model_verdicts : m => length(v) == 0 ? "" : v[length(v) - 1].status }
+  model_last_at  = { for m, v in local.model_verdicts : m => length(v) == 0 ? null : v[length(v) - 1].at }
   model_state = { for m, c in local.catalogue.models : m => (
     local.status[m] == "candidate" ? (local.model_last[m] == "failed" ? "rejected" : "pending") :
     !local.needs_evidence[m] ? "approved" :
@@ -173,25 +179,67 @@ locals {
     local.model_last[m] == "passed" ? "approved" :
     local.model_passed[m] ? "stale" : "pending"
   ) }
-  team_last  = { for k, v in local.team_verdicts : k => length(v) == 0 ? "" : v[length(v) - 1] }
-  team_state = { for k, v in local.team_verdicts : k => local.evals == null ? "pending" : local.team_last[k] == "failed" ? "rejected" : local.team_last[k] == "passed" ? "approved" : local.team_passed[k] ? "stale" : "pending" }
-  # the deadline of a stale or rejected model (it serves until then): its own stale_until, else evals.changed + stale_days
-  model_deadline = { for m, st in local.model_state : m => try("${tostring(local.catalogue.models[m].stale_until)}T00:00:00Z", local.changed_deadline) if contains(["stale", "rejected"], st) && local.needs_evidence[m] && local.model_passed[m] }
-  team_deadline  = { for k, st in local.team_state : k => try("${tostring(local.models[k].stale_until)}T00:00:00Z", local.changed_deadline) if contains(["stale", "rejected"], st) && local.team_passed[k] }
-  model_past     = { for m, d in local.model_deadline : m => d != null && try(timecmp(plantimestamp(), d) > 0, true) }
-  team_past      = { for k, d in local.team_deadline : k => d != null && try(timecmp(plantimestamp(), d) > 0, true) }
-  # past its deadline, a model is no longer served: its team models leave the deployments; every other model deploys
+  team_last    = { for k, v in local.team_verdicts : k => length(v) == 0 ? "" : v[length(v) - 1].status }
+  team_last_at = { for k, v in local.team_verdicts : k => length(v) == 0 ? null : v[length(v) - 1].at }
+  team_state   = { for k, v in local.team_verdicts : k => local.evals == null ? "pending" : local.team_last[k] == "failed" ? "rejected" : local.team_last[k] == "passed" ? "approved" : local.team_passed[k] ? "stale" : "pending" }
+  # the deadline of a stale or rejected model (it serves until then). Stale: its own stale_until, else evals.changed +
+  # stale_days. Rejected (a failed re-test of a model that passed before): stale_days from the failed summary's timestamp,
+  # or its own stale_until when that is later, so a re-test failing long after the last change still has a grace period.
+  model_until    = { for m, c in local.catalogue.models : m => try("${tostring(c.stale_until)}T00:00:00Z", null) }
+  team_until     = { for k, m in local.models : k => try("${tostring(m.stale_until)}T00:00:00Z", null) }
+  model_grace    = { for m, at in local.model_last_at : m => try(timeadd(at, "${local.stale_days * 24}h"), null) if local.model_last[m] == "failed" }
+  team_grace     = { for k, at in local.team_last_at : k => try(timeadd(at, "${local.stale_days * 24}h"), null) if local.team_last[k] == "failed" }
+  model_deadline = { for m, st in local.model_state : m => st == "rejected" ? (try(timecmp(local.model_until[m], local.model_grace[m]) > 0, false) ? local.model_until[m] : local.model_grace[m]) : coalesce(local.model_until[m], local.changed_deadline, "none") if contains(["stale", "rejected"], st) && local.needs_evidence[m] && local.model_passed[m] }
+  team_deadline  = { for k, st in local.team_state : k => st == "rejected" ? (try(timecmp(local.team_until[k], local.team_grace[k]) > 0, false) ? local.team_until[k] : local.team_grace[k]) : coalesce(local.team_until[k], local.changed_deadline, "none") if contains(["stale", "rejected"], st) && local.team_passed[k] }
+  model_past     = { for m, d in local.model_deadline : m => d != "none" && try(timecmp(plantimestamp(), d) > 0, true) }
+  team_past      = { for k, d in local.team_deadline : k => d != "none" && try(timecmp(plantimestamp(), d) > 0, true) }
+  # past its deadline, a model is no longer served: its team models leave the deployments, and the key step takes them off
+  # the keys' model lists (output withdrawn); every other model deploys
   refused_models  = [for m, p in local.model_past : m if p]
   refused_aliases = [for k, p in local.team_past : k if p]
   served          = { for k, m in local.models : k => m if !contains(local.refused_models, m.model) && !contains(local.refused_aliases, k) }
   stale_notes = concat(
-    [for m, d in local.model_deadline : "${m} (${local.model_state[m]}): ${local.model_past[m] ? "its deadline ${substr(d, 0, 10)} has passed: no longer served" : "serving until ${substr(d, 0, 10)}"}" if d != null],
-    [for k, d in local.team_deadline : "${k} (${local.team_state[k]}): ${local.team_past[k] ? "its deadline ${substr(d, 0, 10)} has passed: no longer served" : "serving until ${substr(d, 0, 10)}"}" if d != null],
+    [for m, d in local.model_deadline : "${m} (stale): ${local.model_past[m] ? "its deadline ${substr(d, 0, 10)} has passed: no longer served" : "serving until ${substr(d, 0, 10)}"}" if d != "none" && local.model_state[m] == "stale"],
+    [for k, d in local.team_deadline : "${k} (stale): ${local.team_past[k] ? "its deadline ${substr(d, 0, 10)} has passed: no longer served" : "serving until ${substr(d, 0, 10)}"}" if d != "none" && local.team_state[k] == "stale"],
+  )
+  # a failed re-test: loud, naming the model, the teams on it and the date
+  model_users = { for m in keys(local.catalogue.models) : m => [for k, x in local.models : k if x.model == m] }
+  rejected_notes = concat(
+    [for m, d in local.model_deadline : "REJECTED ${m}: its re-test failed on ${try(substr(local.model_last_at[m], 0, 10), "?")}; teams on it: ${length(local.model_users[m]) == 0 ? "none" : join(", ", local.model_users[m])}; ${local.model_past[m] ? "its deadline ${try(substr(d, 0, 10), "?")} has passed: no longer served" : "serving until ${try(substr(d, 0, 10), "?")}, then no longer served"}" if local.model_state[m] == "rejected"],
+    [for k, d in local.team_deadline : "REJECTED ${k} (its own suite on '${local.models[k].model}'): its re-test failed on ${try(substr(local.team_last_at[k], 0, 10), "?")}; ${local.team_past[k] ? "its deadline ${try(substr(d, 0, 10), "?")} has passed: no longer served" : "serving until ${try(substr(d, 0, 10), "?")}, then no longer served"}" if local.team_state[k] == "rejected"],
   )
   # adopting: a team model on a stale or rejected model that the base settings did not have (only with base_dir)
   base_files  = var.base_dir == null ? [] : sort(fileset("${var.base_dir}/teams", "*.yaml"))
-  base_models = merge({}, [for f in local.base_files : { for a, m in try(yamldecode(file("${var.base_dir}/teams/${f}")).models, {}) : "${trimsuffix(f, ".yaml")}/${a}" => try(tostring(m.model), "") }]...)
+  base_teams  = { for f in local.base_files : trimsuffix(f, ".yaml") => try(yamldecode(file("${var.base_dir}/teams/${f}")), {}) }
+  base_models = merge({}, [for t, v in local.base_teams : { for a, m in try(v.models, {}) : "${t}/${a}" => try(tostring(m.model), "") }]...)
   approved_ok = [for m, st in local.status : m if st == "approved"]
+
+  # a change to a model's suites, the judge or a model's provider model makes its evidence stale; the pull request making
+  # it must set (or move) evals.changed to a date, so the deadline is written in the settings (only with base_dir)
+  base_catalogue = var.base_dir == null ? null : try(yamldecode(file("${var.base_dir}/catalogue.yaml")), null)
+  base_evals     = try(local.base_catalogue.evals, null)
+  base_judge = local.base_evals == null ? null : {
+    alias = "${try(tostring(local.base_evals.team), "-")}-${try(tostring(local.base_evals.judge), "-")}"
+    model = try(tostring(local.base_teams[tostring(local.base_evals.team)].models[tostring(local.base_evals.judge)].model), null)
+  }
+  judge_moved    = local.evals != null && local.base_evals != null && jsonencode(local.base_judge) != jsonencode(local.judge_digest)
+  date_moved     = local.evals_changed != null && local.evals_changed != try(tostring(local.base_evals.changed), null)
+  base_approved  = [for m, c in try(local.base_catalogue.models, {}) : m if try(c.status, "") == "approved" && length(try(c.suites, [])) > 0]
+  base_suites_of = { for m in local.base_approved : m => jsonencode({ for n in try([for n in local.base_catalogue.models[m].suites : tostring(n)], []) : n => try(local.base_evals.suites[n], null) }) }
+  base_provider  = { for m, c in try(local.base_catalogue.models, {}) : m => try(tostring(c.provider), "vertex") }
+  suites_of      = { for m in keys(local.catalogue.models) : m => jsonencode({ for n in local.model_suites[m] : n => try(local.suites[n], null) }) }
+  config_moved = local.base_evals == null || local.evals == null ? {} : merge(
+    { for m, c in local.catalogue.models : "catalogue: model '${m}'" => compact([
+      local.judge_moved ? "the judge" : "",
+      local.base_suites_of[m] != local.suites_of[m] ? "its suites" : "",
+      local.base_provider[m] != local.provider_of[m].provider ? "its provider model" : "",
+    ]) if local.needs_evidence[m] && contains(local.base_approved, m) },
+    { for k, m in local.models : k => compact([
+      local.judge_moved ? "the judge" : "",
+      jsonencode(try(local.base_teams[m.team].models[m.alias].suite, null)) != jsonencode(m.suite) ? "its own suite" : "",
+      try(local.base_provider[m.model], "") != local.provider_of[m.model].provider ? "its model's provider model" : "",
+    ]) if m.suite != null && try(local.base_teams[m.team].models[m.alias].suite, null) != null && try(local.base_models[k], "") == m.model && contains(keys(local.provider_of), m.model) },
+  )
 
   # eval keys: {team: {role: {name, models (the team's model names), budget}}}; only the eval team may have them
   # "*candidates": the team's models on candidates; "*approved": on approved models, the judge's own alias left out
@@ -243,8 +291,10 @@ locals {
     local.evals != null && local.evals_changed != null && local.changed_deadline == null ? ["catalogue: evals.changed is a date, YYYY-MM-DD"] : [],
     local.evals != null && !try(local.stale_days >= 1 && floor(local.stale_days) == local.stale_days, false) ? ["catalogue: evals.stale_days is a whole number of days, 1 or more"] : [],
     [for m, c in local.catalogue.models : "catalogue: model '${m}' stale_until is a date, YYYY-MM-DD" if can(c.stale_until) && !can(timeadd("${try(tostring(c.stale_until), "x")}T00:00:00Z", "0h"))],
-    [for m, d in local.model_deadline : "catalogue: model '${m}' is ${local.model_state[m]} (its evidence is not for its evaluation configuration as it is now) and has no deadline: set evals.changed to the date of this change, or stale_until on the model" if d == null],
-    [for k, d in local.team_deadline : "${k}: its own suite is ${local.team_state[k]} and has no deadline: set evals.changed to the date of this change, or stale_until on the team model" if d == null],
+    [for m, d in local.model_deadline : "catalogue: model '${m}' is ${local.model_state[m]} (its evidence is not for its evaluation configuration as it is now) and has no deadline: set evals.changed to the date of this change, or stale_until on the model" if d == "none"],
+    [for k, d in local.team_deadline : "${k}: its own suite is ${local.team_state[k]} and has no deadline: set evals.changed to the date of this change, or stale_until on the team model" if d == "none"],
+    # with base_dir (a pull request): a change that makes evidence stale sets (or moves) evals.changed in the same change
+    [for k, what in local.config_moved : "${k}: this change alters ${join(", ", what)}, so its evidence is stale: set evals.changed to today's date (YYYY-MM-DD) in this pull request; it keeps serving until evals.changed + evals.stale_days (${local.stale_days}), then stops unless re-tested" if length(what) > 0 && !local.date_moved],
     # no team adopts a stale or rejected model (with base_dir: the settings before this change)
     [for k, m in local.models : "${k}: model '${m.model}' is ${local.model_state[m.model]}: no team may start using it until it is approved again" if var.base_dir != null && m.team != local.eval_team && contains(["stale", "rejected"], try(local.model_state[m.model], "")) && try(local.base_models[k], "") != m.model],
     # candidates: only the eval team, and only through its eval keys
@@ -395,7 +445,7 @@ output "evals" {
     models = { for m, c in local.catalogue.models : m => {
       status         = local.status[m]
       state          = local.model_state[m]
-      deadline       = try(substr(local.model_deadline[m], 0, 10), null)
+      deadline       = try(local.model_deadline[m] == "none" ? null : substr(local.model_deadline[m], 0, 10), null)
       served         = !contains(local.refused_models, m)
       suites         = local.model_suites[m]
       digest         = local.model_digest[m]
@@ -407,7 +457,7 @@ output "evals" {
       suite    = m.suite
       digest   = local.alias_digest[k]
       state    = local.team_state[k]
-      deadline = try(substr(local.team_deadline[k], 0, 10), null)
+      deadline = try(local.team_deadline[k] == "none" ? null : substr(local.team_deadline[k], 0, 10), null)
       served   = contains(keys(local.served), k)
     } if m.suite != null }
   }
@@ -418,11 +468,12 @@ output "adapters" {
   value = merge(local.default_adapters, { for k, n in local.adapter_names : k => n if contains(keys(local.installed_adapters), k) })
 }
 
-# each team's eval keys for the key step: {team: {role: {name, models (gateway model names), budget_usd}}}
+# each team's eval keys for the key step: {team: {role: {name, models (gateway model names), budget_usd}}}. A model past
+# its deadline is not served, so it leaves the eval keys too; a key left with no model is deleted by the key step.
 output "eval_keys" {
   value = { for t, ks in local.eval_keys : t => { for r, k in ks : r => {
     name       = k.name
-    models     = [for a in k.models : "${t}-${a}"]
+    models     = [for a in k.models : "${t}-${a}" if contains(keys(local.served), "${t}/${a}") || !contains(keys(local.models), "${t}/${a}")]
     budget_usd = k.budget
   } } }
 }
@@ -432,11 +483,26 @@ output "candidates" {
   value = { for t, v in local.whole : t => [for a, m in v.models : "${t}-${a}" if contains(local.candidates, m.model)] if anytrue([for a, m in v.models : contains(local.candidates, m.model)]) }
 }
 
-# a stale or rejected model keeps serving until its deadline, then is no longer served; every plan names each one
+# each team's model names that are no longer served (past their deadline): the key step takes them off the team, person
+# and agent keys' model lists (and gives them back when they are served again), so a caller is refused by its key. Only
+# teams that have some.
+output "withdrawn" {
+  value = { for t in keys(local.whole) : t => [for k, m in local.models : "${m.team}-${m.alias}" if m.team == t && !contains(keys(local.served), k)] if anytrue([for k, m in local.models : m.team == t && !contains(keys(local.served), k)]) }
+}
+
+# a stale model keeps serving until its deadline, then is no longer served; every plan names each one
 check "stale_models" {
   assert {
     condition     = length(local.stale_notes) == 0
     error_message = "Models whose evidence is not for their evaluation configuration as it is now (re-test them with the eval gate; a passed summary makes them approved again): ${join("; ", local.stale_notes)}"
+  }
+}
+
+# a failed re-test of a model that passed before: it keeps serving for its own grace period, and every plan says so loudly
+check "rejected_models" {
+  assert {
+    condition     = length(local.rejected_notes) == 0
+    error_message = "MODELS THAT FAILED THEIR RE-TEST (move the teams on them to another model, or fix and re-test before the date): ${join("; ", local.rejected_notes)}"
   }
 }
 

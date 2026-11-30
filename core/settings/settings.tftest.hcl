@@ -145,7 +145,7 @@ run "schema_2_settings_have_nothing_new" {
     dir = "./testdata/people"
   }
   assert {
-    condition     = output.evals == null && output.eval_keys == {} && output.candidates == {} && output.adapters.guardrail == "model-armor" && length(output.errors) == 0
+    condition     = output.evals == null && output.eval_keys == {} && output.candidates == {} && output.withdrawn == {} && output.adapters.guardrail == "model-armor" && length(output.errors) == 0
     error_message = "a schema 2 catalogue must read exactly as before"
   }
 }
@@ -186,6 +186,74 @@ run "past_the_deadline_only_the_stale_models_stop_being_served" {
       && !contains(keys(output.deployments), "support/chat/eu") && contains(keys(output.deployments), "support/old/eu")
     && contains(keys(output.deployments), "evals/next/eu") && contains(keys(output.deployments), "evals/judge/eu"))
     error_message = jsonencode(keys(output.deployments))
+  }
+  assert {
+    # founder, 2026-11-30: they also leave the keys' model lists (the key step reads withdrawn), so a caller is refused by
+    # its key; the retest key, left with no model, is deleted by the key step (never an empty list)
+    condition     = output.withdrawn == { evals = ["evals-fast"], support = ["support-chat"] } && output.eval_keys["evals"]["retest"].models == [] && output.eval_keys["evals"]["judge"].models == ["evals-judge"]
+    error_message = jsonencode([output.withdrawn, output.eval_keys])
+  }
+}
+
+# founder, 2026-11-30: a pull request that changes a model's suites, the judge or a model's provider model sets (or moves)
+# evals.changed; the plan compares with the pull request's base and refuses it otherwise
+run "a_change_that_makes_evidence_stale_must_move_evals_changed" {
+  command = plan
+  variables {
+    dir      = "./testdata/evals-suitechange"
+    base_dir = "./testdata/evals-newjudge"
+  }
+  expect_failures = [output.teams, output.deployments, check.retiring_models, check.stale_models]
+  assert {
+    condition = (length(output.errors) == 2
+      && anytrue([for e in output.errors : strcontains(e, "catalogue: model 'gemini-3.5-flash': this change alters its suites, so its evidence is stale: set evals.changed to today's date")])
+    && anytrue([for e in output.errors : strcontains(e, "support/chat: this change alters its own suite")]))
+    error_message = join("\n", output.errors)
+  }
+}
+
+run "a_new_judge_with_evals_changed_set_in_the_same_change_plans" {
+  command = plan
+  variables {
+    dir      = "./testdata/evals-newjudge"
+    base_dir = "./testdata/evals"
+  }
+  expect_failures = [check.retiring_models, check.stale_models]
+  assert {
+    condition     = length(output.errors) == 0
+    error_message = join("\n", output.errors)
+  }
+}
+
+run "without_base_dir_the_date_rule_is_not_applied" {
+  command = plan
+  variables {
+    dir = "./testdata/evals-suitechange" # the stale safety net still needs a deadline, which evals.changed gives
+  }
+  expect_failures = [check.retiring_models, check.stale_models]
+  assert {
+    condition     = length(output.errors) == 0
+    error_message = join("\n", output.errors)
+  }
+}
+
+# founder, 2026-11-30: a failed re-test gets its own grace period from the failed summary's timestamp, with a loud warning
+run "a_failed_retest_serves_for_its_own_grace_period" {
+  command = plan
+  variables {
+    dir = "./testdata/evals-rejected" # no evals.changed: a rejection needs none
+  }
+  expect_failures = [check.retiring_models, check.rejected_models]
+  assert {
+    condition     = length(output.errors) == 0
+    error_message = join("\n", output.errors)
+  }
+  assert {
+    condition = (output.evals.models["gemini-3.5-flash"].state == "rejected" && output.evals.models["gemini-3.5-flash"].deadline == "2099-01-15"
+      && output.evals.models["gemini-3.5-flash"].served && output.evals.team_models["support-chat"].state == "rejected"
+      && output.evals.team_models["support-chat"].deadline == "2000-01-15" && !output.evals.team_models["support-chat"].served
+    && !contains(keys(output.deployments), "support/chat/eu") && contains(keys(output.deployments), "evals/fast/eu") && output.withdrawn == { support = ["support-chat"] })
+    error_message = jsonencode([output.evals, keys(output.deployments)])
   }
 }
 

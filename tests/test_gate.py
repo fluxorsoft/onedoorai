@@ -6,6 +6,7 @@ The run tests need the package installed with its extra (Inspect names the plug-
   pip install "dist/onedoorai-*.whl[inspect]" openai pyyaml && python -m unittest tests.test_gate
 The lifecycle tests also need terraform on the PATH (or TERRAFORM). Each part is skipped without what it needs.
 """
+import datetime
 import json
 import os
 import shutil
@@ -477,11 +478,17 @@ class LifecycleTest(DoorCase):
         self.commit_summary(folder)
         set_line(folder, "status: candidate", "status: approved")
         self.assertEqual(self.plan(folder)[0], 0)
+        base = Path(tempfile.mkdtemp()) / "base"  # the pull request's base (plan.yml passes it as base_dir)
+        shutil.copytree(folder, base)
         set_line(folder, "includes: 1.0", "includes: 0.99")  # the suite changed: the pass is for another configuration
         code, out = self.plan(folder)
         self.assertNotEqual(code, 0)  # stale needs a deadline written in the settings
         self.assertIn("has no deadline: set evals.changed", out)
+        code, out = self.plan(folder, base)  # founder, 2026-11-30: the pull request itself must set the date
+        self.assertNotEqual(code, 0)
+        self.assertIn("catalogue: model 'gemini-3.8-flash': this change alters its suites, so its evidence is stale: set evals.changed to today's date", out)
         set_line(folder, "  judge: judge\n", '  judge: judge\n  changed: "2099-01-01"\n')
+        self.assertEqual(self.plan(folder, base)[0], 0)
         code, out = self.plan(folder)
         self.assertEqual(code, 0, out)  # stale, still served, and every plan says so
         self.assertIn("gemini-3.8-flash (stale): serving until 2099-01-15", out)
@@ -493,17 +500,23 @@ class LifecycleTest(DoorCase):
         code, out = self.plan(folder)
         self.assertEqual(code, 0, out)
         self.assertNotIn("stale_models", out)  # approved again
-        # a failed re-test: rejected, served until the deadline, and the plan says so; past it, no longer served
+        # a failed re-test: rejected, with its own grace period from the failed summary's timestamp (founder, 2026-11-30),
+        # not from evals.changed; every plan says so loudly, naming the model, the teams on it and the date
         Door.judge_says = "GRADE: I"
         self.assertEqual(self.gate(folder, "--aliases", "gemini-3.8-flash", run_id="r3"), 1)
+        failed_at = datetime.datetime.strptime(self.local_summary().name, "%Y%m%dT%H%M%SZ.json")
         self.commit_summary(folder)
+        until = (failed_at + datetime.timedelta(days=14)).strftime("%Y-%m-%d")
         code, out = self.plan(folder)
         self.assertEqual(code, 0, out)
-        self.assertIn("gemini-3.8-flash (rejected): serving until 2099-01-15", out)
-        set_line(folder, "    status: approved\n", '    status: approved\n    stale_until: "2000-01-01"\n')
+        self.assertIn(f"REJECTED gemini-3.8-flash: its re-test failed on {failed_at:%Y-%m-%d}; teams on it: evals/next; "
+                      f"serving until {until}, then no longer served", out)
+        set_line(folder, "    status: approved\n", '    status: approved\n    stale_until: "2099-02-01"\n')
+        self.assertIn("serving until 2099-02-01, then no longer served", self.plan(folder)[1])  # stale_until, as it is later
+        set_line(folder, 'stale_until: "2099-02-01"', 'stale_until: "2000-01-01"')
         code, out = self.plan(folder)
-        self.assertEqual(code, 0, out)  # every other model still deploys
-        self.assertIn("gemini-3.8-flash (rejected): its deadline 2000-01-01 has passed: no longer served", out)
+        self.assertEqual(code, 0, out)  # an earlier stale_until never shortens the grace period
+        self.assertIn(f"serving until {until}, then no longer served", out)
 
     def test_a_new_judge_makes_the_previous_pass_not_count(self):
         folder = settings_folder()

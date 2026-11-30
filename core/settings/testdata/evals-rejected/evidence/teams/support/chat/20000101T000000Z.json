@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "subject": "support/chat",
+  "evaluation_type": "retest",
+  "trigger": "manual_revalidation",
+  "run_id": "20000101T000000Z-example",
+  "status": "failed",
+  "failure_category": "quality_threshold",
+  "why": null,
+  "model": "gemini-3.5-flash",
+  "provider_model": "vertex/gemini-3.5-flash",
+  "judge": {
+    "alias": "evals-judge",
+    "model": "gemini-3.1-flash-lite"
+  },
+  "suite_digest": "sha256:731a40a06f5837ec155197bf1acbab0df442b83399c7254478672e191582fc90",
+  "previous_summary": null,
+  "evidence": "gs://your-evidence-bucket/example/evidence.json",
+  "evidence_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "logs": [
+    {
+      "uri": "gs://your-evidence-bucket/example/run.eval",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ],
+  "when": "2000-01-01T00:00:00+00:00",
+  "gateway_version": "1.1.3"
+}

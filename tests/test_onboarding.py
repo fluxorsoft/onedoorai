@@ -62,8 +62,9 @@ class OnboardingTest(unittest.TestCase):
         from onedoorai.gate.plan import Settings, subjects
 
         s = Settings.read(with_evals())
-        [card] = subjects(s, ["all"], tasks=["onedoorai/scorecard"])
-        self.assertEqual((card.name, card.door_alias, card.role, card.summary_dir), ("gemini-3.8-flash", "evals-fast", "retest", ""))
+        [card] = subjects(s, ["all#scheduled"], tasks=["onedoorai/scorecard"])  # what scorecard.yml asks on Mondays
+        self.assertEqual((card.name, card.door_alias, card.role, card.summary_dir, card.trigger),
+                         ("gemini-3.8-flash", "evals-fast", "retest", "", "scheduled"))
         self.assertEqual(card.entries[0]["args"], {"samples": "suites/scorecard-samples.yaml"})
         [full] = subjects(s, ["gemini-3.8-flash"])
         self.assertEqual([e["task"] for e in full.entries], ["suites/faq.py", "onedoorai/scorecard"])
@@ -101,6 +102,9 @@ class OnboardingTest(unittest.TestCase):
         card = yaml.safe_load((ONBOARDING / ".github" / "workflows" / "scorecard.yml").read_text())
         self.assertEqual((card["jobs"]["scorecard"]["with"]["tasks"], card["jobs"]["scorecard"]["with"]["pull_request"]),
                          ("onedoorai/scorecard", False))
+        # founder, 2026-11-30: the Monday run's trigger is scheduled (by hand: manual_revalidation)
+        self.assertEqual(card["jobs"]["scorecard"]["with"]["aliases"],
+                         "${{ github.event_name == 'schedule' && 'all#scheduled' || 'all#manual_revalidation' }}")
 
     def test_the_gates_workflow_takes_what_the_callers_give(self):
         gate = yaml.safe_load((ROOT / ".github" / "workflows" / "gate.yml").read_text())

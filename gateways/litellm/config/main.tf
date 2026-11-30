@@ -39,6 +39,9 @@ module "settings" {
 locals {
   teams = module.settings.teams
   names = { for t in keys(local.teams) : t => distinct([for d in module.settings.deployments : d.name if d.team == t]) }
+  # LiteLLM reads a team's empty model list as every model: a team whose every model is past its deadline (settings
+  # schema 3) keeps the names of its withdrawn models, none of which is deployed, so it can call nothing
+  team_models = { for t, n in local.names : t => length(n) > 0 ? n : try(module.settings.withdrawn[t], n) }
 }
 
 resource "litellm_model" "this" {
@@ -66,7 +69,7 @@ resource "litellm_fallback" "this" {
 resource "litellm_team" "this" {
   for_each        = local.teams
   team_alias      = each.key
-  models          = local.names[each.key]
+  models          = local.team_models[each.key]
   max_budget      = each.value.budget_monthly_usd
   budget_duration = "monthly"
   rpm_limit       = each.value.limits.rpm
@@ -97,8 +100,8 @@ removed {
   }
 }
 
-# what the key step makes, keeps or deletes. A team with candidates or eval keys (settings schema 3) also gets those; the
-# others' entries are as in 1.1, so their plans do not change.
+# what the key step makes, keeps or deletes. A team with candidates or eval keys (settings schema 3) also gets those, and
+# with an evals block every team gets its withdrawn models; without one, the entries are as in 1.1, so plans do not change.
 output "keys" {
   value = { for t, v in local.teams : t => merge({
     keys    = v.keys
@@ -114,6 +117,8 @@ output "keys" {
     },
     { for k in ["candidates"] : k => module.settings.candidates[t] if contains(keys(module.settings.candidates), t) },
     { for k in ["eval_keys"] : k => module.settings.eval_keys[t] if contains(keys(module.settings.eval_keys), t) },
+    # with governed evaluation: the team's models past their deadline, taken off its keys (and given back when served)
+    { for k in ["withdrawn"] : k => try(module.settings.withdrawn[t], []) if module.settings.evals != null },
   ) }
 }
 
