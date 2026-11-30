@@ -152,6 +152,59 @@ facts.register(catalogue, "support", team)   # litellm-proxy/support-chat now ha
 
 A model with no price in the catalogue is left as it was (no cost in the log); nothing is guessed.
 
+## The eval gate: `onedoorai gate`
+
+Since 1.1.3, off unless the settings have an `evals:` block (schema 3) and the platform turns the runner's gate mode on
+(`eval_gate`, [operations](OPERATIONS.md#the-eval-gate-eval_gate)). A model is approved in two reviewed steps:
+
+1. A PR adds the model with `status: candidate` and an eval team alias on it (callable only by the eval team's candidate
+   and red-team keys). It merges like any settings change.
+2. The gate runs the model's suites (and each changed team model's own `suite`) through the door, writes the evidence
+   to the evidence store (write-once), and a bot PR commits the evidence summary `settings/evidence/<model>.json` (or
+   `settings/evidence/teams/<team>/<alias>.json`).
+3. A second PR sets `status: approved`. The plan refuses it unless the summary says pass for the suites and the judge as
+   they are now.
+
+```bash
+pip install "onedoorai[inspect]"      # installed, never from a source checkout: Inspect names the plug-in's hook after the package
+onedoorai gate --settings settings --base origin/main --list          # what this change must be tested for: no keys, no door
+EVAL_KEY_CANDIDATE=... EVAL_KEY_JUDGE=... onedoorai gate --settings settings --aliases candidates   --door https://llm.internal.example.com/v1 --bucket your-evidence-bucket
+```
+
+- **What it tests.** `--aliases`: catalogue models, `<team>/<alias>`, or `candidates` (the default). `--base <git ref>`:
+  every candidate, every model whose suites or judge changed, and every team model with its own suite that is new or
+  whose model or suite changed. Each runs through the eval team's alias on the same catalogue model, with the candidate
+  key; the judge is `evals.judge`, with the judge key (the grader role). A model with no such alias is reported (exit 2):
+  add an alias on it to the candidate key's `models` to test an approved model again.
+- **Keys.** `--keys env` reads `EVAL_KEY_CANDIDATE` and `EVAL_KEY_JUDGE`; `--keys secret-manager` reads the secrets
+  `llm-eval-key-<role>` in the eval team's project with the runner's own identity (the only one allowed). Never printed,
+  never in the evidence: the evidence names the keys (`evals_candidate`), never their values.
+- **Thresholds.** `{scorer: minimum}`; `<scorer>_max: value` is a maximum. The value is the scorer's `accuracy` metric,
+  else its `mean`, else its first metric. Scores are read back from the `.eval` files (`read_eval_log`): the evidence is
+  the file an auditor opens in Inspect View.
+- **Tasks.** A path in the settings folder (`suites/faq.py`), or a registry name (`inspect_evals/arc_easy`) of a package
+  installed beside the gate.
+- **Fail closed.** `INSPECT_REQUIRED_HOOKS=onedoorai/onedoorai_correlation` is set, and the first sample's model calls
+  must carry their own `X-Task-Id` in the log. The judge is checked at run time too: a different alias and a different
+  catalogue model from the one graded. Without `--door-model-info` (the door's `MODEL_INFO_ON`), the catalogue's prices
+  are given to Inspect, so the evidence carries cost.
+
+| Exit | Meaning |
+|---|---|
+| 0 | every subject passed; evidence and summaries stored |
+| 1 | a score is below a threshold; the evidence and a `fail` summary are stored |
+| 2 | no verdict: a run did not finish, a scorer named in the thresholds is missing, tagging was off, the judge check failed, a key could not be read, or the evidence could not be stored (no summary) |
+
+**The evidence** (`gs://<bucket>/evidence/<subject>/<run id>/`): the `.eval` logs, `evidence.json`, and
+`summary/<path in the settings>`. `evidence.json` (format 1) holds `subject`, `alias`, `model`, `door`,
+`settings_digest`, `suite_digest`, `commit`, `gateway_version`, `litellm_version`, `inspect_version`, `guardrail`
+(`{adapter, rule_set}`), `judge` (`{alias, model}`), `keys` (names only), `when`, `verdict`, `run_id`,
+`cost_usd` (`{candidate, judge}`), and `runs` (`[{suite, task, eval_id, log, log_sha256, status, samples, checks}]`). The
+summary is copied from it ([the contract](CONTRACT.md#8-settings-versions)); nothing in it is typed by hand.
+
+**The bot PR.** `onedoorai gate pr --from <the run's summary folders> --run-id <id>` commits the summaries on
+`evals/<run id>` as the workflow's bot and opens the PR with the GitHub CLI and the workflow's own token.
+
 ## Refusals in an evaluation
 
 A call the guardrail refuses is a 400 whose message names the guardrail and the filters that matched, for example

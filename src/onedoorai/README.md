@@ -21,6 +21,7 @@ pip install "onedoorai[inspect]" # the Inspect plug-in: each sample's id on ever
 | `onedoorai.inspect` | The Inspect plug-in (loaded by Inspect; `INSPECT_REQUIRED_HOOKS=onedoorai/onedoorai_correlation`) and catalogue prices for Inspect |
 | `onedoorai.core.adapters` | The adapter interface: model provider, guardrail, identity, cost sink and evidence store, found by entry points (`onedoorai.<kind>`); fail closed enforced by the core |
 | `onedoorai.adapters` | The Google Cloud adapters: `vertex`, `model-armor`, `google` (ID tokens and IAP), `bigquery`, `gcs` (write-once evidence) |
+| `onedoorai gate` | The eval gate: a candidate's suites through the door, thresholds, write-once evidence, the summary approval needs, the bot PR (`onedoorai[inspect]`) |
 | `onedoorai.evidence` | The evidence summary and suite digest that the settings rules check before a model is approved |
 
 Apache 2.0. Not affiliated with BerriAI or Google.

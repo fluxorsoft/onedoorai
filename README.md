@@ -78,6 +78,12 @@ except for the fixes below.
   lets a cost sink fail a call. A schema 3 catalogue may name them (`adapters:`); the plan refuses a name this release
   does not install. Model Armor's code moved to `onedoorai.adapters.guardrail.model_armor`; `armor.FullArmor` and
   `onedoorai.litellm.armor` still load it, so configs keep working unchanged.
+- **The eval gate, `onedoorai gate`** (`onedoorai[inspect]`): runs a candidate's suites (and a team model's own suite)
+  through the door with the eval team's keys, checks the thresholds from the `.eval` files, stores the evidence
+  write-once, and writes the evidence summary that approval needs; a bot PR commits it. Exit 0 pass, 1 below a
+  threshold, 2 no verdict (a run that did not finish, tagging off, the judge on the graded model, evidence not stored).
+  A model is approved in two reviewed steps: candidate, then `status: approved` with a passing summary
+  ([the eval gate](docs/EVALUATING.md#the-eval-gate-onedoorai-gate)).
 
 ## New in 1.1.2
 

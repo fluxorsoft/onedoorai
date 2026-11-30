@@ -20,6 +20,8 @@ def main(argv=None):
     sub.add_parser("pricecheck", help="the gateway's cost figures against Google's bill (run by the runner)", add_help=False)
     sub.add_parser("budgets", help="one line per team: how much of its budget is spent (run by the runner)")
     sub.add_parser("keys", help="make, keep and delete team keys (run by the runner)", add_help=False)
+    sub.add_parser("gate", help="run the catalogue's eval suites through the door; evidence, summaries (onedoorai[inspect])",
+                   add_help=False)
     if argv is None:
         argv = sys.argv[1:]
     if argv[:1] == ["models"]:
@@ -46,6 +48,9 @@ def main(argv=None):
     if argv[:1] == ["keys"]:
         from .keys import main as keys
         return keys(argv[1:])
+    if argv[:1] == ["gate"]:
+        from .gate.cli import main as gate
+        return gate(argv[1:])
     args = p.parse_args(argv)
     if args.command == "admin":
         from .admin import main as admin
