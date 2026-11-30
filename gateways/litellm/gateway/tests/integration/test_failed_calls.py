@@ -64,7 +64,7 @@ class FailedCallsTest(unittest.TestCase):
             status, body = call("pretend", stream, task, "BLOCKWORD")
             self.assertEqual(status, 400, body[:200])
         time.sleep(WAIT)
-        self.assertLessEqual(len(records(task)), 2)  # at most one each, as before; the new failure path adds none
+        self.assertEqual(len(records(task)), 2)  # one each, as in 1.1.1; the new failure path adds none
 
 
 if __name__ == "__main__":
