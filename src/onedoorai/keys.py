@@ -11,10 +11,11 @@ Who chooses the value (`key_maker` in the catalogue):
   onedoorai keys --wanted wanted.json [--apply]     wanted.json is the settings step's `keys` output
 Without --apply it only reports what it would do, and exits 2 when anything differs (the drift check).
 
-Eval keys (settings schema 3, the eval team's `eval_keys`): `<team>_<role>` (candidate, judge, redteam), each with its own
+Eval keys (settings schema 3, the eval team's `eval_keys`): `<team>_<role>` (candidate, judge, redteam, retest), each with its own
 models and monthly budget, written to the team's secret `llm-eval-key-<role>`. A key whose models change (a candidate
 added or approved) is updated; one with no models left is deleted, never left calling every model of the team. A team's
-candidate models are only on its candidate and red-team eval keys: never on team, person or agent keys.
+candidate models are only on its candidate and red-team eval keys: never on team, person or agent keys. The retest key
+calls approved models only (the settings rules); its model list in LiteLLM is what keeps it there.
 """
 import base64
 import hashlib
@@ -31,7 +32,7 @@ PERSON = re.compile(r"^[a-z][a-z0-9-]{1,19}\.[a-z0-9-]{1,30}$")  # team.handle: 
 AGENT = re.compile(r"^[a-z][a-z0-9-]{1,19}~[a-z][a-z0-9-]{1,29}$")  # team~agent: an agent's own key
 # team_role: an eval key. "_" is not in a team's name, is valid in LiteLLM's key alias pattern (when an operator turns
 # that check on; "+" and "~" are not) and in the request filter's characters, so the name cannot mean anything else.
-EVAL = re.compile(r"^[a-z][a-z0-9-]{1,19}_(candidate|judge|redteam)$")
+EVAL = re.compile(r"^[a-z][a-z0-9-]{1,19}_(candidate|judge|redteam|retest)$")
 # any other key (made by hand, or by an agent's step) is never touched here
 
 

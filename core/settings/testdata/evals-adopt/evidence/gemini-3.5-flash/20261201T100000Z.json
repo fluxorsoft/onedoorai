@@ -1,9 +1,20 @@
 {
   "format": 1,
   "subject": "gemini-3.5-flash",
+  "evaluation_type": "qualification",
+  "trigger": "new_model",
+  "run_id": "20261201T100000Z-example",
+  "status": "passed",
+  "failure_category": null,
+  "why": null,
   "model": "gemini-3.5-flash",
-  "suite_digest": "sha256:d94a1263686416fca0ab4dd28258fa49d65c8f665b25bc156d82f531047be4fa",
-  "verdict": "pass",
+  "provider_model": "vertex/gemini-3.5-flash",
+  "judge": {
+    "alias": "evals-judge",
+    "model": "gemini-3.1-flash-lite"
+  },
+  "suite_digest": "sha256:d75bada8238a6dd20381d9e23196df135243a40c5eba1f76d78225694cad272c",
+  "previous_summary": null,
   "evidence": "gs://your-evidence-bucket/example/evidence.json",
   "evidence_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "logs": [

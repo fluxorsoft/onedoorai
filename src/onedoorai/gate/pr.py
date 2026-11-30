@@ -6,15 +6,20 @@ token, which the runner never sees) copies the run's summary/ folders down and r
 
   onedoorai gate pr --from <folder> --settings settings --run-id <run id>
 
-which puts each summary at settings/<path>, commits them on a new branch evals/<run id> as the workflow's bot, pushes it,
-and opens a pull request with the GitHub CLI (gh, GH_TOKEN = the workflow token). A summary approves nothing by itself:
-a second PR moves the model to status: approved, and the plan checks the summary.
+which adds each summary at settings/<path> (append-only: a file already there is never written over), commits them on a
+new branch evals/<run id> as the workflow's bot, pushes it, and opens a pull request with the GitHub CLI (gh, GH_TOKEN =
+the workflow token). Every outcome is committed, passed or not. A summary approves nothing by itself: a candidate needs a
+second PR that sets status: approved, and the plan checks the summary.
 """
 import json
+import re
 import subprocess
 from pathlib import Path
 
+from .. import evidence
+
 BOT = ("github-actions[bot]", "41898282+github-actions[bot]@users.noreply.github.com")
+_PATH = re.compile(r"^evidence/(teams/[^/]+/[^/]+|[^/]+)/\d{8}T\d{6}Z\.json$")
 
 
 def collect(source):
@@ -25,21 +30,26 @@ def collect(source):
         if "summary" not in parts:
             continue
         rel = Path(*parts[parts.index("summary") + 1:]).as_posix()
-        if not rel.startswith("evidence/") or ".." in rel.split("/"):
-            raise ValueError(f"{f}: a summary goes under evidence/ in the settings, not '{rel}'")
+        if not _PATH.match(rel) or ".." in rel.split("/"):
+            raise ValueError(f"{f}: a summary goes under evidence/ in the settings as <subject>/<UTC timestamp>.json, not '{rel}'")
         value = json.loads(f.read_text(encoding="utf-8"))
-        if value.get("format") != 1 or value.get("verdict") not in ("pass", "fail"):
+        if not evidence.is_summary(value):
             raise ValueError(f"{f} is not an evidence summary (format 1)")
         found[rel] = value
     return found
 
 
 def body(summaries, run_id):
-    lines = [f"The eval gate's evidence summaries for run `{run_id}`. Written by the gate, copied from its evidence; "
-             "review, then merge. A model is approved only by a later PR that sets `status: approved`.", "",
-             "| Subject | Model | Verdict | Suite digest | Evidence |", "|---|---|---|---|---|"]
+    lines = [f"The eval gate's evidence summaries for run `{run_id}`, every outcome. Written by the gate, copied from its "
+             "evidence; review, then merge. Only `passed` supports approval; a candidate is approved by a later PR that "
+             "sets `status: approved`.", "",
+             "| Subject | Model | Status | Type | Trigger | Suite digest | Evidence |", "|---|---|---|---|---|---|---|"]
     for rel, s in sorted(summaries.items()):
-        lines.append(f"| {s['subject']} | {s['model']} | **{s['verdict']}** | `{s['suite_digest'][:19]}...` | {s['evidence']} |")
+        status = s["status"] + (f" ({s['failure_category']})" if s.get("failure_category") else "")
+        lines.append(f"| {s['subject']} | {s['model']} | **{status}** | {s['evaluation_type']} | {s['trigger']} | "
+                     f"`{s['suite_digest'][:19]}...` | {s['evidence']} |")
+        if s.get("why"):
+            lines.append(f"| | | {s['why'][:200]} | | | | |")
     return "\n".join(lines) + "\n"
 
 
@@ -49,6 +59,9 @@ def open_pr(source, *, settings="settings", run_id, base="main", repo=".", run=N
     summaries = collect(source)
     if not summaries:
         raise ValueError(f"no evidence summaries under {source}")
+    for rel in summaries:
+        if (Path(repo) / settings / rel).exists():
+            raise ValueError(f"settings/{rel} is already there: summaries are only ever added")
     done = []
 
     def sh(cmd):
@@ -68,8 +81,8 @@ def open_pr(source, *, settings="settings", run_id, base="main", repo=".", run=N
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
         sh(["git", "add", (Path(settings) / rel).as_posix()])
-    verdicts = sorted({s["verdict"] for s in summaries.values()})
-    title = f"Eval gate evidence: {', '.join(sorted(s['subject'] for s in summaries.values()))} ({'/'.join(verdicts)})"
+    statuses = sorted({s["status"] for s in summaries.values()})
+    title = f"Eval gate evidence: {', '.join(sorted(s['subject'] for s in summaries.values()))} ({'/'.join(statuses)})"
     sh(["git", "-c", f"user.name={BOT[0]}", "-c", f"user.email={BOT[1]}", "commit", "-m", title, "-m", f"Run {run_id}."])
     sh(["git", "push", "origin", branch])
     sh(["gh", "pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body(summaries, run_id)])

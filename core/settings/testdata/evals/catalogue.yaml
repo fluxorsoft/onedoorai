@@ -6,7 +6,7 @@ models:
   gemini-3.5-flash:
     locations: [eu]
     review_by: "2099-01-01"
-    status: approved                 # needs evidence/gemini-3.5-flash.json saying pass for these suites as they are
+    status: approved                 # needs a passed summary in evidence/gemini-3.5-flash/ for its configuration as it is
     suites: [platform-baseline]
     price: {input: 0.30, output: 2.50}
     context_length: 1048576

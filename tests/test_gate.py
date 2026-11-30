@@ -1,9 +1,10 @@
 """onedoorai gate: the plan from the settings, the run through a pretend door, the evidence store, the summaries, the bot
-pull request, and the two-step approval end to end against the settings rules (Terraform).
+pull request, and the evaluation lifecycle end to end against the settings rules (Terraform): candidate, approval,
+stale, re-test, rejected, past the deadline.
 
 The run tests need the package installed with its extra (Inspect names the plug-in's hook after the installed package):
   pip install "dist/onedoorai-*.whl[inspect]" openai pyyaml && python -m unittest tests.test_gate
-The two-step test also needs terraform on the PATH (or TERRAFORM). Each part is skipped without what it needs.
+The lifecycle tests also need terraform on the PATH (or TERRAFORM). Each part is skipped without what it needs.
 """
 import json
 import os
@@ -29,12 +30,13 @@ try:
 except ImportError:
     inspect_ai = None
 
+from onedoorai import evidence  # noqa: E402
 from onedoorai.gate import plan as gplan  # noqa: E402
 from onedoorai.gate import pr as gpr  # noqa: E402
 
 TERRAFORM = os.environ.get("TERRAFORM") or shutil.which("terraform")
 DATA = ROOT / "core" / "settings" / "testdata" / "evals"
-KEYS = {"candidate": "sk-pretend-candidate-0001", "judge": "sk-pretend-judge-0002"}
+KEYS = {"candidate": "sk-pretend-candidate-0001", "retest": "sk-pretend-retest-0003", "judge": "sk-pretend-judge-0002"}
 
 
 # ---- a pretend door -------------------------------------------------------------------------------------------------
@@ -42,6 +44,7 @@ class Door(BaseHTTPRequestHandler):
     calls = []                 # (model, key, X-Task-Id)
     judge_says = "GRADE: C"
     broken = False
+    allowed = None             # {key: {model names}}: as LiteLLM's key model lists; None lets every key call every model
 
     def do_GET(self):
         self.answer(404, {"error": "not found"})
@@ -49,7 +52,10 @@ class Door(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
         model = body.get("model", "")
-        Door.calls.append((model, self.headers.get("Authorization", "")[7:], self.headers.get("X-Task-Id")))
+        key = self.headers.get("Authorization", "")[7:]
+        Door.calls.append((model, key, self.headers.get("X-Task-Id")))
+        if Door.allowed is not None and model not in Door.allowed.get(key, set()):
+            return self.answer(401, {"error": {"message": f"key not allowed to access model {model}"}})
         if Door.broken and model != "evals-judge":
             return self.answer(400, {"error": {"message": "Content blocked by model-armor (model-armor: sdp)"}})
         text = Door.judge_says if model == "evals-judge" else "Paris"
@@ -92,8 +98,8 @@ def capitals():
 '''
 
 
-def settings_folder(status="candidate", judge_model="gemini-3.1-flash-lite"):
-    """Governed evaluation settings with a task file of their own: a candidate, its eval alias, the judge."""
+def settings_folder(status="candidate", judge_model="gemini-3.1-flash-lite", changed=None):
+    """Governed evaluation settings with a task file of their own: a model, its eval alias, the judge, the eval keys."""
     d = Path(tempfile.mkdtemp())
     (d / "teams").mkdir()
     (d / "suites").mkdir()
@@ -114,7 +120,7 @@ limits: {{max_monthly_usd: 100, max_key_days: 90}}
 evals:
   team: evals
   judge: judge
-  suites:
+{f'  changed: "{changed}"' + chr(10) if changed else ''}  suites:
     baseline:
       - {{task: suites/capitals.py, thresholds: {{model_graded_qa: 0.8, includes: 1.0}}}}
 """)
@@ -131,9 +137,15 @@ key_days: 30
 app_service_account: llm-evals
 eval_keys:
   candidate: {{models: "*candidates", budget_usd: 20}}
+  retest: {{models: "*approved", budget_usd: 5}}
   judge: {{models: [judge], budget_usd: 10}}
 """)
     return d
+
+
+def set_line(folder, old, new):
+    cat = (folder / "catalogue.yaml").read_text().replace(old, new)
+    (folder / "catalogue.yaml").write_text(cat)
 
 
 # ---- the plan -------------------------------------------------------------------------------------------------------
@@ -142,12 +154,21 @@ class PlanTest(unittest.TestCase):
     def setUp(self):
         self.s = gplan.Settings.read(DATA)
 
-    def test_candidates_run_through_the_eval_alias_with_the_settings_digest(self):
+    def test_candidates_run_through_the_eval_alias_with_the_candidate_key(self):
         [subject] = gplan.subjects(self.s, ["candidates"])
-        self.assertEqual((subject.name, subject.model, subject.door_alias), ("gemini-3.8-flash", "gemini-3.8-flash", "evals-next"))
+        self.assertEqual((subject.name, subject.model, subject.door_alias, subject.role),
+                         ("gemini-3.8-flash", "gemini-3.8-flash", "evals-next", "candidate"))
         self.assertEqual([e["task"] for e in subject.entries], ["inspect_evals/arc_easy", "suites/faq.py"])
-        self.assertEqual(subject.summary_path, "evidence/gemini-3.8-flash.json")
+        self.assertEqual((subject.summary_dir, subject.trigger, subject.evaluation_type, subject.previous_summary),
+                         ("evidence/gemini-3.8-flash", "new_model", "qualification", None))
         self.assertEqual(self.s.judge(), ("evals-judge", "gemini-3.1-flash-lite"))
+
+    def test_an_approved_model_is_tested_again_with_the_retest_key_only(self):
+        [s] = gplan.subjects(self.s, ["gemini-3.5-flash"])
+        self.assertEqual((s.door_alias, s.role, s.evaluation_type, s.trigger), ("evals-fast", "retest", "retest", "manual_revalidation"))
+        self.assertEqual(s.previous_summary["path"], "evidence/gemini-3.5-flash/20261201T100000Z.json")
+        self.assertNotIn("fast", self.s.eval_key_models("candidate"))  # the candidate key never calls an approved model
+        self.assertEqual(self.s.eval_key_models("retest"), ["fast"])   # nor the retest key a candidate, nor the judge
 
     def test_from_a_diff_only_what_changed(self):
         same = gplan.Settings.read(DATA)
@@ -155,17 +176,36 @@ class PlanTest(unittest.TestCase):
         same.catalogue["evals"]["suites"]["platform-baseline"][0]["thresholds"]["choice"] = 0.7  # the threshold went up
         found = gplan.subjects(self.s, None, same)
         self.assertEqual([x.name for x in found], ["gemini-3.8-flash", "gemini-3.5-flash"])
-        # an approved model needs an eval alias the candidate key calls to be tested again: reported, the others still run
-        self.assertEqual(found[0].reasons, [])
-        self.assertIn("no eval team model on 'gemini-3.5-flash'", found[1].reasons[0])
+        self.assertEqual([x.reasons for x in found], [[], []])
         before = gplan.Settings.read(DATA)
         before.teams["support"]["models"]["chat"]["model"] = "gemini-2.5-flash"  # the team moved its alias
         self.assertIn("support/chat", [x.name for x in gplan.subjects(self.s, None, before)])
 
-    def test_a_subject_with_no_eval_alias_cannot_be_gated(self):
-        # support/chat is on gemini-3.5-flash, which no eval alias that the candidate key calls is on
-        with self.assertRaisesRegex(gplan.PlanError, "no eval team model on 'gemini-3.5-flash'"):
-            gplan.subjects(self.s, ["support/chat"])
+    def test_stale_models_are_picked_up_with_what_changed(self):
+        s = gplan.Settings.read(DATA.parent / "evals-newjudge")
+        self.assertEqual((s.model_state("gemini-3.5-flash"), s.team_state("support", "chat")), ("stale", "stale"))
+        found = {x.name: x for x in gplan.subjects(s, None, s)}  # nothing changed in this diff: picked up as stale
+        self.assertEqual(sorted(found), ["gemini-3.5-flash", "gemini-3.8-flash", "support/chat"])
+        for n in ("gemini-3.5-flash", "support/chat"):
+            self.assertEqual((found[n].role, found[n].evaluation_type, found[n].trigger), ("retest", "retest", "judge_changed"))
+        self.assertEqual([x.name for x in gplan.subjects(s, ["stale"])], ["gemini-3.5-flash", "support/chat"])
+
+    def test_a_subject_with_no_eval_alias_is_reported_with_its_reason(self):
+        self.s.teams["evals"]["models"].pop("fast")
+        [s] = gplan.subjects(self.s, ["support/chat"])
+        self.assertIn("no eval team model on 'gemini-3.5-flash' that the retest key may call", s.reasons[0])
+
+    def test_a_team_suite_on_the_replacement_and_a_trigger_given(self):
+        [s] = gplan.subjects(self.s, ["support/chat:gemini-3.8-flash#new_model"])
+        self.assertEqual((s.model, s.door_alias, s.role, s.trigger, s.summary_dir),
+                         ("gemini-3.8-flash", "evals-next", "candidate", "new_model", "evidence/teams/support/chat"))
+        with self.assertRaises(gplan.PlanError):
+            gplan.subjects(self.s, ["gemini-3.5-flash#because"])
+
+    def test_a_part_of_the_suites_approves_nothing(self):
+        [s] = gplan.subjects(self.s, ["gemini-3.5-flash"], tasks=["suites/faq.py"])
+        self.assertEqual(([e["task"] for e in s.entries], s.summary_dir), (["suites/faq.py"], ""))
+        self.assertEqual(gplan.subjects(self.s, ["gemini-3.5-flash"], tasks=["onedoorai/scorecard"]), [])
 
     def test_the_list_mode_needs_no_keys_and_no_door(self):
         from onedoorai.gate.cli import main
@@ -177,48 +217,64 @@ class PlanTest(unittest.TestCase):
 
         example = ROOT / "settings" / "example"
         self.assertEqual(gplan.subjects(gplan.Settings.read(example), ["candidates"]), [])
+        self.assertEqual(gplan.subjects(gplan.Settings.read(example), ["all"]), [])
         self.assertEqual(main(["--settings", str(example)]), 0)  # nothing to test: no keys, no door needed
         with self.assertRaises(gplan.PlanError):
             gplan.subjects(gplan.Settings.read(example), ["gemini-3.5-flash"])
 
 
 # ---- the bot pull request -------------------------------------------------------------------------------------------
-class PullRequestTest(unittest.TestCase):
-    def summary(self, verdict="pass"):
-        return {"format": 1, "subject": "gemini-3.8-flash", "model": "gemini-3.8-flash", "suite_digest": "sha256:" + "a" * 64,
-                "verdict": verdict, "evidence": "gs://your-evidence-bucket/evidence/gemini-3.8-flash/r1/evidence.json",
-                "evidence_sha256": "0", "logs": [], "when": "2026-12-15T10:00:00+00:00", "gateway_version": "1.1.3"}
+def a_summary(status="passed"):
+    return evidence.summary(subject="gemini-3.8-flash", evaluation_type="qualification", trigger="new_model", run_id="r1",
+                            status=status, failure_category="quality_threshold" if status == "failed" else None,
+                            why=None if status in evidence.VERDICTS else "the door did not answer",
+                            model="gemini-3.8-flash", provider_model="vertex/gemini-3.8-flash",
+                            judge={"alias": "evals-judge", "model": "gemini-3.1-flash-lite"}, digest="sha256:" + "a" * 64,
+                            previous_summary=None, evidence="gs://your-evidence-bucket/evidence/gemini-3.8-flash/r1/evidence.json",
+                            evidence_sha256="0", logs=[], when="2026-12-15T10:00:00+00:00", gateway_version="1.1.3")
 
-    def test_the_summaries_are_committed_on_a_branch_and_a_pr_is_opened_with_the_workflow_token(self):
-        src, repo = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
-        f = src / "gemini-3.8-flash" / "r1" / "summary" / "evidence" / "gemini-3.8-flash.json"
+
+class PullRequestTest(unittest.TestCase):
+    REL = "evidence/gemini-3.8-flash/20261215T100000Z.json"
+
+    def source(self, value):
+        src = Path(tempfile.mkdtemp())
+        f = src / "gemini-3.8-flash" / "r1" / "summary" / self.REL
         f.parent.mkdir(parents=True)
-        f.write_text(json.dumps(self.summary()))
+        f.write_text(json.dumps(value))
+        return src
+
+    def test_the_summaries_are_added_on_a_branch_and_a_pr_is_opened_with_the_workflow_token(self):
+        src, repo = self.source(a_summary()), Path(tempfile.mkdtemp())
         ran = []
         done = gpr.open_pr(src, settings="settings", run_id="r1", repo=repo, run=lambda c: ran.append(c) or "")
         self.assertEqual(ran[0], ["git", "checkout", "-b", "evals/r1"])
-        self.assertIn(["git", "add", "settings/evidence/gemini-3.8-flash.json"], ran)
+        self.assertIn(["git", "add", f"settings/{self.REL}"], ran)
         self.assertEqual(ran[-2], ["git", "push", "origin", "evals/r1"])
         self.assertEqual(ran[-1][:3], ["gh", "pr", "create"])
-        self.assertIn("**pass**", ran[-1][-1])
-        self.assertIn(["write", "settings/evidence/gemini-3.8-flash.json"], done)
-        written = json.loads((repo / "settings" / "evidence" / "gemini-3.8-flash.json").read_text())
-        self.assertEqual(written, self.summary())  # copied as the gate wrote it: nothing invented
+        self.assertIn("**passed**", ran[-1][-1])
+        self.assertIn(["write", f"settings/{self.REL}"], done)
+        written = json.loads((repo / "settings" / self.REL).read_text())
+        self.assertEqual(written, a_summary())  # copied as the gate wrote it: nothing invented
         commit = [c for c in ran if "commit" in c][0]
         self.assertIn("user.name=github-actions[bot]", commit)
 
+    def test_every_outcome_is_committed_and_a_summary_is_never_written_over(self):
+        src, repo = self.source(a_summary("error")), Path(tempfile.mkdtemp())
+        ran = []
+        gpr.open_pr(src, settings="settings", run_id="r1", repo=repo, run=lambda c: ran.append(c) or "")
+        self.assertIn("**error**", ran[-1][-1])
+        with self.assertRaisesRegex(ValueError, "only ever added"):
+            gpr.open_pr(src, settings="settings", run_id="r2", repo=repo, run=lambda c: "")
+
     def test_anything_that_is_not_a_summary_is_refused(self):
-        src = Path(tempfile.mkdtemp())
-        f = src / "x" / "summary" / "evidence" / "m.json"
-        f.parent.mkdir(parents=True)
-        f.write_text(json.dumps({**self.summary(), "verdict": "maybe"}))
         with self.assertRaises(ValueError):
-            gpr.collect(src)
-        f.write_text(json.dumps(self.summary()))
-        g = src / "y" / "summary" / "catalogue.yaml.json"
+            gpr.collect(self.source({**a_summary(), "status": "maybe"}))
+        src = self.source(a_summary())
+        g = src / "y" / "summary" / "evidence" / "gemini-3.8-flash.json"  # the old single-file path
         g.parent.mkdir(parents=True)
-        g.write_text(json.dumps(self.summary()))
-        with self.assertRaisesRegex(ValueError, "goes under evidence/"):
+        g.write_text(json.dumps(a_summary()))
+        with self.assertRaisesRegex(ValueError, "<UTC timestamp>"):
             gpr.collect(src)
 
 
@@ -239,57 +295,81 @@ class DoorCase(unittest.TestCase):
 
         from onedoorai.adapters.evidence_store.gcs import CloudStorage
 
-        Door.calls, Door.judge_says, Door.broken = [], "GRADE: C", False
+        Door.calls, Door.judge_says, Door.broken, Door.allowed = [], "GRADE: C", False, None
         self.gcs = PretendStorage()
         self.store = CloudStorage("your-evidence-bucket", http=self.gcs, token=lambda: "pretend-token")
         self.out = Path(tempfile.mkdtemp())
 
-    def gate(self, folder, *extra, read_fn=None, run_id="r1"):
+    def gate(self, folder, *extra, read_fn=None, run_id="r1", keys=None):
         from onedoorai.gate.cli import main
 
         return main(["--settings", str(folder), "--door", self.door, "--run-id", run_id, "--summaries", str(self.out), *extra],
-                    store=self.store, keys=dict(KEYS), read_fn=read_fn)
+                    store=self.store, keys=dict(keys or KEYS), read_fn=read_fn)
 
-    def stored(self, name):
-        return self.gcs.objects[f"evidence/gemini-3.8-flash/r1/{name}"]
+    def stored(self, name, subject="gemini-3.8-flash", run_id="r1"):
+        return self.gcs.objects[f"evidence/{subject}/{run_id}/{name}"]
+
+    def summary(self, subject="gemini-3.8-flash", run_id="r1"):
+        [name] = [n for n in self.gcs.objects if n.startswith(f"evidence/{subject}/{run_id}/summary/")]
+        return name, json.loads(self.gcs.objects[name])
+
+    def local_summary(self, folder_rel="evidence/gemini-3.8-flash"):
+        [f] = list((self.out / folder_rel).glob("*.json"))
+        return f
 
 
 @unittest.skipIf(inspect_ai is None or yaml is None, "inspect_ai is not installed (pip install onedoorai[inspect])")
 class GateRunTest(DoorCase):
 
-    def test_a_pass_stores_evidence_and_a_summary_with_key_names_never_values(self):
+    def test_a_pass_stores_evidence_and_a_summary_with_its_provenance_and_key_names_never_values(self):
+        Door.allowed = {KEYS["candidate"]: {"evals-next"}, KEYS["judge"]: {"evals-judge"}}  # LiteLLM's key model lists
         self.assertEqual(self.gate(settings_folder()), 0)
         ev = json.loads(self.stored("evidence.json"))
-        self.assertEqual((ev["verdict"], ev["alias"], ev["model"], ev["judge"]["alias"]), ("pass", "evals-next", "gemini-3.8-flash", "evals-judge"))
-        self.assertEqual(ev["keys"], {"candidate": "evals_candidate", "judge": "evals_judge"})
+        self.assertEqual((ev["status"], ev["alias"], ev["model"], ev["judge"]["alias"]), ("passed", "evals-next", "gemini-3.8-flash", "evals-judge"))
+        self.assertEqual(ev["keys"], {"model": "evals_candidate", "judge": "evals_judge"})
+        self.assertEqual((ev["evaluation_type"], ev["trigger"], ev["run_id"], ev["previous_summary"]), ("qualification", "new_model", "r1", None))
         self.assertEqual([c["scorer"] for c in ev["runs"][0]["checks"]], ["model_graded_qa", "includes"])
         self.assertGreater(ev["cost_usd"]["candidate"], 0)  # the catalogue's price, given to Inspect
-        summary = json.loads(self.stored("summary/evidence/gemini-3.8-flash.json"))
-        self.assertEqual(summary, json.loads((self.out / "evidence" / "gemini-3.8-flash.json").read_text()))
-        self.assertEqual(summary["verdict"], "pass")
+        self.assertEqual(ev["tokens"]["candidate"], {"input": 3000, "output": 300})
+        name, summary = self.summary()
+        self.assertTrue(name.endswith(".json") and "/summary/evidence/gemini-3.8-flash/" in name)
+        self.assertEqual(summary, json.loads(self.local_summary().read_text()))
+        self.assertEqual((summary["status"], summary["failure_category"], summary["provider_model"]), ("passed", None, "vertex/gemini-3.8-flash"))
         import hashlib
         self.assertEqual(summary["evidence_sha256"], hashlib.sha256(self.stored("evidence.json")).hexdigest())
         log_name = ev["runs"][0]["log"].rsplit("/", 1)[1]
         self.assertEqual(ev["runs"][0]["log_sha256"], hashlib.sha256(self.stored(log_name)).hexdigest())
-        for name, data in self.gcs.objects.items():  # no key value anywhere in the evidence, the logs included
+        for n, data in self.gcs.objects.items():  # no key value anywhere in the evidence, the logs included
             for v in KEYS.values():
-                self.assertNotIn(v.encode(), data, name)
-        # the candidate was called with the candidate key, the judge with the judge key, every call tagged
+                self.assertNotIn(v.encode(), data, n)
         self.assertEqual({(m, k) for m, k, _ in Door.calls}, {("evals-next", KEYS["candidate"]), ("evals-judge", KEYS["judge"])})
         self.assertNotIn(None, {t for _, _, t in Door.calls})
+        # the provenance is in the .eval log too: Inspect's own metadata and tags
+        from inspect_ai.log import read_eval_log
 
-    def test_below_a_threshold_exits_1_with_a_failing_summary(self):
+        local = Path(tempfile.mkdtemp()) / log_name
+        local.write_bytes(self.stored(log_name))
+        log = read_eval_log(str(local), header_only=True)
+        self.assertEqual(log.eval.metadata["onedoorai"]["trigger"], "new_model")
+        self.assertEqual(log.eval.metadata["onedoorai"]["run_id"], "r1")
+        self.assertIn("qualification", log.eval.tags)
+
+    def test_below_a_threshold_is_failed_quality_threshold_exit_1(self):
         Door.judge_says = "GRADE: I"
         self.assertEqual(self.gate(settings_folder()), 1)
-        self.assertEqual(json.loads(self.stored("summary/evidence/gemini-3.8-flash.json"))["verdict"], "fail")
+        _, s = self.summary()
+        self.assertEqual((s["status"], s["failure_category"]), ("failed", "quality_threshold"))
 
-    def test_a_run_that_did_not_finish_exits_2_with_no_summary(self):
+    def test_a_run_that_did_not_finish_is_an_error_never_a_quality_failure_and_is_recorded(self):
         Door.broken = True
         self.assertEqual(self.gate(settings_folder()), 2)
-        self.assertFalse([n for n in self.gcs.objects if "/summary/" in n])
-        self.assertFalse((self.out / "evidence").exists())
+        _, s = self.summary()
+        self.assertEqual((s["status"], s["failure_category"]), ("error", None))
+        self.assertIn("did not finish", s["why"])
+        import hashlib  # durable, and linked to its evidence by digest
+        self.assertEqual(s["evidence_sha256"], hashlib.sha256(self.stored("evidence.json")).hexdigest())
 
-    def test_tagging_off_exits_2(self):
+    def test_tagging_off_is_an_error(self):
         from inspect_ai.log import read_eval_log
 
         def untagged(location):
@@ -300,72 +380,143 @@ class GateRunTest(DoorCase):
             return log
 
         self.assertEqual(self.gate(settings_folder(), read_fn=untagged), 2)
-        self.assertFalse([n for n in self.gcs.objects if "/summary/" in n])
+        self.assertEqual(self.summary()[1]["status"], "error")
 
-    def test_evidence_that_cannot_be_stored_exits_2(self):
+    def test_an_incomplete_run_is_incomplete(self):
+        from inspect_ai.log import read_eval_log
+
+        def short(location):
+            log = read_eval_log(location)
+            log.results.total_samples = log.results.completed_samples + 1
+            return log
+
+        self.assertEqual(self.gate(settings_folder(), read_fn=short), 2)
+        self.assertEqual(self.summary()[1]["status"], "incomplete")
+
+    def test_evidence_that_cannot_be_stored_exits_2_and_the_log_line_keeps_the_summary(self):
         folder = settings_folder()
         self.assertEqual(self.gate(folder), 0)
-        self.assertEqual(self.gate(folder), 2)  # the same run id: the store refuses to overwrite
+        lines = []
+        from onedoorai.gate.plan import Settings, subjects
+        from onedoorai.gate.run import Gate
+
+        s = Settings.read(folder)
+        gate = Gate(s, door=self.door, keys=dict(KEYS), store=self.store, run_id="r1", say=lambda x, **k: lines.append(json.loads(x)))
+        results, code = gate.run(subjects(s, ["candidates"]))
+        self.assertEqual(code, 2)  # the same run id: the store refuses to overwrite
+        self.assertFalse(lines[0]["evidence_stored"])
+        self.assertEqual(lines[0]["summary"]["status"], "passed")
 
     def test_the_judge_is_never_graded_at_run_time(self):
         calls = len(Door.calls)
         self.assertEqual(self.gate(settings_folder(judge_model="gemini-3.8-flash")), 2)
         self.assertEqual(len(Door.calls), calls)  # refused before any call
+        self.assertEqual(self.summary()[1]["status"], "error")
 
     def test_no_key_no_run(self):
-        from onedoorai.gate.cli import main
-
-        self.assertEqual(main(["--settings", str(settings_folder()), "--door", self.door, "--run-id", "r1"],
-                              store=self.store, keys={"candidate": KEYS["candidate"]}), 2)
+        self.assertEqual(self.gate(settings_folder(), keys={"candidate": KEYS["candidate"]}), 2)
+        self.assertIn("no judge key", self.summary()[1]["why"])
 
 
-# ---- the two steps, against the settings rules -----------------------------------------------------------------------
+# ---- the lifecycle, against the settings rules ----------------------------------------------------------------------
 @unittest.skipIf(inspect_ai is None or yaml is None or not TERRAFORM, "needs inspect_ai, pyyaml and terraform")
-class TwoStepApprovalTest(DoorCase):
-    def plan(self, folder):
+class LifecycleTest(DoorCase):
+    def plan(self, folder, base=None):
         tf = ROOT / "core" / "settings"
         subprocess.run([TERRAFORM, f"-chdir={tf}", "init", "-backend=false", "-input=false"], check=True, capture_output=True)
-        r = subprocess.run([TERRAFORM, f"-chdir={tf}", "plan", "-input=false", "-no-color", f"-var=dir={Path(folder).as_posix()}"],
-                           capture_output=True, text=True)
-        return r.returncode, r.stdout + r.stderr
+        cmd = [TERRAFORM, f"-chdir={tf}", "plan", "-input=false", "-no-color", f"-var=dir={Path(folder).as_posix()}"]
+        if base:
+            cmd.append(f"-var=base_dir={Path(base).as_posix()}")
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        return r.returncode, " ".join((r.stdout + r.stderr).split())  # Terraform wraps its messages
 
-    def approve(self, folder):
-        cat = (folder / "catalogue.yaml").read_text().replace("status: candidate", "status: approved")
-        (folder / "catalogue.yaml").write_text(cat)
+    def commit_summary(self, folder):
+        """What the bot PR does: add the run's summary to the settings."""
+        f = self.local_summary()
+        target = folder / "evidence" / "gemini-3.8-flash" / f.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(f, target)
+        f.unlink()
 
     def test_candidate_then_gate_then_approved_only_with_a_passing_summary(self):
         folder = settings_folder()
+        Door.allowed = {KEYS["candidate"]: {"evals-next"}, KEYS["judge"]: {"evals-judge"}}
         code, out = self.plan(folder)
-        self.assertEqual(code, 0, out)  # step 1: the candidate merges; only eval keys can call it (stage 1 rules)
-        # the gate runs on the merged candidate (as the workflow would), and the bot PR commits its summary
+        self.assertEqual(code, 0, out)  # step 1: the candidate merges; only eval keys can call it
         self.assertEqual(self.gate(folder, "--aliases", "candidates"), 0)
-        (folder / "evidence").mkdir()
-        shutil.copy(self.out / "evidence" / "gemini-3.8-flash.json", folder / "evidence" / "gemini-3.8-flash.json")
+        self.commit_summary(folder)
         code, out = self.plan(folder)
         self.assertEqual(code, 0, out)  # a summary in the settings changes nothing by itself
-        self.approve(folder)
+        set_line(folder, "status: candidate", "status: approved")
         code, out = self.plan(folder)
         self.assertEqual(code, 0, out)  # step 2: approved, with its evidence
-        (folder / "evidence" / "gemini-3.8-flash.json").unlink()
-        code, out = self.plan(folder)
-        self.assertNotEqual(code, 0)  # approved without a summary: refused
-        self.assertIn("is approved without passing evidence", out)
-        shutil.copy(self.out / "evidence" / "gemini-3.8-flash.json", folder / "evidence" / "gemini-3.8-flash.json")
-        cat = (folder / "catalogue.yaml").read_text().replace("includes: 1.0", "includes: 0.99")
-        (folder / "catalogue.yaml").write_text(cat)
-        code, out = self.plan(folder)
-        self.assertIn("is approved without passing evidence", out)  # the suite changed: the summary is stale
+        self.assertNotIn("stale_models", out)
+        # once approved, the candidate key may no longer call it (its key model list): only the retest key can
+        Door.allowed = {KEYS["candidate"]: set(), KEYS["retest"]: {"evals-next"}, KEYS["judge"]: {"evals-judge"}}
+        self.assertEqual(self.gate(folder, "--aliases", "gemini-3.8-flash", run_id="r2", keys={"candidate": KEYS["candidate"], "judge": KEYS["judge"]}), 2)
+        first = len(Door.calls)
+        self.assertEqual(self.gate(folder, "--aliases", "gemini-3.8-flash", run_id="r3"), 0)
+        self.assertEqual({k for _, k, _ in Door.calls[first:]} - {KEYS["judge"]}, {KEYS["retest"]})
 
-    def test_a_failing_summary_never_approves(self):
+    def test_failed_error_and_incomplete_never_approve(self):
+        for status, setup in (("failed", lambda: setattr(Door, "judge_says", "GRADE: I")), ("error", lambda: setattr(Door, "broken", True))):
+            Door.judge_says, Door.broken = "GRADE: C", False
+            folder = settings_folder()
+            setup()
+            self.gate(folder, run_id=status)
+            self.assertEqual(json.loads(self.local_summary().read_text())["status"], status)
+            self.commit_summary(folder)
+            set_line(folder, "status: candidate", "status: approved")
+            code, out = self.plan(folder)
+            self.assertNotEqual(code, 0, status)
+            self.assertIn("is approved without passing evidence", out)
+
+    def test_a_changed_configuration_makes_the_pass_stale_and_a_retest_restores_or_rejects(self):
         folder = settings_folder()
-        Door.judge_says = "GRADE: I"
-        self.assertEqual(self.gate(folder), 1)
-        self.approve(folder)
-        (folder / "evidence").mkdir()
-        shutil.copy(self.out / "evidence" / "gemini-3.8-flash.json", folder / "evidence" / "gemini-3.8-flash.json")
+        self.assertEqual(self.gate(folder), 0)
+        self.commit_summary(folder)
+        set_line(folder, "status: candidate", "status: approved")
+        self.assertEqual(self.plan(folder)[0], 0)
+        set_line(folder, "includes: 1.0", "includes: 0.99")  # the suite changed: the pass is for another configuration
         code, out = self.plan(folder)
-        self.assertNotEqual(code, 0)
-        self.assertIn("is approved without passing evidence", out)
+        self.assertNotEqual(code, 0)  # stale needs a deadline written in the settings
+        self.assertIn("has no deadline: set evals.changed", out)
+        set_line(folder, "  judge: judge\n", '  judge: judge\n  changed: "2099-01-01"\n')
+        code, out = self.plan(folder)
+        self.assertEqual(code, 0, out)  # stale, still served, and every plan says so
+        self.assertIn("gemini-3.8-flash (stale): serving until 2099-01-15", out)
+        s = gplan.Settings.read(folder)
+        [subject] = gplan.subjects(s, None, s)  # picked up as stale with what changed
+        self.assertEqual((subject.trigger, subject.role, subject.evaluation_type), ("suite_changed", "retest", "retest"))
+        self.assertEqual(self.gate(folder, "--aliases", "stale", run_id="r2"), 0)
+        self.commit_summary(folder)
+        code, out = self.plan(folder)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("stale_models", out)  # approved again
+        # a failed re-test: rejected, served until the deadline, and the plan says so; past it, no longer served
+        Door.judge_says = "GRADE: I"
+        self.assertEqual(self.gate(folder, "--aliases", "gemini-3.8-flash", run_id="r3"), 1)
+        self.commit_summary(folder)
+        code, out = self.plan(folder)
+        self.assertEqual(code, 0, out)
+        self.assertIn("gemini-3.8-flash (rejected): serving until 2099-01-15", out)
+        set_line(folder, "    status: approved\n", '    status: approved\n    stale_until: "2000-01-01"\n')
+        code, out = self.plan(folder)
+        self.assertEqual(code, 0, out)  # every other model still deploys
+        self.assertIn("gemini-3.8-flash (rejected): its deadline 2000-01-01 has passed: no longer served", out)
+
+    def test_a_new_judge_makes_the_previous_pass_not_count(self):
+        folder = settings_folder()
+        self.assertEqual(self.gate(folder), 0)
+        self.commit_summary(folder)
+        set_line(folder, "status: candidate", "status: approved")
+        self.assertEqual(self.plan(folder)[0], 0)
+        set_line(folder, "  gemini-3.1-flash-lite:", '  gemini-3.2-flash-lite: {locations: [eu], review_by: "2099-01-01"}\n  gemini-3.1-flash-lite:')
+        evals = (folder / "teams" / "evals.yaml").read_text().replace("judge: {model: gemini-3.1-flash-lite", "judge: {model: gemini-3.2-flash-lite")
+        (folder / "teams" / "evals.yaml").write_text(evals)
+        code, out = self.plan(folder)
+        self.assertIn("has no deadline", out)
+        self.assertEqual(gplan.subjects(gplan.Settings.read(folder), ["stale"])[0].trigger, "judge_changed")
 
 
 if __name__ == "__main__":

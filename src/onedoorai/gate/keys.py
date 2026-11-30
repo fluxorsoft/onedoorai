@@ -1,8 +1,9 @@
 """Where the gate's eval keys come from. Never from settings, never written anywhere, never printed.
 
-  env              EVAL_KEY_CANDIDATE, EVAL_KEY_JUDGE (a self-hosted runner, or a test)
+  env              EVAL_KEY_CANDIDATE, EVAL_KEY_RETEST, EVAL_KEY_JUDGE (a self-hosted runner, or a test)
   secret-manager   the secrets llm-eval-key-<role> in the eval team's project, read with the runner's own identity (the
-                   only identity allowed to read them; clouds/gcp/team), through the metadata server
+                   only identity allowed to read them; clouds/gcp/team), through the metadata server; only the roles a run
+                   needs (the candidate key for candidates, the retest key for approved models, and the judge's)
 """
 import base64
 import json
@@ -10,7 +11,7 @@ import os
 
 from ..adapters import _google
 
-ROLES = ("candidate", "judge")
+ROLES = ("candidate", "retest", "judge")
 
 
 def from_env(environ=None):
@@ -18,10 +19,10 @@ def from_env(environ=None):
     return {r: environ.get(f"EVAL_KEY_{r.upper()}") for r in ROLES if environ.get(f"EVAL_KEY_{r.upper()}")}
 
 
-def from_secret_manager(project, http=None, token=None, endpoint="https://secretmanager.googleapis.com"):
+def from_secret_manager(project, http=None, token=None, endpoint="https://secretmanager.googleapis.com", roles=ROLES):
     call = _google.authed(http or _google.request, token or _google.token)
     out = {}
-    for r in ROLES:
+    for r in roles:
         url = f"{endpoint}/v1/projects/{project}/secrets/llm-eval-key-{r}/versions/latest:access"
         try:
             answer = json.loads(call("GET", url, timeout=10)[1])

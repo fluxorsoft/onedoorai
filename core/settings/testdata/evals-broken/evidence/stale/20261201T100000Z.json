@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "subject": "stale",
+  "evaluation_type": "qualification",
+  "trigger": "new_model",
+  "run_id": "20261201T100000Z-example",
+  "status": "passed",
+  "failure_category": null,
+  "why": null,
+  "model": "stale",
+  "provider_model": "vertex/gemini-3.5-flash",
+  "judge": {
+    "alias": "evals-judge",
+    "model": "gemini-3.1-flash-lite"
+  },
+  "suite_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "previous_summary": null,
+  "evidence": "gs://your-evidence-bucket/example/evidence.json",
+  "evidence_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "logs": [
+    {
+      "uri": "gs://your-evidence-bucket/example/run.eval",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ],
+  "when": "2026-12-01T10:00:00+00:00",
+  "gateway_version": "1.1.3"
+}

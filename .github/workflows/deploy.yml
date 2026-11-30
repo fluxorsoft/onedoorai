@@ -104,6 +104,8 @@ jobs:
 
       - name: Verify, build and push the images
         if: contains(fromJSON('["plan", "apply", "settings", "upgrade"]'), inputs.action)
+        env:
+          GATE_PACKAGES: ${{ vars.GATE_PACKAGES }} # eval_gate: packages the suites' tasks need, e.g. "inspect_evals==<version>"
         run: |
           export REPO="$REPO_LOCATION-docker.pkg.dev/$PROJECT/$NAME"
           if [ "${{ inputs.action }}" = settings ]; then # the gateways and apps stay as they are

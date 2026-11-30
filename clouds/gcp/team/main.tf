@@ -24,7 +24,7 @@ variable "members" {
 variable "eval_roles" {
   type        = list(string)
   default     = []
-  description = "The eval team's eval keys (candidate, judge, redteam; settings schema 3): each gets a secret only the runner reads"
+  description = "The eval team's eval keys (candidate, judge, redteam, retest; settings schema 3): each gets a secret only the runner reads"
 }
 
 variable "capture" {

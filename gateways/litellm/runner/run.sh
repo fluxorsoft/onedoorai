@@ -15,8 +15,8 @@ if [ "${MODE:-plan}" = gate ]; then
   PYTHONPATH= python -m onedoorai gate --settings "${GATE_SETTINGS:-/repo/settings/current}" --keys secret-manager
   code=$?
   [ "$code" = 0 ] && exit 0
-  [ "$code" = 1 ] && fail "the eval gate: a score is below its threshold"
-  fail "the eval gate gave no verdict"
+  [ "$code" = 1 ] && fail "the eval gate: failed, a score is below its threshold"
+  fail "the eval gate: an error, an incomplete or cancelled run, or evidence not stored (see the llm eval gate lines)"
 fi
 cat > /tmp/terraformrc <<EOF
 provider_installation {

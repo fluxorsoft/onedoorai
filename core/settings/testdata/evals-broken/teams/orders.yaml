@@ -14,3 +14,4 @@ key_days: 30
 app_service_account: llm-app
 eval_keys:
   candidate: {models: [fast], budget_usd: 1}                   # not the eval team
+  retest: {models: [fast], budget_usd: 1}                      # not the eval team; and fast is on a candidate

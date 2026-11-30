@@ -70,17 +70,23 @@ run "a_candidate_is_only_for_eval_keys_and_approval_needs_evidence" {
     error_message = "only the eval team's model on the candidate is a candidate"
   }
   assert {
-    condition     = output.eval_keys["evals"]["candidate"].models == ["evals-next"] && output.eval_keys["evals"]["judge"].models == ["evals-judge"] && output.eval_keys["evals"]["redteam"].name == "evals_redteam" && output.eval_keys["evals"]["judge"].budget_usd == 10
+    condition     = output.eval_keys["evals"]["candidate"].models == ["evals-next"] && output.eval_keys["evals"]["judge"].models == ["evals-judge"] && output.eval_keys["evals"]["redteam"].name == "evals_redteam" && output.eval_keys["evals"]["judge"].budget_usd == 10 && output.eval_keys["evals"]["retest"].models == ["evals-fast"] && output.eval_keys["evals"]["redteam"].models == ["evals-next"]
     error_message = jsonencode(output.eval_keys)
   }
   assert {
     # the same digests as src/onedoorai/evidence.py (tests/test_evidence.py checks these values too)
-    condition     = output.evals.models["gemini-3.5-flash"].digest == "sha256:d94a1263686416fca0ab4dd28258fa49d65c8f665b25bc156d82f531047be4fa" && output.evals.team_models["support-chat"].digest == "sha256:d1a12c27c5e4b876f841e537861c806c2a7ba445a657fc588938ba30e85a76f6"
+    condition     = output.evals.models["gemini-3.5-flash"].digest == "sha256:d75bada8238a6dd20381d9e23196df135243a40c5eba1f76d78225694cad272c" && output.evals.team_models["support-chat"].digest == "sha256:731a40a06f5837ec155197bf1acbab0df442b83399c7254478672e191582fc90"
     error_message = jsonencode(output.evals)
   }
   assert {
     condition     = output.evals.models["gemini-3.1-flash-lite"].status == "approved" && output.evals.models["gemini-2.5-flash"].replaced_by == "gemini-3.5-flash"
     error_message = "a model with no status is approved, as in 1.1"
+  }
+  assert {
+    condition = (output.evals.models["gemini-3.5-flash"].state == "approved" && output.evals.team_models["support-chat"].state == "approved"
+      && output.evals.models["gemini-3.8-flash"].state == "pending" && output.evals.models["gemini-3.1-flash-lite"].state == "approved"
+    && output.evals.models["gemini-3.5-flash"].provider_model == "vertex/gemini-3.5-flash" && output.evals.models["gemini-3.5-flash"].deadline == null)
+    error_message = jsonencode(output.evals.models)
   }
 }
 
@@ -101,8 +107,12 @@ run "every_eval_rule_is_checked" {
       "model 'odd' names suite 'missing'",
       "model 'odd' price",
       "model 'bare' says status: approved but names no suites",
-      "model 'stale' is approved without passing evidence",
+      "model 'never' is approved without passing evidence",
+      "model 'stale' is stale (its evidence is not for its evaluation configuration as it is now) and has no deadline",
       "orders/faq: its own suite has no passing evidence",
+      "the candidate key calls candidates only: 'onstale' is on 'stale', which is not a candidate",
+      "the retest key calls approved models only, not \"*candidates\"",
+      "orders: the retest key calls approved models only: 'fast' is on 'cand', which is candidate",
       "orders/fast: model 'cand' is a candidate: only the eval team",
       "evals.judge 'judge' uses 'judged', which is a candidate",
       "orders: eval_keys are for the eval team",
@@ -140,15 +150,54 @@ run "schema_2_settings_have_nothing_new" {
   }
 }
 
-run "a_new_judge_makes_every_summary_stale" {
+# stale evidence (founder, 2026-11-30): a change to the judge, a model's suites or its provider model makes the approved
+# models stale; they keep serving until the deadline, the plan warns, and every other model deploys as before
+run "a_new_judge_makes_every_approved_model_stale_and_they_keep_serving" {
   command = plan
   variables {
     dir = "./testdata/evals-newjudge"
   }
-  expect_failures = [output.teams, output.deployments, check.retiring_models]
+  expect_failures = [check.retiring_models, check.stale_models] # warnings, not errors
   assert {
-    condition = alltrue([for w in ["model 'gemini-3.5-flash' is approved without passing evidence", "support/chat: its own suite has no passing evidence"] :
-    anytrue([for e in output.errors : strcontains(e, w)])]) && length(output.errors) == 2
+    condition     = length(output.errors) == 0
+    error_message = join("\n", output.errors)
+  }
+  assert {
+    condition = (output.evals.models["gemini-3.5-flash"].state == "stale" && output.evals.team_models["support-chat"].state == "stale"
+      && output.evals.models["gemini-3.5-flash"].deadline == "2099-01-15" && output.evals.models["gemini-3.5-flash"].served
+    && contains(keys(output.deployments), "support/chat/eu"))
+    error_message = jsonencode(output.evals)
+  }
+}
+
+run "past_the_deadline_only_the_stale_models_stop_being_served" {
+  command = plan
+  variables {
+    dir = "./testdata/evals-pastdeadline"
+  }
+  expect_failures = [check.retiring_models, check.stale_models]
+  assert {
+    condition     = length(output.errors) == 0
+    error_message = join("\n", output.errors)
+  }
+  assert {
+    # support/chat (its suite is stale) leaves; support/old (another model) and the eval team still deploy
+    condition = (!output.evals.models["gemini-3.5-flash"].served && !output.evals.team_models["support-chat"].served
+      && !contains(keys(output.deployments), "support/chat/eu") && contains(keys(output.deployments), "support/old/eu")
+    && contains(keys(output.deployments), "evals/next/eu") && contains(keys(output.deployments), "evals/judge/eu"))
+    error_message = jsonencode(keys(output.deployments))
+  }
+}
+
+run "no_team_adopts_a_stale_model" {
+  command = plan
+  variables {
+    dir      = "./testdata/evals-adopt"
+    base_dir = "./testdata/evals-newjudge"
+  }
+  expect_failures = [output.teams, output.deployments, check.retiring_models, check.stale_models]
+  assert {
+    condition     = length(output.errors) == 1 && strcontains(output.errors[0], "orders/fast: model 'gemini-3.5-flash' is stale: no team may start using it")
     error_message = join("\n", output.errors)
   }
 }

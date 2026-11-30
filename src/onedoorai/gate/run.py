@@ -1,12 +1,20 @@
 """Runs each subject's suites through the door with Inspect, reads the scores back from the .eval files, checks the
-thresholds, and stores the evidence (write-once) with its summary.
+thresholds, and stores the evidence (write-once) with its summary. Every outcome is recorded: one evidence JSON and one
+summary per subject and run, whatever happened.
 
-Exit codes: 0 every subject passed; 1 a score is below a threshold; 2 a run did not finish, a scorer named in the
-thresholds is not in the log, tagging was off (the first sample's model calls carry no X-Task-Id), the judge check
-failed, a key could not be read, or the evidence could not be stored. A pass without stored evidence is not a pass.
+Statuses (onedoorai.evidence): passed; failed (failure_category quality_threshold: a score below a threshold); error (a
+run that broke, a scorer named in the thresholds missing from the log, tagging off, the judge check, a key that could not
+be read, a subject the settings cannot test); incomplete (a run that finished with samples missing); cancelled. A problem
+with the run is never recorded as a model quality failure. Exit codes: 0 every subject passed; 1 one failed; 2 any other
+outcome, or evidence that could not be stored (then the summary is printed in the job's log line, and the log-based alert
+on "evidence_stored": false fires).
 
 Thresholds are {scorer: minimum}; a name ending in "_max" is a maximum for the scorer without the suffix
-(false_refusals_max: 0.0). The value is the scorer's "accuracy" metric, else its "mean", else its first metric.
+(false_refusals_max: 0.0). The value is the scorer's "accuracy" metric, else its "mean", else its first metric; a name
+that is no scorer but a metric of exactly one scorer (the scorecard's attacks_stopped) is that metric.
+
+The provenance (evaluation_type, trigger, run_id, previous_summary) is also given to Inspect as the eval's own metadata
+(key "onedoorai") and tags, so the .eval log carries it: no second history.
 """
 import datetime
 import hashlib
@@ -19,10 +27,11 @@ from ..inspect.ids import HEADER, correlation_id
 
 PASS, BELOW, BROKEN = 0, 1, 2
 REQUIRED_HOOK = "onedoorai/onedoorai_correlation"
+_ORDER = ("error", "cancelled", "incomplete")  # the worst problem with a run names the outcome
 
 
 class GateError(Exception):
-    """The gate cannot give a verdict (exit 2)."""
+    """The gate cannot give a verdict: an error, never a quality failure."""
 
 
 def now():
@@ -46,17 +55,27 @@ def judge_check(settings, subject):
     return judge_door, judge_model
 
 
-def metric(log, scorer):
-    for s in (log.results.scores if log.results else []) or []:
-        if s.name == scorer:
-            m = s.metrics or {}
-            for k in ("accuracy", "mean"):
-                if k in m:
-                    return float(m[k].value)
-            for k, v in m.items():
-                if k != "stderr":
-                    return float(v.value)
-    raise GateError(f"scorer '{scorer}' is not in the log {log.location}")
+def _value(m):
+    for k in ("accuracy", "mean"):
+        if k in m:
+            return float(m[k].value)
+    for k, v in m.items():
+        if k != "stderr":
+            return float(v.value)
+    return None
+
+
+def metric(log, name):
+    scores = (log.results.scores if log.results else []) or []
+    for s in scores:
+        if s.name == name:
+            v = _value(s.metrics or {})
+            if v is not None:
+                return v
+    found = [s.metrics[name] for s in scores if name in (s.metrics or {})]
+    if len(found) == 1:
+        return float(found[0].value)
+    raise GateError(f"scorer '{name}' is not in the log {log.location}")
 
 
 def checks(log, thresholds):
@@ -88,14 +107,31 @@ def tagged(log):
     return True
 
 
+def run_status(log):
+    """None when the run finished with every sample, else error | cancelled | incomplete."""
+    if log.status == "cancelled":
+        return "cancelled"
+    if log.status != "success":
+        return "error"
+    r = log.results
+    if r is not None and r.total_samples and r.completed_samples < r.total_samples:
+        return "incomplete"
+    return None
+
+
+def resolve(settings, value):
+    """A path in the settings folder (suites/faq.py, a samples file) by its full path; anything else (a registry name
+    such as inspect_evals/arc_easy, a number) as it is."""
+    if settings.folder is not None and isinstance(value, str) and value:
+        head = value.split("@")[0]
+        path = Path(settings.folder) / head
+        if path.is_file():
+            return str(path.resolve()) + value[len(head):]
+    return value
+
+
 def resolve_task(settings, task):
-    """A task file in the settings folder (suites/faq.py) by its full path; anything else (a registry name such as
-    inspect_evals/arc_easy) as it is."""
-    if settings.folder is not None:
-        path = Path(settings.folder) / task.split("@")[0]
-        if path.exists():
-            return str(path.resolve()) + (task[len(task.split("@")[0]):])
-    return task
+    return resolve(settings, task)
 
 
 def sha256(data):
@@ -103,11 +139,11 @@ def sha256(data):
 
 
 class Gate:
-    """One gate run. keys: {"candidate": value, "judge": value}; store: an EvidenceStore; door: the base URL with /v1."""
+    """One gate run. keys: {"candidate"|"retest"|"judge": value}; store: an EvidenceStore; door: the base URL with /v1."""
 
     def __init__(self, settings, *, door, keys, store, run_id=None, model_info=False, max_connections=4, commit=None,
                  guardrail=None, eval_fn=None, read_fn=None, say=print):
-        self.settings, self.door, self.keys, self.store = settings, door.rstrip("/"), keys, store
+        self.settings, self.door, self.keys, self.store = settings, (door or "").rstrip("/"), keys, store
         self.run_id = run_id or run_id_for(settings)
         self.model_info, self.max_connections, self.commit = model_info, max_connections, commit
         self.guardrail = guardrail or {"adapter": "model-armor", "rule_set": None}
@@ -130,67 +166,84 @@ class Gate:
         """{subject name: result}, and the exit code."""
         results, code = {}, PASS
         for subject in subjects:
-            try:
-                r = self.one(subject)
-            except GateError as e:
-                r = {"verdict": "error", "why": str(e), "code": BROKEN}
-            except Exception as e:  # anything unexpected: no verdict, never a pass
-                r = {"verdict": "error", "why": f"{type(e).__name__}: {e}", "code": BROKEN}
+            r = self.one(subject)
             results[subject.name] = r
             code = max(code, r["code"])
-            self.say(json.dumps({"message": "llm eval gate", "subject": subject.name, "verdict": r["verdict"],
-                                 "why": r.get("why"), "evidence": r.get("evidence"), "run_id": self.run_id}), flush=True)
+            line = {"message": "llm eval gate", "subject": subject.name, "status": r["status"], "why": r.get("why"),
+                    "evaluation_type": subject.evaluation_type, "trigger": subject.trigger, "evidence": r.get("evidence"),
+                    "evidence_stored": r.get("stored", False), "run_id": self.run_id}
+            if not r.get("stored") and r.get("summary"):
+                line["summary"] = r["summary"]  # the store refused it: the job's log is the only copy
+            self.say(json.dumps(line), flush=True)
         return results, code
 
+    def provenance(self, subject):
+        return {"evaluation_type": subject.evaluation_type, "trigger": subject.trigger, "run_id": self.run_id,
+                "previous_summary": subject.previous_summary, "subject": subject.name, "suite_digest": subject.digest}
+
     def one(self, subject):
-        if subject.reasons:
-            raise GateError("; ".join(subject.reasons))
-        judge_door, judge_model = judge_check(self.settings, subject)
-        for role in ("candidate", "judge"):
-            if not self.keys.get(role):
-                raise GateError(f"no {role} key: the eval team's '{role}' eval key is needed")
-        inspect_eval, read_log, get_model = self._inspect()
-        candidate = get_model(f"litellm-proxy/{subject.door_alias}", base_url=self.door, api_key=self.keys["candidate"],
-                              model_info=self.model_info)
-        judge = get_model(f"litellm-proxy/{judge_door}", base_url=self.door, api_key=self.keys["judge"], model_info=self.model_info)
-        log_dir = self.store.log_dir(subject.store_alias, self.run_id)
-        runs, files, broken, below = [], {}, [], False
-        cost = {"candidate": 0.0, "judge": 0.0}
-        for entry in subject.entries:
-            logs = inspect_eval(resolve_task(self.settings, entry["task"]), model=candidate, model_roles={"grader": judge},
-                                limit=entry.get("limit"), task_args=entry.get("args") or {}, log_dir=log_dir,
-                                display="none", max_connections=self.max_connections)
-            log = read_log(logs[0].location)  # read back from the file: the evidence is the file
-            data = Path(log.location).read_bytes()
-            name = Path(log.location).name
-            files[name] = data
-            row = {"suite": entry["suite"], "task": entry["task"], "eval_id": log.eval.eval_id, "log": name,
-                   "log_sha256": sha256(data), "status": log.status,
-                   "samples": log.results.completed_samples if log.results else 0, "checks": []}
-            for m, u in (log.stats.model_usage or {}).items():
-                c = getattr(u, "total_cost", None) or 0.0
-                cost["judge" if m.endswith("/" + judge_door) else "candidate"] += c
-            if log.status != "success":
-                broken.append(f"{entry['task']}: the run did not finish ({log.status})")
-            elif not tagged(log):
-                broken.append(f"{entry['task']}: tagging was off (the first sample's model calls carry no {HEADER})")
-            else:
-                row["checks"] = checks(log, entry.get("thresholds") or {})
-                below |= not all(c["pass"] for c in row["checks"])
-            runs.append(row)
-        verdict = "error" if broken else "fail" if below else "pass"
-        if broken:  # no verdict: the logs are kept as evidence of what happened, but no summary is written
-            self.put(subject, files)
-            raise GateError("; ".join(broken))
-        return self.evidence(subject, runs, files, verdict, judge_door, judge_model, cost)
-
-    def put(self, subject, files):
+        """Runs one subject and records its outcome, whatever it is."""
+        runs, files, cost, tokens = [], {}, {"candidate": 0.0, "judge": 0.0}, {}
+        judge = {"alias": None, "model": None}
+        status, why = None, None
         try:
-            return self.store.put(subject.store_alias, self.run_id, files)
-        except Exception as e:
-            raise GateError(f"the evidence could not be stored ({type(e).__name__}: {e})") from None
+            if subject.reasons:
+                raise GateError("; ".join(subject.reasons))
+            judge_door, judge_model = judge_check(self.settings, subject)
+            judge = {"alias": judge_door, "model": judge_model}
+            for role in (subject.role, "judge"):
+                if not self.keys.get(role):
+                    raise GateError(f"no {role} key: the eval team's '{role}' eval key is needed")
+            inspect_eval, read_log, get_model = self._inspect()
+            candidate = get_model(f"litellm-proxy/{subject.door_alias}", base_url=self.door, api_key=self.keys[subject.role],
+                                  model_info=self.model_info)
+            grader = get_model(f"litellm-proxy/{judge_door}", base_url=self.door, api_key=self.keys["judge"],
+                               model_info=self.model_info)
+            log_dir = self.store.log_dir(subject.store_alias, self.run_id)
+            problems, below = [], False
+            for entry in subject.entries:
+                args = {k: resolve(self.settings, v) for k, v in (entry.get("args") or {}).items()}
+                logs = inspect_eval(resolve_task(self.settings, entry["task"]), model=candidate, model_roles={"grader": grader},
+                                    limit=entry.get("limit"), task_args=args, log_dir=log_dir, display="none",
+                                    max_connections=self.max_connections, metadata={"onedoorai": self.provenance(subject)},
+                                    tags=["onedoorai", subject.evaluation_type, subject.trigger])
+                log = read_log(logs[0].location)  # read back from the file: the evidence is the file
+                data = Path(log.location).read_bytes()
+                name = Path(log.location).name
+                files[name] = data
+                row = {"suite": entry["suite"], "task": entry["task"], "eval_id": log.eval.eval_id, "log": name,
+                       "log_sha256": sha256(data), "status": log.status,
+                       "samples": log.results.completed_samples if log.results else 0, "checks": []}
+                for m, u in (log.stats.model_usage or {}).items():
+                    who = "judge" if m.endswith("/" + judge_door) else "candidate"
+                    cost[who] += getattr(u, "total_cost", None) or 0.0
+                    t = tokens.setdefault(who, {"input": 0, "output": 0})
+                    t["input"] += getattr(u, "input_tokens", 0) or 0
+                    t["output"] += getattr(u, "output_tokens", 0) or 0
+                problem = run_status(log)
+                if problem:
+                    problems.append((problem, f"{entry['task']}: the run did not finish with every sample ({log.status})"))
+                elif not tagged(log):
+                    problems.append(("error", f"{entry['task']}: tagging was off (the first sample's model calls carry no {HEADER})"))
+                else:
+                    try:
+                        row["checks"] = checks(log, entry.get("thresholds") or {})
+                    except GateError as e:
+                        problems.append(("error", str(e)))
+                    below |= not all(c["pass"] for c in row["checks"])
+                runs.append(row)
+            if problems:
+                status = next(s for s in _ORDER if any(p == s for p, _ in problems))
+                why = "; ".join(w for _, w in problems)
+            else:
+                status = "failed" if below else "passed"
+        except GateError as e:
+            status, why = "error", str(e)
+        except Exception as e:  # anything unexpected: an error, never a pass and never a quality failure
+            status, why = "error", f"{type(e).__name__}: {e}"
+        return self.record(subject, status, why, runs, files, judge, cost, tokens)
 
-    def evidence(self, subject, runs, files, verdict, judge_door, judge_model, cost):
+    def record(self, subject, status, why, runs, files, judge, cost, tokens):
         base = self.store.uri(subject.store_alias, self.run_id) if hasattr(self.store, "uri") else ""
         for r in runs:
             r["log"] = base + r["log"]
@@ -202,24 +255,40 @@ class Gate:
         except Exception:
             inspect_version = None
         when = now().isoformat(timespec="seconds")
+        failure = "quality_threshold" if status == "failed" else None
         doc = {
-            "format": 1, "subject": subject.name, "alias": subject.door_alias, "model": subject.model, "door": self.door,
+            "format": 1, "subject": subject.name, "alias": subject.door_alias, "model": subject.model,
+            "provider_model": subject.provider_model, "door": self.door,
             "settings_digest": self.settings.fingerprint(), "suite_digest": subject.digest, "commit": self.commit,
             "gateway_version": __version__, "litellm_version": os.environ.get("LITELLM_VERSION"),
-            "inspect_version": inspect_version, "guardrail": self.guardrail,
-            "judge": {"alias": judge_door, "model": judge_model},
-            "keys": {"candidate": f"{team}_candidate", "judge": f"{team}_judge"},  # names, never values
-            "when": when, "verdict": verdict, "run_id": self.run_id,
-            "cost_usd": {k: round(v, 6) for k, v in cost.items()}, "runs": runs,
+            "inspect_version": inspect_version, "guardrail": self.guardrail, "judge": judge,
+            "keys": {"model": f"{team}_{subject.role}", "judge": f"{team}_judge"},  # names, never values
+            **self.provenance(subject), "when": when, "status": status, "failure_category": failure,
+            "why": why if status not in evidence.VERDICTS else None,
+            "tasks": subject.tasks,  # a part of the suites only (no summary), or null
+            "cost_usd": {k: round(v, 6) for k, v in cost.items()}, "tokens": tokens, "runs": runs,
         }
         body = json.dumps(doc, indent=1).encode()
-        summary = evidence.summary(subject=subject.name if "/" not in subject.name else subject.name.replace("/", "-"),
-                                   model=subject.model, digest=subject.digest, verdict=verdict,
-                                   evidence=base + "evidence.json", evidence_sha256=sha256(body),
-                                   logs=[{"uri": r["log"], "sha256": r["log_sha256"]} for r in runs], when=when,
-                                   gateway_version=__version__)
-        files = {**files, "evidence.json": body,
-                 "summary/" + subject.summary_path: (json.dumps(summary, indent=2) + "\n").encode()}
-        ref = self.put(subject, files)
-        return {"verdict": verdict, "code": PASS if verdict == "pass" else BELOW, "evidence": base + "evidence.json",
-                "summary": summary, "summary_path": subject.summary_path, "ref": ref}
+        summary, summary_path = None, None
+        if subject.summary_dir and subject.digest:
+            summary = evidence.summary(subject=subject.name, evaluation_type=subject.evaluation_type, trigger=subject.trigger,
+                                       run_id=self.run_id, status=status, failure_category=failure, why=doc["why"],
+                                       model=subject.model, provider_model=subject.provider_model, judge=judge,
+                                       digest=subject.digest, previous_summary=subject.previous_summary,
+                                       evidence=base + "evidence.json", evidence_sha256=sha256(body),
+                                       logs=[{"uri": r["log"], "sha256": r["log_sha256"]} for r in runs], when=when,
+                                       gateway_version=__version__)
+            summary_path = f"{subject.summary_dir}/{evidence.summary_name(when)}"
+        out = {**files, "evidence.json": body}
+        if summary is not None:
+            out["summary/" + summary_path] = (json.dumps(summary, indent=2) + "\n").encode()
+        code = PASS if status == "passed" else BELOW if status == "failed" else BROKEN
+        result = {"status": status, "why": doc["why"], "code": code, "evidence": base + "evidence.json", "summary": summary,
+                  "summary_path": summary_path, "cost_usd": doc["cost_usd"], "tokens": tokens, "runs": runs, "stored": False}
+        try:
+            result["ref"] = self.store.put(subject.store_alias, self.run_id, out)
+            result["stored"] = True
+        except Exception as e:
+            result.update(code=BROKEN, why=f"the evidence could not be stored ({type(e).__name__}: {e})"
+                          + (f"; the run: {status}" if status else ""))
+        return result

@@ -33,7 +33,7 @@ resource "google_bigquery_dataset_iam_member" "usage" {
 
 locals {
   from_gateway = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${var.name}-gateway\""
-  counters = {
+  counters = merge({
     # a location failed, whether or not another one then answered. A caller's own limits and refusals do not count
     model_failures = "${local.from_gateway} AND jsonPayload.message=\"llm usage\" AND jsonPayload.llm_usage.error=~\"^(Timeout|InternalServerError|ServiceUnavailableError|BadGatewayError|APIConnectionError|APIError|NotFoundError|PermissionDeniedError|RateLimitError|RouterRateLimitError)$\""
     # without Redis the limits are counted per instance, and nothing else shows it
@@ -41,14 +41,19 @@ locals {
     armor_failures = "${local.from_gateway} AND jsonPayload.message=~\"Model Armor API error\""
     refused        = "${local.from_gateway} AND jsonPayload.message=\"gateway refused\" AND jsonPayload.refused.code=400"
     config_failed  = "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"${var.name}-config\" AND jsonPayload.message=\"config run failed\""
-  }
-  alerts = {
+    }, local.gate_on ? {
+    # the eval gate could not store a run's evidence (eval_gate): the job's log line is then the only copy of its summary
+    evidence_unstored = "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"${var.name}-config\" AND jsonPayload.message=\"llm eval gate\" AND jsonPayload.evidence_stored=false"
+  } : {})
+  alerts = merge({
     model_failures = { title = "models are failing in a location", above = 1 }
     redis_failures = { title = "Redis is failing: limits are per instance", above = 3 }
     armor_failures = { title = "Model Armor is failing: calls are being refused", above = 3 }
     refused        = { title = "requests with fields that are not allowed", above = 20 }
     config_failed  = { title = "the LiteLLM settings run failed, or found changes made by hand", above = 0 }
-  }
+    }, local.gate_on ? {
+    evidence_unstored = { title = "the eval gate could not store a run's evidence", above = 0 }
+  } : {})
   channels = var.alert_email == "" ? [] : [google_monitoring_notification_channel.email[0].id]
 }
 
@@ -77,7 +82,7 @@ resource "google_monitoring_alert_policy" "counter" {
   conditions {
     display_name = each.value.title
     condition_threshold {
-      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.this[each.key].name}\" AND resource.type=\"${each.key == "config_failed" ? "cloud_run_job" : "cloud_run_revision"}\""
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.this[each.key].name}\" AND resource.type=\"${contains(["config_failed", "evidence_unstored"], each.key) ? "cloud_run_job" : "cloud_run_revision"}\""
       comparison      = "COMPARISON_GT"
       threshold_value = each.value.above
       duration        = "0s"

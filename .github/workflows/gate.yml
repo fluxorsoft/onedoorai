@@ -1,24 +1,29 @@
 # The eval gate, started from GitHub; it runs inside the network, as a mode of the runner job (MODE=gate), with the eval
 # keys the runner reads from Secret Manager. GitHub holds no key: it starts the job, copies the summaries the gate wrote
-# next to its evidence, and opens the bot pull request with its own token.
+# next to its evidence, and opens the bot pull request with its own token. Every outcome is committed (passed, failed,
+# error, incomplete, cancelled); only passed supports approval.
 #
 # Needs eval_gate in the platform settings (the evidence bucket, and a runner image with the gate), settings schema 3 with
 # an evals block, and the change already deployed (the runner tests the settings it was built with): an onboarding
-# repository calls this after `deploy` with action `settings`. The caller grants contents: write and pull-requests: write,
-# and its repository allows GitHub Actions to open pull requests. Pull requests opened with the workflow token start no
-# other workflow: the approval PR that follows is planned as usual.
+# repository calls this from evals.yml after a settings deploy, from scorecard.yml, and from model-watch.yml. The caller
+# grants contents: write and pull-requests: write, and its repository allows GitHub Actions to open pull requests. Pull
+# requests opened with the workflow token start no other workflow: the approval PR that follows is planned as usual.
 name: gate
 on:
   workflow_dispatch:
     inputs:
       aliases:
-        description: "Catalogue models, <team>/<alias>, or 'candidates'; empty: what changed since base"
+        description: "Catalogue models, <team>/<alias>[:<model>], 'candidates', 'stale' or 'all' (each may end in #<trigger>); empty: what changed since base, and every stale model"
         type: string
         default: ""
       base:
         description: "A git ref: test what changed in the settings since it"
         type: string
         default: "HEAD~1"
+      tasks:
+        description: "Only these tasks (comma-separated, e.g. onedoorai/scorecard); such a run approves nothing"
+        type: string
+        default: ""
   workflow_call:
     inputs:
       version:
@@ -37,9 +42,19 @@ on:
       base:
         type: string
         default: "HEAD~1"
+      tasks:
+        type: string
+        default: ""
       pull_request:
         type: boolean
         default: true
+    outputs:
+      run_id:
+        description: "The gate's run id: gs://<project>-<name>-evidence/evidence/<subject>/<run id>/"
+        value: ${{ jobs.gate.outputs.run_id }}
+      code:
+        description: "The runner job's exit: 0 passed, 1 failed, 2 any other outcome; empty when there was nothing to test"
+        value: ${{ jobs.gate.outputs.code }}
 permissions:
   contents: write
   pull-requests: write
@@ -60,6 +75,9 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ (inputs.version && format('{0}', inputs.environment)) || (!inputs.version && 'gateway') || '' }}
     timeout-minutes: 90
+    outputs:
+      run_id: ${{ steps.plan.outputs.run_id }}
+      code: ${{ steps.gate.outputs.code }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,14 +95,16 @@ jobs:
         env:
           ALIASES: ${{ inputs.aliases }}
           BASE: ${{ inputs.base }}
+          TASKS: ${{ inputs.tasks }}
         run: |
           python3 -m venv /tmp/g && /tmp/g/bin/pip install -q pyyaml==6.0.2 && /tmp/g/bin/pip install -q --no-deps ./gw
           root="$( [ -d org ] && echo org || echo gw )"
           settings="$( [ -d org ] && echo settings || echo "${SETTINGS_DIR:-settings/example}" )"
           if [ -n "$ALIASES" ]; then what=(--aliases "$ALIASES"); else what=(--base "$BASE"); fi
-          (cd "$root" && /tmp/g/bin/onedoorai gate --settings "$settings" "${what[@]}" --list) > subjects.json
-          jq . subjects.json | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "aliases=$(jq -r '[.[].subject] | join(",")' subjects.json)" >> "$GITHUB_OUTPUT"
+          (cd "$root" && /tmp/g/bin/onedoorai gate --settings "$settings" "${what[@]}" ${TASKS:+--tasks "$TASKS"} --list) > subjects.json
+          jq -r '["| Subject | Model | Key | Type | Trigger | Reasons |", "|---|---|---|---|---|---|"] + [.[] | "| \(.subject) | \(.model) | \(.role) | \(.evaluation_type) | \(.trigger) | \(.reasons | join("; ")) |"] | .[]' subjects.json >> "$GITHUB_STEP_SUMMARY"
+          # the runner gets each subject with why it runs (a subject the settings cannot test is recorded as an error)
+          echo "aliases=$(jq -r '[.[] | "\(.subject)#\(.trigger)"] | join(",")' subjects.json)" >> "$GITHUB_OUTPUT"
           echo "run_id=$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
           echo "root=$root" >> "$GITHUB_OUTPUT"
           echo "settings=$settings" >> "$GITHUB_OUTPUT"
@@ -101,11 +121,12 @@ jobs:
         env:
           ALIASES: ${{ steps.plan.outputs.aliases }}
           RUN_ID: ${{ steps.plan.outputs.run_id }}
+          TASKS: ${{ inputs.tasks }}
         run: |
           # ^@^ makes @ the separator, so the comma-separated list stays one value
           code=0
           gcloud run jobs execute "$NAME-config" --project="$PROJECT" --region="$REGION" --task-timeout=3600s --wait \
-            --update-env-vars="^@^MODE=gate@GATE_ALIASES=$ALIASES@GATE_RUN_ID=$RUN_ID@GATE_COMMIT=$GITHUB_SHA" || code=$?
+            --update-env-vars="^@^MODE=gate@GATE_ALIASES=$ALIASES@GATE_TASKS=$TASKS@GATE_RUN_ID=$RUN_ID@GATE_COMMIT=$GITHUB_SHA" || code=$?
           echo "code=$code" >> "$GITHUB_OUTPUT"
       - name: The summaries the gate stored
         if: steps.plan.outputs.aliases != ''
@@ -118,7 +139,7 @@ jobs:
             rel="${u#gs://$bucket/}"
             mkdir -p "summaries/$(dirname "$rel")" && gcloud storage cp -q "$u" "summaries/$rel"
           done
-          find summaries -name '*.json' -exec jq -c '{subject, verdict, evidence}' {} \; | tee -a "$GITHUB_STEP_SUMMARY"
+          find summaries -name '*.json' -exec jq -r '"- \(.subject): **\(.status)** (\(.evaluation_type), \(.trigger)) \(.evidence)"' {} \; | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The bot pull request with the summaries
         if: steps.plan.outputs.aliases != '' && inputs.pull_request != false && hashFiles('summaries/**/*.json') != ''
         env:
@@ -127,7 +148,7 @@ jobs:
           ROOT: ${{ steps.plan.outputs.root }}
           SETTINGS_FOLDER: ${{ steps.plan.outputs.settings }}
         run: cd "$ROOT" && /tmp/g/bin/onedoorai gate pr --from "$GITHUB_WORKSPACE/summaries" --settings "$SETTINGS_FOLDER" --run-id "$RUN_ID" --base "${GITHUB_REF_NAME:-main}"
-      - name: The gate's verdict
+      - name: The gate's outcome
         if: steps.plan.outputs.aliases != ''
         run: |
           [ "${{ steps.gate.outputs.code }}" = 0 ] || { echo "::error::the eval gate did not pass (see the runner job's log: llm eval gate)"; exit 1; }

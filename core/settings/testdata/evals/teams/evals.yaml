@@ -3,6 +3,7 @@ project: evals-project-id
 residency: eu
 models:
   next: {model: gemini-3.8-flash, locations: [eu]}
+  fast: {model: gemini-3.5-flash, locations: [eu]}  # the retest key re-tests the approved model through it
   judge: {model: gemini-3.1-flash-lite, locations: [eu]}
 budget_monthly_usd: 50
 limits: {rpm: 120, tpm: 400000}
@@ -13,3 +14,4 @@ eval_keys:                           # made by the key step, like team keys; nev
   candidate: {models: "*candidates", budget_usd: 20}
   judge: {models: [judge], budget_usd: 10}
   redteam: {models: "*candidates", budget_usd: 5}
+  retest: {models: "*approved", budget_usd: 5}       # approved models only (the judge's alias left out)

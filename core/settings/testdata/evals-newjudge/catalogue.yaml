@@ -1,4 +1,5 @@
-# The evals settings with the judge moved to another model: every summary is stale (the digest covers the judge).
+# The evals settings with the judge moved to another model: every summary is stale (the digest covers the judge). They
+# keep serving until the deadline, evals.changed + stale_days; a date far ahead keeps this test the same on any day.
 # Governed evaluation (schema 3): a candidate callable only by the eval team's keys, an approved model with its evidence,
 # a judge that is never graded, and a retiring model still in use (every plan names it).
 schema: 3
@@ -7,7 +8,7 @@ models:
   gemini-3.5-flash:
     locations: [eu]
     review_by: "2099-01-01"
-    status: approved                 # needs evidence/gemini-3.5-flash.json saying pass for these suites as they are
+    status: approved                 # needs a passed summary in evidence/gemini-3.5-flash/ for its configuration as it is
     suites: [platform-baseline]
     price: {input: 0.30, output: 2.50}
     context_length: 1048576
@@ -33,6 +34,7 @@ limits: {max_monthly_usd: 100, max_key_days: 90}
 evals:
   team: evals
   judge: judge
+  changed: "2099-01-01"             # the date of the change (the change's pull request writes it)
   suites:
     platform-baseline:
       - {task: inspect_evals/arc_easy, limit: 15, thresholds: {choice: 0.8, model_graded_qa: 0.8}}

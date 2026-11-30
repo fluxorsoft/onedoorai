@@ -2,7 +2,8 @@
 schema: 3
 key_maker: litellm
 models:
-  stale: {locations: [eu], review_by: "2099-01-01", status: approved, suites: [base]}   # its evidence is for older suites
+  stale: {locations: [eu], review_by: "2099-01-01", status: approved, suites: [base]}   # stale (evidence for older suites), no deadline
+  never: {locations: [eu], review_by: "2099-01-01", status: approved, suites: [base]}   # approved, never passed
   bare: {locations: [eu], review_by: "2099-01-01", status: approved}                   # approved, but no suites
   cand: {locations: [eu], review_by: "2099-01-01", status: candidate}
   judged: {locations: [eu], review_by: "2099-01-01", status: candidate}                # the judge on a candidate

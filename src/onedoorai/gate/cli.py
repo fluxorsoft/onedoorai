@@ -19,10 +19,14 @@ def _store(name, bucket, endpoint=None):
 
 def _write_summaries(results, folder):
     for r in results.values():
-        if r.get("summary"):
+        if r.get("summary") and r.get("summary_path"):
             path = Path(folder) / r["summary_path"]
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(r["summary"], indent=2) + "\n", encoding="utf-8")
+
+
+def _split(value):
+    return [n.strip() for n in value.split(",") if n.strip()] if value else None
 
 
 def main(argv=None, *, store=None, keys=None, eval_fn=None, read_fn=None):
@@ -30,12 +34,16 @@ def main(argv=None, *, store=None, keys=None, eval_fn=None, read_fn=None):
     if argv[:1] == ["pr"]:
         return pr_main(argv[1:])
     p = argparse.ArgumentParser(prog="onedoorai gate", description="Run the catalogue's eval suites through the door; "
-                                "exit 0 pass, 1 below a threshold, 2 no verdict (did not finish, tagging off, evidence not stored)")
+                                "exit 0 passed, 1 failed (below a threshold), 2 any other outcome (error, incomplete, "
+                                "cancelled) or evidence not stored")
     p.add_argument("--settings", default=os.environ.get("GATE_SETTINGS", "settings"), help="the settings folder")
     what = p.add_mutually_exclusive_group()
     what.add_argument("--aliases", default=os.environ.get("GATE_ALIASES"),
-                      help="comma-separated: catalogue models, <team>/<alias>, or 'candidates'")
-    what.add_argument("--base", help="a git ref: test what changed in the settings since it")
+                      help="comma-separated: catalogue models, <team>/<alias>, <team>/<alias>:<model>, 'candidates', "
+                           "'stale' or 'all'; each may end in #<trigger>")
+    what.add_argument("--base", help="a git ref: test what changed in the settings since it, and every stale model")
+    p.add_argument("--tasks", default=os.environ.get("GATE_TASKS"),
+                   help="comma-separated: run only these tasks (the scorecard); such a run approves nothing (no summary)")
     p.add_argument("--list", action="store_true", help="print the subjects as JSON and stop (no keys, no door)")
     p.add_argument("--door", default=os.environ.get("GATE_DOOR"), help="the door's base address, ending in /v1")
     p.add_argument("--keys", choices=["env", "secret-manager"], default=os.environ.get("GATE_KEYS", "env"))
@@ -51,19 +59,21 @@ def main(argv=None, *, store=None, keys=None, eval_fn=None, read_fn=None):
     try:
         settings = Settings.read(a.settings)
         base = Settings.at(a.base, a.settings) if a.base else None
-        names = [n.strip() for n in a.aliases.split(",") if n.strip()] if a.aliases else None
+        names = _split(a.aliases)
         if a.base is None and not names:
             names = ["candidates"]
-        todo = subjects(settings, names, base)
+        todo = subjects(settings, names, base, tasks=_split(a.tasks))
     except (PlanError, OSError, ValueError) as e:
-        print(json.dumps({"message": "llm eval gate", "verdict": "error", "why": str(e)}), flush=True)
+        print(json.dumps({"message": "llm eval gate", "status": "error", "why": str(e)}), flush=True)
         return 2
     if a.list:
-        print(json.dumps([{"subject": s.name, "model": s.model, "alias": s.door_alias, "digest": s.digest,
-                           "summary": s.summary_path, "tasks": [e["task"] for e in s.entries]} for s in todo], indent=1))
+        print(json.dumps([{"subject": s.name, "model": s.model, "alias": s.door_alias, "role": s.role, "digest": s.digest,
+                           "summaries": s.summary_dir, "evaluation_type": s.evaluation_type, "trigger": s.trigger,
+                           "previous_summary": s.previous_summary, "reasons": s.reasons,
+                           "tasks": [e["task"] for e in s.entries]} for s in todo], indent=1))
         return 0
     if not todo:
-        print(json.dumps({"message": "llm eval gate", "verdict": "pass", "why": "nothing to test"}), flush=True)
+        print(json.dumps({"message": "llm eval gate", "status": "passed", "why": "nothing to test"}), flush=True)
         return 0
     from .run import Gate
 
@@ -73,11 +83,12 @@ def main(argv=None, *, store=None, keys=None, eval_fn=None, read_fn=None):
         if keys is None:
             from . import keys as k
 
-            keys = k.from_env() if a.keys == "env" else k.from_secret_manager(settings.eval_team_file.get("project"))
+            roles = sorted({"judge"} | {s.role for s in todo if not s.reasons})
+            keys = k.from_env() if a.keys == "env" else k.from_secret_manager(settings.eval_team_file.get("project"), roles=roles)
         if store is None:
             store = _store(a.store, a.bucket)
     except Exception as e:
-        print(json.dumps({"message": "llm eval gate", "verdict": "error", "why": str(e)}), flush=True)
+        print(json.dumps({"message": "llm eval gate", "status": "error", "why": str(e), "evidence_stored": False}), flush=True)
         return 2
     guardrail = {"adapter": ((settings.catalogue.get("adapters") or {}).get("guardrail") or "model-armor"),
                  "rule_set": settings.eval_team_file.get("safety")}

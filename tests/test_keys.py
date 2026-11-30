@@ -266,8 +266,20 @@ class EvalKeysTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):  # never an empty list, which LiteLLM reads as every model
             keys.usual_models(["evals-next"], w["evals"])
 
+    def test_the_retest_key_calls_approved_models_and_the_candidate_key_candidates_only(self):
+        # founder, 2026-11-30: kept apart by the keys' own model lists in LiteLLM, not only by the gate
+        a = EvalAdmin({})
+        w = eval_wanted()
+        w["evals"]["eval_keys"]["retest"] = {"name": "evals_retest", "models": ["evals-fast"], "budget_usd": 5}
+        written = []
+        self.run_keys(a, w, write=lambda p, v, secret="llm-gateway-key": written.append(secret) or "1")
+        made = {c[0]: c[1] for c in a.created}
+        self.assertEqual(made["evals_retest"], ["evals-fast"])
+        self.assertEqual(made["evals_candidate"], ["evals-next"])
+        self.assertIn("llm-eval-key-retest", written)
+
     def test_eval_key_names_mean_nothing_else(self):
-        for name in ("evals_candidate", "evals_judge", "evals_redteam"):
+        for name in ("evals_candidate", "evals_judge", "evals_redteam", "evals_retest"):
             self.assertTrue(keys.EVAL.match(name))
             self.assertFalse(keys.MANAGED.match(name) or keys.PERSON.match(name) or keys.AGENT.match(name))
         for name in ("evals-1", "evals.ann", "evals~bot", "evals_other", "evals+judge"):

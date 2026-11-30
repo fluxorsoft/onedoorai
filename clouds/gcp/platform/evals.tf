@@ -2,6 +2,9 @@
 # MODE=gate runs `onedoorai gate` with the eval keys it reads from Secret Manager (llm-eval-key-<role> in the eval team's
 # project; clouds/gcp/team lets only the runner read them) and writes the evidence here. The runner may create and read
 # objects, never delete them, and the retention policy keeps each one unchanged: evidence is write-once.
+#
+# Locking the retention policy is never done here, nor by any workflow: it is its own step, run by a person after choosing
+# the retention period (clouds/gcp/scripts/lock_evidence.sh). Terraform then leaves the lock as it finds it.
 locals {
   gate_on = var.eval_gate != null
   gate_env = local.gate_on ? {
@@ -22,7 +25,10 @@ resource "google_storage_bucket" "evidence" {
   force_destroy               = !var.deletion_protection
   retention_policy {
     retention_period = var.eval_gate.days * 86400
-    is_locked        = var.eval_gate.lock
+    is_locked        = false
+  }
+  lifecycle {
+    ignore_changes = [retention_policy[0].is_locked] # locked by its own step; a lock is never undone
   }
 }
 
