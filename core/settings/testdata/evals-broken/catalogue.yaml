@@ -1,0 +1,20 @@
+# Governed evaluation settings that break every schema 3 rule: each is refused, with its reason.
+schema: 3
+key_maker: litellm
+models:
+  stale: {locations: [eu], review_by: "2099-01-01", status: approved, suites: [base]}   # its evidence is for older suites
+  bare: {locations: [eu], review_by: "2099-01-01", status: approved}                   # approved, but no suites
+  cand: {locations: [eu], review_by: "2099-01-01", status: candidate}
+  judged: {locations: [eu], review_by: "2099-01-01", status: candidate}                # the judge on a candidate
+  odd: {locations: [eu], review_by: "2099-01-01", status: maybe, replaced_by: nowhere, suites: [missing], price: {input: -1, output: 1}}
+residency:
+  eu: {locations: [eu]}
+limits: {max_monthly_usd: 100, max_key_days: 90}
+evals:
+  team: evals
+  judge: judge
+  suites:
+    base:
+      - {task: suites/a.py, thresholds: {includes: 0.9}}      # string match only, no reason
+      - {thresholds: {model_graded_fact: 0.9}}                 # no task
+      - {task: suites/b.py, thresholds: {}, limit: 0}          # no thresholds, a limit of 0

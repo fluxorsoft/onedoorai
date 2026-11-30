@@ -1,5 +1,5 @@
 # Settings for clouds and versions this gateway does not serve yet: each is refused, with its reason.
-schema: 3
+schema: 4
 models:
   good: {locations: [eu], review_by: "2099-01-01"}
   elsewhere: {locations: [eu], review_by: "2099-01-01", provider: bedrock}

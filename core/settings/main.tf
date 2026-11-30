@@ -17,7 +17,7 @@ locals {
   # The settings name no cloud and no gateway unless they must. Every field below defaults to what 1.0.0 did, so its files
   # plan unchanged. A value this version cannot serve yet is refused here, with the reason, rather than half-applied.
   schema    = try(local.catalogue.schema, 1)
-  readable  = 2 # the newest settings schema this version reads
+  readable  = 3 # the newest settings schema this version reads
   clouds    = ["gcp"]
   providers = ["vertex"]
 
@@ -73,7 +73,102 @@ locals {
     model     = m.model
     locations = m.locations
     fallback  = try(m.fallback, null)
+    suite     = try(m.suite, null)
   } }]...)
+
+  # ---- governed evaluation (schema 3). Every field is optional; without them nothing here changes anything. -------------
+  # catalogue: evals {team, judge, suites}; a model's status (candidate | approved | retiring; approved when not set, as in
+  # 1.1), suites, replaced_by, price; a team model's own suite; the eval team's eval_keys (made by the key step).
+  evals            = try(local.catalogue.evals, null)
+  eval_team        = try(tostring(local.evals.team), null)
+  eval_judge       = try(tostring(local.evals.judge), null)
+  suites           = try(local.evals.suites, {})
+  statuses         = ["candidate", "approved", "retiring"]
+  status           = { for m, c in local.catalogue.models : m => try(c.status, "approved") }
+  candidates       = [for m, st in local.status : m if st == "candidate"]
+  string_match     = ["includes", "match", "exact", "pattern"] # scorers that only compare strings (finding 11)
+  new_model_fields = ["status", "suites", "replaced_by", "price", "context_length", "output_tokens"]
+  eval_roles       = ["candidate", "judge", "redteam"]
+  eval_key_name    = "^[a-z][a-z0-9-]{1,19}_(candidate|judge|redteam)$" # team_role: valid for LiteLLM and the filter
+  judge_model      = try(local.whole[local.eval_team].models[local.eval_judge].model, null)
+
+  # every task entry of every suite, read safely: the catalogue's named suites and the team models' own
+  suite_entries = concat(
+    flatten([for n, x in local.suites : [for i, e in try(concat(x, []), []) : { where = "catalogue: suite '${n}' entry ${i + 1}", e = e }]]),
+    flatten([for k, m in local.models : [for i, e in try(concat(m.suite, []), []) : { where = "${k}: suite entry ${i + 1}", e = e }]]),
+  )
+  entries = [for x in local.suite_entries : {
+    where      = x.where
+    task       = try(tostring(x.e.task), "")
+    thresholds = try({ for k, v in x.e.thresholds : k => tonumber(v) }, null)
+    exact_only = try(tostring(x.e.exact_only), "")
+    limit      = try(x.e.limit, null)
+  }]
+
+  # what approves a model: a passing evidence summary for its suites as they are now (src/onedoorai/evidence.py)
+  model_suites  = { for m, c in local.catalogue.models : m => try([for n in c.suites : tostring(n)], []) }
+  suites_ok     = { for m, c in local.catalogue.models : m => !can(c.suites) || can([for n in c.suites : tostring(n)]) }
+  model_digest  = { for m, c in local.catalogue.models : m => try("sha256:${sha256(jsonencode({ suites = { for n in local.model_suites[m] : n => local.suites[n] } }))}", null) }
+  alias_digest  = { for k, m in local.models : k => "sha256:${sha256(jsonencode({ suite = m.suite }))}" if m.suite != null }
+  evidence      = { for m in keys(local.catalogue.models) : m => try(jsondecode(file("${var.dir}/evidence/${m}.json")), null) }
+  team_evidence = { for k, m in local.models : k => try(jsondecode(file("${var.dir}/evidence/teams/${k}.json")), null) if m.suite != null }
+  approved      = { for m in keys(local.catalogue.models) : m => try(local.evidence[m].format == 1 && local.evidence[m].model == m && local.evidence[m].suite_digest == local.model_digest[m] && local.evidence[m].verdict == "pass", false) }
+  team_approved = { for k, m in local.models : k => try(local.team_evidence[k].format == 1 && local.team_evidence[k].model == m.model && local.team_evidence[k].suite_digest == local.alias_digest[k] && local.team_evidence[k].verdict == "pass", false) if m.suite != null }
+
+  # eval keys: {team: {role: {name, models (the team's model names), budget}}}; only the eval team may have them
+  eval_keys = { for t, v in local.whole : t => { for r, x in v.eval_keys : r => {
+    name       = "${t}_${r}"
+    candidates = try(x.models == "*candidates", false)
+    models     = try(x.models == "*candidates", false) ? [for a, m in v.models : a if contains(local.candidates, m.model)] : try([for a in x.models : tostring(a)], [])
+    models_ok  = try(x.models == "*candidates", false) || can([for a in x.models : tostring(a)])
+    budget     = try(tonumber(x.budget_usd), null)
+  } } if try(length(v.eval_keys) > 0, false) }
+  eval_team_candidates = [for a, m in try(local.whole[local.eval_team].models, {}) : a if contains(local.candidates, m.model)]
+  retiring_used        = [for k, m in local.models : "${k} (${m.model}${try(" -> ${local.catalogue.models[m.model].replaced_by}", "")})" if try(local.status[m.model], "") == "retiring"]
+
+  eval_errors = concat(
+    local.schema < 3 && local.evals != null ? ["catalogue: evals needs schema: 3"] : [],
+    flatten([for m, c in local.catalogue.models : "catalogue: model '${m}' sets ${join(", ", [for f in local.new_model_fields : f if can(c[f])])}, which need schema: 3" if local.schema < 3 && anytrue([for f in local.new_model_fields : can(c[f])])]),
+    [for t, v in local.whole : "${t}: eval_keys need schema: 3" if local.schema < 3 && can(v.eval_keys)],
+    [for k, m in local.models : "${k}: a model's own suite needs schema: 3" if local.schema < 3 && m.suite != null],
+    # the catalogue's evals block
+    local.evals != null && !contains(keys(local.whole), coalesce(local.eval_team, "-")) ? ["catalogue: evals.team '${coalesce(local.eval_team, "")}' is not a team (it needs a team file)"] : [],
+    local.evals != null && local.judge_model == null ? ["catalogue: evals.judge '${coalesce(local.eval_judge, "")}' is not a model of the eval team"] : [],
+    [for n, x in local.suites : "catalogue: suite '${n}' is a list of tasks, each {task, thresholds}" if !can(concat(x, [])) || try(length(x) == 0, true)],
+    [for e in local.entries : "${e.where}: needs a task" if e.task == ""],
+    [for e in local.entries : "${e.where}: needs thresholds, {scorer: number}" if try(length(e.thresholds) == 0, true)],
+    [for e in local.entries : "${e.where}: limit is a whole number above 0" if e.limit != null && !try(e.limit >= 1 && floor(e.limit) == e.limit, false)],
+    [for e in local.entries : "${e.where}: names only string-match scorers (${join(", ", local.string_match)}); pair them with a judge-graded scorer, or say why not with exact_only: \"<reason>\"" if try(length(e.thresholds) > 0 && alltrue([for k in keys(e.thresholds) : contains(local.string_match, k)]), false) && trimspace(e.exact_only) == ""],
+    # a model's status, suites, replacement and price
+    [for m, st in local.status : "catalogue: model '${m}' has status '${st}'; it is one of ${join(", ", local.statuses)}" if !contains(local.statuses, st)],
+    [for m, c in local.catalogue.models : "catalogue: model '${m}' replaced_by '${c.replaced_by}' is not another model of the catalogue" if can(c.replaced_by) && (try(c.replaced_by, "") == m || !contains(keys(local.catalogue.models), try(c.replaced_by, "")))],
+    [for m, c in local.catalogue.models : "catalogue: model '${m}' suites is a list of suite names" if !local.suites_ok[m]],
+    flatten([for m, ns in local.model_suites : [for n in ns : "catalogue: model '${m}' names suite '${n}', which is not in evals.suites" if !contains(keys(local.suites), n)]]),
+    [for m, ns in local.model_suites : "catalogue: model '${m}' names a suite twice" if length(distinct(ns)) != length(ns)],
+    [for m, c in local.catalogue.models : "catalogue: model '${m}' price is {input, output}, USD per million tokens, 0 or more" if can(c.price) && !try(c.price.input >= 0 && c.price.output >= 0, false)],
+    [for m in local.candidates : "catalogue: model '${m}' is a candidate: that needs the evals block (an eval team to test it)" if local.evals == null],
+    # evidence before approval: a model that says status: approved, and a team model with its own suite
+    [for m, c in local.catalogue.models : "catalogue: model '${m}' says status: approved, which needs the evals block" if try(c.status, "") == "approved" && local.evals == null],
+    [for m, c in local.catalogue.models : "catalogue: model '${m}' says status: approved but names no suites it passed" if try(c.status, "") == "approved" && local.evals != null && length(local.model_suites[m]) == 0],
+    [for m, c in local.catalogue.models : "catalogue: model '${m}' is approved without passing evidence for its suites: settings/evidence/${m}.json must say pass for suite digest ${coalesce(local.model_digest[m], "-")}" if try(c.status, "") == "approved" && local.evals != null && length(local.model_suites[m]) > 0 && !local.approved[m]],
+    [for k, m in local.models : "${k}: a model's own suite needs the catalogue's evals block" if m.suite != null && local.evals == null],
+    [for k, ok in local.team_approved : "${k}: its own suite has no passing evidence for model '${local.models[k].model}': settings/evidence/teams/${k}.json must say pass for suite digest ${local.alias_digest[k]}" if !ok && local.evals != null],
+    # candidates: only the eval team, and only through its eval keys
+    [for k, m in local.models : "${k}: model '${m.model}' is a candidate: only the eval team may use it, through its eval keys" if contains(local.candidates, m.model) && m.team != local.eval_team],
+    # the judge is never graded
+    local.judge_model != null && contains(local.candidates, coalesce(local.judge_model, "-")) ? ["catalogue: the judge is never graded: evals.judge '${local.eval_judge}' uses '${local.judge_model}', which is a candidate"] : [],
+    [for a in local.eval_team_candidates : "${local.eval_team}/${a}: the judge is never graded: this candidate is the judge's own model '${local.judge_model}'" if local.judge_model != null && a != local.eval_judge && try(local.whole[local.eval_team].models[a].model, "") == local.judge_model],
+    local.judge_model != null && length(try(local.model_suites[local.judge_model], [])) > 0 ? ["catalogue: the judge is never graded: model '${local.judge_model}' is the judge's, so it cannot name suites the judge would grade"] : [],
+    # eval keys
+    [for t, ks in local.eval_keys : "${t}: eval_keys are for the eval team named in the catalogue's evals.team" if t != local.eval_team],
+    flatten([for t, ks in local.eval_keys : [for r, k in ks : "${t}: eval key '${r}' is one of ${join(", ", local.eval_roles)}" if !contains(local.eval_roles, r)]]),
+    flatten([for t, ks in local.eval_keys : [for r, k in ks : "${t}: eval key '${k.name}' is not a valid eval key name (team_role)" if !can(regex(local.eval_key_name, k.name))]]),
+    flatten([for t, ks in local.eval_keys : [for r, k in ks : "${t}: eval key '${r}' models is \"*candidates\" or a list of the team's models" if !k.models_ok]]),
+    flatten([for t, ks in local.eval_keys : [for r, k in ks : [for a in k.models : "${t}: eval key '${r}' names '${a}', which is not one of the team's models" if !contains(keys(local.whole[t].models), a)]]]),
+    flatten([for t, ks in local.eval_keys : [for r, k in ks : "${t}: eval key '${r}' budget_usd must be above 0 and at most the team's budget" if !try(k.budget > 0 && k.budget <= local.whole[t].budget_monthly_usd, false)]]),
+    flatten([for t, ks in local.eval_keys : [for r, k in ks : "${t}: the judge is never graded: the judge key may not call candidates" if r == "judge" && (k.candidates || length(setintersection(toset(k.models), toset(local.eval_team_candidates))) > 0)]]),
+    flatten([for t, ks in local.eval_keys : [for r, k in ks : "${t}: the judge is never graded: the ${r} key may not call the judge '${local.eval_judge}'" if r != "judge" && contains(k.models, coalesce(local.eval_judge, "-"))]]),
+  )
 
   errors = concat(
     contains(["litellm", "terraform"], local.key_maker) ? [] : ["catalogue: key_maker is litellm or terraform, not '${local.key_maker}'"],
@@ -122,6 +217,7 @@ locals {
     flatten([for n, d in local.provider_tools : "catalogue: provider tool '${n}' is google_search, url_context or code_execution" if !contains(["google_search", "url_context", "code_execution"], n)]),
     flatten([for n, d in local.provider_tools : "catalogue: provider tool '${n}' needs a reason, a residency note and a price" if !(can(d.reason) && can(d.residency) && can(d.price))]),
     [for p in distinct([for t, v in local.whole : v.project]) : "project '${p}' is used by more than one team" if length([for t, v in local.whole : t if v.project == p]) > 1],
+    local.eval_errors,
   )
 }
 
@@ -185,6 +281,45 @@ output "deployments" {
   precondition {
     condition     = length(local.errors) == 0
     error_message = "The settings break their rules; see the teams output."
+  }
+}
+
+# governed evaluation (schema 3): null when the catalogue has no evals block
+output "evals" {
+  value = local.evals == null ? null : {
+    team       = local.eval_team
+    judge      = "${local.eval_team}-${local.eval_judge}"
+    suites     = local.suites
+    candidates = [for a in local.eval_team_candidates : "${local.eval_team}-${a}"]
+    models = { for m, c in local.catalogue.models : m => {
+      status      = local.status[m]
+      suites      = local.model_suites[m]
+      digest      = local.model_digest[m]
+      replaced_by = try(c.replaced_by, null)
+    } }
+    team_models = { for k, m in local.models : "${m.team}-${m.alias}" => { model = m.model, suite = m.suite, digest = local.alias_digest[k] } if m.suite != null }
+  }
+}
+
+# each team's eval keys for the key step: {team: {role: {name, models (gateway model names), budget_usd}}}
+output "eval_keys" {
+  value = { for t, ks in local.eval_keys : t => { for r, k in ks : r => {
+    name       = k.name
+    models     = [for a in k.models : "${t}-${a}"]
+    budget_usd = k.budget
+  } } }
+}
+
+# each team's model names that are candidates: callable only by its eval keys, never by team, person or agent keys
+output "candidates" {
+  value = { for t, v in local.whole : t => [for a, m in v.models : "${t}-${a}" if contains(local.candidates, m.model)] if anytrue([for a, m in v.models : contains(local.candidates, m.model)]) }
+}
+
+# a retiring model still serves; every plan names the teams still using it
+check "retiring_models" {
+  assert {
+    condition     = length(local.retiring_used) == 0
+    error_message = "These team models use a retiring model; move them to its replacement: ${join(", ", local.retiring_used)}"
   }
 }
 

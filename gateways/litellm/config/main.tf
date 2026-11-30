@@ -97,9 +97,10 @@ removed {
   }
 }
 
-# what the key step makes, keeps or deletes
+# what the key step makes, keeps or deletes. A team with candidates or eval keys (settings schema 3) also gets those; the
+# others' entries are as in 1.1, so their plans do not change.
 output "keys" {
-  value = { for t, v in local.teams : t => {
+  value = { for t, v in local.teams : t => merge({
     keys    = v.keys
     days    = v.key_days
     project = v.project
@@ -110,7 +111,10 @@ output "keys" {
     servers = try(v.tool_servers, {})
     # the tools' names on each person's key too: LiteLLM's Gemini route applies a key's names, not the team's
     aliases = { for n, a in try(v.tool_models, {}) : n => "${t}-${a}" }
-  } }
+    },
+    { for k in ["candidates"] : k => module.settings.candidates[t] if contains(keys(module.settings.candidates), t) },
+    { for k in ["eval_keys"] : k => module.settings.eval_keys[t] if contains(keys(module.settings.eval_keys), t) },
+  ) }
 }
 
 output "names" { value = local.names }

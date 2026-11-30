@@ -1,0 +1,16 @@
+owner: orders-leads@example.com
+project: orders-project-id
+residency: eu
+models:
+  fast: {model: cand, locations: [eu]}                         # a candidate outside the eval team
+  faq:
+    model: stale
+    locations: [eu]
+    suite: [{task: suites/faq.py, thresholds: {model_graded_fact: 0.9}}]   # no evidence for it
+budget_monthly_usd: 10
+limits: {rpm: 60, tpm: 100000}
+keys: [1]
+key_days: 30
+app_service_account: llm-app
+eval_keys:
+  candidate: {models: [fast], budget_usd: 1}                   # not the eval team

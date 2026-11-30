@@ -33,7 +33,7 @@ jobs:
         run: |
           python3 -m venv /tmp/i && /tmp/i/bin/pip install -q "$(ls dist/onedoorai-*.whl)[inspect]" openai==3.60.0 pyyaml==6.0.2
           /tmp/i/bin/python -c "from importlib.metadata import entry_points as e; assert [x.value for x in e(group='inspect_ai') if x.name == 'onedoorai'] == ['onedoorai.inspect._registry']"
-          /tmp/i/bin/python -m unittest -v tests.test_inspect 2>&1 | tee inspect.txt
+          /tmp/i/bin/python -m unittest -v tests.test_inspect tests.test_evidence 2>&1 | tee inspect.txt
           grep -q "^OK" inspect.txt && ! grep -q "skipped" inspect.txt
       - name: Python and shell are well formed
         run: |
@@ -61,7 +61,7 @@ jobs:
       - name: What this version cannot serve is refused, with its reason
         run: |
           ! terraform -chdir=core/settings plan -input=false -no-color -var dir=./testdata/later > later.txt 2>&1
-          for w in "schema 3" "cloud 'aws'" "provider 'bedrock'"; do grep -q "$w" later.txt || { cat later.txt; exit 1; }; done
+          for w in "schema 4" "cloud 'aws'" "provider 'bedrock'"; do grep -q "$w" later.txt || { cat later.txt; exit 1; }; done
 
   # the image as it ships, with the real LiteLLM, pretend models and a pretend Model Armor
   gateway:

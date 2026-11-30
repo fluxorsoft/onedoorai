@@ -58,6 +58,13 @@ except for the fixes below.
   cost and seconds, and LiteLLM's name for the error (`RateLimitError`, not `VertexAIError`).
 - **The usage record names a refusal's filters** in a new field, `filters` (for example `["sdp"]`); null for every other
   call ([the contract](docs/CONTRACT.md#6-the-usage-record)).
+- **Settings schema 3: governed evaluation, as rules in files** (all optional; schema 2 settings plan unchanged). A
+  catalogue `evals:` block (the eval team, its judge, named suites with thresholds); a model's `status` (`candidate`,
+  `approved`, `retiring`; not set = approved, as before), `suites` and `replaced_by`; a team model's own `suite`; and eval
+  keys in the eval team's file (`eval_keys:` candidate, judge, red team), made by the key step, never by hand. A
+  candidate is callable only by the eval team's candidate and red-team keys. The plan refuses a judge that could grade
+  itself, a suite that only matches strings without a stated reason, and `status: approved` without a passing evidence
+  summary for the suites as they are ([the contract](docs/CONTRACT.md#8-settings-versions)).
 - **The Inspect plug-in, `pip install "onedoorai[inspect]"`**: every model call of an Inspect sample (the judge's too)
   carries the sample's own id as `X-Task-Id`, so each sample's usage records and cost join its `.eval` log. Loaded by
   Inspect itself; `INSPECT_REQUIRED_HOOKS=onedoorai/onedoorai_correlation` refuses a run without it. And

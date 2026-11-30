@@ -1,0 +1,16 @@
+owner: ai-safety@example.com
+project: evals-project-id
+residency: eu
+models:
+  next: {model: cand, locations: [eu]}
+  judge: {model: judged, locations: [eu]}
+budget_monthly_usd: 50
+limits: {rpm: 120, tpm: 400000}
+keys: [1]
+key_days: 30
+app_service_account: llm-evals
+eval_keys:
+  candidate: {models: [next, judge], budget_usd: 20}           # calls the judge
+  judge: {models: "*candidates", budget_usd: 999}              # calls candidates; over the team's budget
+  auditor: {models: [next], budget_usd: 1}                     # not a role
+  redteam: {models: [nobody], budget_usd: 5}                   # not a model of the team

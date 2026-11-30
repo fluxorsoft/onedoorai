@@ -1,0 +1,8 @@
+# Schema 3 fields in a schema 2 catalogue: refused, so an older gateway never half-applies them.
+schema: 2
+models:
+  good: {locations: [eu], review_by: "2099-01-01", status: candidate}
+residency:
+  eu: {locations: [eu]}
+limits: {max_monthly_usd: 100, max_key_days: 90}
+evals: {team: orders, judge: chat, suites: {}}

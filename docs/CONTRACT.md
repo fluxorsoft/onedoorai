@@ -125,6 +125,35 @@ Where the platform turns it on (`TASK_IN_SPEND_LOGS=1`), the filter also sets `x
 `settings/catalogue.yaml` may say `schema: N`. The gateway refuses settings newer than it reads, and names the version it
 needs. Every field added since schema 1 has a default that equals the older behaviour, so older settings keep planning unchanged.
 
+Schema 3 (since 1.1.3) adds governed evaluation. Every field is optional, and each needs `schema: 3`, so a gateway that
+reads only schema 2 refuses them rather than ignoring them:
+
+| Where | Field | Meaning |
+|---|---|---|
+| catalogue | `evals: {team, judge, suites}` | the eval team (a team file), its model that grades (`judge`, one of the eval team's models), and named suites: lists of `{task, thresholds: {scorer: minimum}, limit, exact_only}` |
+| catalogue model | `status` | `candidate`, `approved` or `retiring`; not set = approved, as in schema 2 |
+| catalogue model | `suites`, `replaced_by`, `price: {input, output}` (USD per million tokens), `context_length`, `output_tokens` | the suites it must pass; its replacement; facts for evaluators |
+| team model | `suite` | the team's own suite for this model, run in addition to the model's suites |
+| eval team | `eval_keys: {candidate, judge, redteam}` | each `{models: "*candidates" or [the team's models], budget_usd}`, made by the key step |
+
+The rules a plan checks, each refusal naming its reason:
+
+- A **candidate** model may be used only by the eval team, and is callable only by its candidate and red-team eval keys:
+  never by a team, person or agent key.
+- **The judge is never graded**: its model is not a candidate, no candidate of the eval team is on the judge's model,
+  the judge's model names no suites, the judge key calls no candidate, and the candidate and red-team keys do not call
+  the judge.
+- **Never only string matching**: a suite entry whose thresholds name only `includes`, `match`, `exact` or `pattern`
+  needs `exact_only: "<reason>"`.
+- **Evidence before approval**: a model that says `status: approved` names its suites and has a summary
+  `settings/evidence/<model>.json` that says pass for those suites as they are now (the suite digest); a team model with
+  its own `suite` has `settings/evidence/teams/<team>/<model>.json` for its catalogue model and suite. The summary's format
+  and the digest are defined in `src/onedoorai/evidence.py`. A model with no `status` needs no evidence.
+- **Eval key names** are `<team>_<role>` (`evals_candidate`): `_` is never in a team's name, so the name means nothing
+  else, and it is valid in LiteLLM's key alias pattern and the filter's characters. Each key's secret is
+  `llm-eval-key-<role>` in the eval team's project, readable by the runner only.
+- A `retiring` model still serves; every plan names the team models still on it, and its replacement.
+
 ## 9. Model facts for evaluators
 
 Evaluation tools such as Inspect read `GET /v1/model/info` for each model's context window and prices, and record cost

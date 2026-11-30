@@ -3,12 +3,13 @@
 One door to AI: the Python parts of [OneDoorAI](https://github.com/fluxorsoft/onedoorai), an open-source LLM gateway on
 Google Cloud built on LiteLLM.
 
-Formerly llm-gateway. 1.1.2: a usage record for every failed call, streamed or whole; refusals name the filters that
-matched; model facts for evaluators and the task id in LiteLLM's spend logs, both off by default.
+Formerly llm-gateway. 1.1.3: a refused streamed answer has its usage record; the Inspect plug-in tags every call of a
+sample with its own id; settings schema 3 (governed evaluation), off unless the settings use it.
 
 ```bash
 pip install onedoorai            # the command line
 pip install "onedoorai[litellm]" # also the parts that run inside a LiteLLM proxy
+pip install "onedoorai[inspect]" # the Inspect plug-in: each sample's id on every model call
 ```
 
 | | |
@@ -17,5 +18,7 @@ pip install "onedoorai[litellm]" # also the parts that run inside a LiteLLM prox
 | `onedoorai.litellm.armor.FullArmor` | A Model Armor guardrail that reads every message and every answer, or refuses the call |
 | `onedoorai.litellm.guard` | The request filter that sees the raw request before LiteLLM does |
 | `onedoorai.litellm.usage` | One usage record per call, never the words |
+| `onedoorai.inspect` | The Inspect plug-in (loaded by Inspect; `INSPECT_REQUIRED_HOOKS=onedoorai/onedoorai_correlation`) and catalogue prices for Inspect |
+| `onedoorai.evidence` | The evidence summary and suite digest that the settings rules check before a model is approved |
 
 Apache 2.0. Not affiliated with BerriAI or Google.

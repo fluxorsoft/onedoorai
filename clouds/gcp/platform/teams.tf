@@ -15,6 +15,7 @@ module "team" {
   app_service_account = each.value.app_service_account
   network             = try(each.value.network, null)
   members             = each.value.members
+  eval_roles          = sort(keys(try(module.settings.eval_keys[each.key], {}))) # settings schema 3; none before
   capture             = try(module.settings.capture[each.key], null)
   gateway_project     = var.project
   gateway_network_id  = google_compute_network.this.id

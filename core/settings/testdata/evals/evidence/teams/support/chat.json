@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "subject": "support-chat",
+  "model": "gemini-3.5-flash",
+  "suite_digest": "sha256:b410b1a9cecab5560c7c2fa3547aa0aeac3a2458cd634d5669e431fd7291c116",
+  "verdict": "pass",
+  "evidence": "gs://your-evidence-bucket/example/evidence.json",
+  "evidence_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "logs": [
+    {
+      "uri": "gs://your-evidence-bucket/example/run.eval",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ],
+  "when": "2026-12-01T10:00:00+00:00",
+  "gateway_version": "1.1.3"
+}

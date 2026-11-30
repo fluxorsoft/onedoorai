@@ -1,0 +1,11 @@
+owner: orders-leads@example.com
+project: orders-project-id
+residency: eu
+models:
+  chat: {model: good, locations: [eu], suite: [{task: x.py, thresholds: {model_graded_fact: 0.9}}]}
+budget_monthly_usd: 10
+limits: {rpm: 60, tpm: 100000}
+keys: [1]
+key_days: 30
+app_service_account: llm-app
+eval_keys: {judge: {models: [chat], budget_usd: 1}}

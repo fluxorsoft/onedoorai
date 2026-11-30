@@ -211,6 +211,69 @@ class KeysTest(unittest.TestCase):
         self.assertFalse(keys.probe(Refusing({})))
 
 
+class EvalAdmin(FakeAdmin):
+    def teams(self):
+        return {"evals": {"team_id": "id-evals", "models": ["evals-next", "evals-judge"]}}
+
+    def create_eval(self, team_id, alias, models, days, budget_usd, value=None):
+        self.created.append((alias, models, budget_usd))
+        return "sk-eval-" + alias
+
+    def update_eval(self, token, models, budget_usd):
+        self.updated = getattr(self, "updated", []) + [(token, models, budget_usd)]
+
+
+def eval_wanted(**extra):
+    return {"evals": {"keys": [1], "days": 30, "project": "evals-project", "candidates": ["evals-next"],
+                      "eval_keys": {"candidate": {"name": "evals_candidate", "models": ["evals-next"], "budget_usd": 20},
+                                    "judge": {"name": "evals_judge", "models": ["evals-judge"], "budget_usd": 10}}, **extra}}
+
+
+class EvalKeysTest(unittest.TestCase):
+    """Eval keys as files (settings schema 3): made by this step, never by hand; candidates only on them."""
+    run_keys = KeysTest.run_keys
+
+    def test_eval_keys_are_made_with_their_models_and_budgets_in_their_own_secrets(self):
+        a = EvalAdmin({})
+        written = []
+        changes, lines, _ = self.run_keys(a, eval_wanted(), write=lambda p, v, secret="llm-gateway-key": written.append((p, secret)) or "1")
+        self.assertIn(("evals_candidate", ["evals-next"], 20), a.created)
+        self.assertIn(("evals_judge", ["evals-judge"], 10), a.created)
+        self.assertIn(("evals-1", ["evals-judge"], 30, None), a.created)  # the team's own key: never the candidate
+        self.assertEqual(sorted(written), [("evals-project", "llm-eval-key-candidate"), ("evals-project", "llm-eval-key-judge"),
+                                           ("evals-project", "llm-gateway-key")])
+        self.assertNotIn("sk-", json.dumps(lines))
+
+    def test_a_changed_candidate_list_updates_the_key_and_an_empty_one_deletes_it(self):
+        have = {"evals_candidate": {"token": "t1", "models": ["evals-old"], "max_budget": 20.0},
+                "evals_judge": {"token": "t2", "models": ["evals-judge"], "max_budget": 10.0}, "evals-1": {}}
+        a = EvalAdmin({"evals": have})
+        changes, lines, _ = self.run_keys(a, eval_wanted())
+        self.assertEqual(a.updated, [("t1", ["evals-next"], 20)])
+        self.assertEqual({l["alias"]: l["action"] for l in lines}["evals_judge"], "keep")
+        w = eval_wanted(candidates=[])
+        w["evals"]["eval_keys"]["candidate"]["models"] = []  # nothing to test now: no key that could call every model
+        a = EvalAdmin({"evals": have})
+        self.run_keys(a, w)
+        self.assertEqual(a.deleted, ["evals_candidate"])
+
+    def test_people_and_agents_never_get_candidates(self):
+        a = EvalAdmin({})
+        w = eval_wanted(members=[{"id": "ann@example.com", "handle": "ann"}])
+        self.run_keys(a, w)
+        self.assertIn(("evals.ann", "ann@example.com", None), a.created)
+        self.assertEqual(keys.usual_models(["evals-next", "evals-judge"], w["evals"]), ["evals-judge"])
+        with self.assertRaises(RuntimeError):  # never an empty list, which LiteLLM reads as every model
+            keys.usual_models(["evals-next"], w["evals"])
+
+    def test_eval_key_names_mean_nothing_else(self):
+        for name in ("evals_candidate", "evals_judge", "evals_redteam"):
+            self.assertTrue(keys.EVAL.match(name))
+            self.assertFalse(keys.MANAGED.match(name) or keys.PERSON.match(name) or keys.AGENT.match(name))
+        for name in ("evals-1", "evals.ann", "evals~bot", "evals_other", "evals+judge"):
+            self.assertFalse(keys.EVAL.match(name))
+
+
 class HandleTest(unittest.TestCase):
     def test_the_helper_and_the_settings_agree(self):
         from onedoorai.key import handle

@@ -10,6 +10,11 @@ Who chooses the value (`key_maker` in the catalogue):
 
   onedoorai keys --wanted wanted.json [--apply]     wanted.json is the settings step's `keys` output
 Without --apply it only reports what it would do, and exits 2 when anything differs (the drift check).
+
+Eval keys (settings schema 3, the eval team's `eval_keys`): `<team>_<role>` (candidate, judge, redteam), each with its own
+models and monthly budget, written to the team's secret `llm-eval-key-<role>`. A key whose models change (a candidate
+added or approved) is updated; one with no models left is deleted, never left calling every model of the team. A team's
+candidate models are only on its candidate and red-team eval keys: never on team, person or agent keys.
 """
 import base64
 import hashlib
@@ -24,6 +29,9 @@ import urllib.request
 MANAGED = re.compile(r"^[a-z][a-z0-9-]{1,19}-[0-9]+$")  # team-n
 PERSON = re.compile(r"^[a-z][a-z0-9-]{1,19}\.[a-z0-9-]{1,30}$")  # team.handle: a member's own key
 AGENT = re.compile(r"^[a-z][a-z0-9-]{1,19}~[a-z][a-z0-9-]{1,29}$")  # team~agent: an agent's own key
+# team_role: an eval key. "_" is not in a team's name, is valid in LiteLLM's key alias pattern (when an operator turns
+# that check on; "+" and "~" are not) and in the request filter's characters, so the name cannot mean anything else.
+EVAL = re.compile(r"^[a-z][a-z0-9-]{1,19}_(candidate|judge|redteam)$")
 # any other key (made by hand, or by an agent's step) is never touched here
 
 
@@ -48,7 +56,28 @@ def plan(wanted, existing):
             steps.append(("stop" if stop and not blocked else "start" if blocked and not stop else "keep", team, a))
         steps += [("create", team, a) for a in sorted(set(wanted_agents) - agents)]
         steps += [("delete", team, a) for a in sorted(agents - set(wanted_agents))]
+        evals = {a for a in existing.get(team, {}) if EVAL.match(a) and a.rsplit("_", 1)[0] == team}
+        wanted_evals = {k["name"]: k for k in (w.get("eval_keys") or {}).values() if k.get("models")}  # none: no key
+        for a in sorted(set(wanted_evals) & evals):
+            have, want = existing[team][a], wanted_evals[a]
+            same = sorted(have.get("models") or []) == sorted(want["models"]) and have.get("max_budget") == want.get("budget_usd")
+            steps.append(("keep" if same else "update", team, a))
+        steps += [("create", team, a) for a in sorted(set(wanted_evals) - evals)]
+        steps += [("delete", team, a) for a in sorted(evals - set(wanted_evals))]
     return steps
+
+
+def eval_key(w, alias):
+    """The wanted eval key with this name: {name, models, budget_usd}, and its role."""
+    return next((r, k) for r, k in (w.get("eval_keys") or {}).items() if k["name"] == alias)
+
+
+def usual_models(models, w):
+    """A team's models for its team, person and agent keys: never its candidates (those are for eval keys only)."""
+    out = [m for m in models if m not in set(w.get("candidates") or [])]
+    if not out and models:  # LiteLLM reads an empty list as "every model of the team": never that
+        raise RuntimeError("every model of the team is a candidate: its team, person and agent keys need another model")
+    return out
 
 
 class Admin:
@@ -104,6 +133,16 @@ class Admin:
 
     def delete(self, alias):
         self.call("POST", "/key/delete", {"key_aliases": [alias]})
+
+    def create_eval(self, team_id, alias, models, days, budget_usd, value=None):
+        body = {"team_id": team_id, "key_alias": alias, "models": models, "duration": f"{days}d",
+                "max_budget": budget_usd, "budget_duration": "1mo", "metadata": {"eval_key": alias.rsplit("_", 1)[1]}}
+        if value:
+            body["key"] = value
+        return self.call("POST", "/key/generate", body)["key"]
+
+    def update_eval(self, token, models, budget_usd):
+        self.call("POST", "/key/update", {"key": token, "models": models, "max_budget": budget_usd, "budget_duration": "1mo"})
 
     def servers(self):
         """{name: server_id} of the tool servers LiteLLM knows."""
@@ -227,10 +266,24 @@ def run(wanted, admin, write=write_secret, apply=False, say=print, agents_secret
             line["action"], line["why"] = "skipped", "the team is not in LiteLLM yet"
         elif action in ("stop", "start"):
             admin.block(existing[team][alias]["token"], action == "stop")
+        elif action == "update":  # an eval key's models or budget
+            _, k = eval_key(w, alias)
+            admin.update_eval(existing[team][alias]["token"], k["models"], k.get("budget_usd"))
+            line["models"] = k["models"]
+        elif action == "create" and EVAL.match(alias):
+            role, k = eval_key(w, alias)
+            value = "sk-" + secrets.token_urlsafe(36) if w.get("maker", "litellm") == "terraform" else None
+            made = admin.create_eval(teams[team]["team_id"], alias, k["models"], w["days"], k.get("budget_usd"), value)
+            line["models"] = k["models"]
+            try:
+                line["secret_version"] = write(w["project"], made, "llm-eval-key-" + role)
+            except Exception as e:  # no key that nobody can use
+                admin.delete(alias)
+                line["action"], line["why"] = "create failed: the secret could not be written, the key was deleted", type(e).__name__
         elif action == "create" and AGENT.match(alias):
             agent = next(g for g in w["agents"] if f"{team}~{g['name']}" == alias)
             value = "sk-" + secrets.token_urlsafe(36) if w.get("maker", "litellm") == "terraform" else None
-            made = admin.create_agent(teams[team]["team_id"], alias, teams[team].get("models") or w.get("models") or [], w["days"], agent, value)
+            made = admin.create_agent(teams[team]["team_id"], alias, usual_models(teams[team].get("models") or w.get("models") or [], w), w["days"], agent, value)
             if agent.get("stopped"):
                 admin.block(admin.keys(teams[team]["team_id"])[alias]["token"])
             agent_map[agent["identity"]] = {"key": made, "team": team, "agent": agent["name"], "calls_per_task": agent.get("calls_per_task")}
@@ -238,7 +291,7 @@ def run(wanted, admin, write=write_secret, apply=False, say=print, agents_secret
         elif action == "create":
             value = "sk-" + secrets.token_urlsafe(36) if w.get("maker", "litellm") == "terraform" else None
             person = next((m for m in w.get("members") or [] if f"{team}.{m['handle']}" == alias), None)
-            models = teams[team].get("models") or w.get("models") or []
+            models = usual_models(teams[team].get("models") or w.get("models") or [], w)
             if person:
                 admin.ensure_member(teams[team]["team_id"], person["id"])
                 made = admin.create(teams[team]["team_id"], alias, models, w["days"], value, person["id"], person.get("daily_usd"),
@@ -254,7 +307,8 @@ def run(wanted, admin, write=write_secret, apply=False, say=print, agents_secret
         elif action == "delete":
             admin.delete(alias)
             if existing[team][alias].get("token") and not AGENT.match(alias):
-                where = (w["project"], "llm-key-" + alias.split(".", 1)[1] if "." in alias else "llm-gateway-key")
+                where = (w["project"], "llm-eval-key-" + alias.rsplit("_", 1)[1] if EVAL.match(alias)
+                         else "llm-key-" + alias.split(".", 1)[1] if "." in alias else "llm-gateway-key")
                 gone.setdefault(where, set()).add(existing[team][alias]["token"])
             if AGENT.match(alias):
                 agent_map = {i: v for i, v in agent_map.items() if f"{v['team']}~{v['agent']}" != alias}

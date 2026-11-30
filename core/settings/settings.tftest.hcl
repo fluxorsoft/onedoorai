@@ -52,3 +52,90 @@ run "broken_settings_stop_the_plan" {
   }
   expect_failures = [output.teams, output.deployments, check.key_maker]
 }
+
+# ---- governed evaluation (schema 3) -------------------------------------------------------------------------------------
+
+run "a_candidate_is_only_for_eval_keys_and_approval_needs_evidence" {
+  command = plan
+  variables {
+    dir = "./testdata/evals"
+  }
+  expect_failures = [check.retiring_models] # a retiring model in use: every plan names the team
+  assert {
+    condition     = length(output.errors) == 0 && output.schema == 3
+    error_message = join("; ", output.errors)
+  }
+  assert {
+    condition     = output.candidates == { evals = ["evals-next"] } && output.evals.candidates == ["evals-next"] && output.evals.judge == "evals-judge"
+    error_message = "only the eval team's model on the candidate is a candidate"
+  }
+  assert {
+    condition     = output.eval_keys["evals"]["candidate"].models == ["evals-next"] && output.eval_keys["evals"]["judge"].models == ["evals-judge"] && output.eval_keys["evals"]["redteam"].name == "evals_redteam" && output.eval_keys["evals"]["judge"].budget_usd == 10
+    error_message = jsonencode(output.eval_keys)
+  }
+  assert {
+    # the same digests as src/onedoorai/evidence.py (tests/test_evidence.py checks these values too)
+    condition     = output.evals.models["gemini-3.5-flash"].digest == "sha256:6927d0cf17b45e5bc75c4cb6ccae5413d5ad91dd26a48acdd366e230bbb4e5c2" && output.evals.team_models["support-chat"].digest == "sha256:b410b1a9cecab5560c7c2fa3547aa0aeac3a2458cd634d5669e431fd7291c116"
+    error_message = jsonencode(output.evals)
+  }
+  assert {
+    condition     = output.evals.models["gemini-3.1-flash-lite"].status == "approved" && output.evals.models["gemini-2.5-flash"].replaced_by == "gemini-3.5-flash"
+    error_message = "a model with no status is approved, as in 1.1"
+  }
+}
+
+run "every_eval_rule_is_checked" {
+  command = plan
+  variables {
+    dir = "./testdata/evals-broken"
+  }
+  expect_failures = [output.teams, output.deployments]
+  assert {
+    condition = alltrue([for w in [
+      "'base' entry 1: names only string-match scorers",
+      "'base' entry 2: needs a task",
+      "'base' entry 3: needs thresholds",
+      "'base' entry 3: limit is a whole number",
+      "model 'odd' has status 'maybe'",
+      "model 'odd' replaced_by 'nowhere'",
+      "model 'odd' names suite 'missing'",
+      "model 'odd' price",
+      "model 'bare' says status: approved but names no suites",
+      "model 'stale' is approved without passing evidence",
+      "orders/faq: its own suite has no passing evidence",
+      "orders/fast: model 'cand' is a candidate: only the eval team",
+      "evals.judge 'judge' uses 'judged', which is a candidate",
+      "orders: eval_keys are for the eval team",
+      "eval key 'auditor' is one of",
+      "eval key 'redteam' names 'nobody'",
+      "eval key 'judge' budget_usd",
+      "the judge key may not call candidates",
+      "the candidate key may not call the judge",
+    ] : anytrue([for e in output.errors : strcontains(e, w)])])
+    error_message = join("\n", output.errors)
+  }
+}
+
+run "schema_3_fields_need_schema_3" {
+  command = plan
+  variables {
+    dir = "./testdata/evals-schema2"
+  }
+  expect_failures = [output.teams, output.deployments]
+  assert {
+    condition = alltrue([for w in ["evals needs schema: 3", "model 'good' sets status, which need schema: 3", "orders: eval_keys need schema: 3", "orders/chat: a model's own suite needs schema: 3"] :
+    anytrue([for e in output.errors : strcontains(e, w)])])
+    error_message = join("\n", output.errors)
+  }
+}
+
+run "schema_2_settings_have_nothing_new" {
+  command = plan
+  variables {
+    dir = "./testdata/people"
+  }
+  assert {
+    condition     = output.evals == null && output.eval_keys == {} && output.candidates == {} && length(output.errors) == 0
+    error_message = "a schema 2 catalogue must read exactly as before"
+  }
+}

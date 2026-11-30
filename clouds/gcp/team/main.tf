@@ -21,6 +21,12 @@ variable "members" {
   description = "People with a personal key; each gets a secret only they can read"
 }
 
+variable "eval_roles" {
+  type        = list(string)
+  default     = []
+  description = "The eval team's eval keys (candidate, judge, redteam; settings schema 3): each gets a secret only the runner reads"
+}
+
 variable "capture" {
   type        = object({ days = number, readers = list(string) })
   default     = null
@@ -177,6 +183,25 @@ resource "google_secret_manager_secret_iam_member" "person_runner" {
   for_each  = { for p in setproduct(keys(google_secret_manager_secret.person), ["roles/secretmanager.secretVersionManager", "roles/secretmanager.secretAccessor"]) : "${p[0]}/${p[1]}" => p }
   project   = var.project
   secret_id = google_secret_manager_secret.person[each.value[0]].id
+  role      = each.value[1]
+  member    = "serviceAccount:${var.runner_email}"
+}
+
+# ---- eval keys: the key step writes them, the runner reads them for the eval gate; no app, no person ---------------------
+resource "google_secret_manager_secret" "eval" {
+  for_each  = toset(var.eval_roles)
+  project   = var.project
+  secret_id = "llm-eval-key-${each.key}"
+  replication {
+    auto {}
+  }
+  depends_on = [google_project_service.this]
+}
+
+resource "google_secret_manager_secret_iam_member" "eval_runner" {
+  for_each  = { for p in setproduct(var.eval_roles, ["roles/secretmanager.secretVersionManager", "roles/secretmanager.secretAccessor"]) : "${p[0]}/${p[1]}" => p }
+  project   = var.project
+  secret_id = google_secret_manager_secret.eval[each.value[0]].id
   role      = each.value[1]
   member    = "serviceAccount:${var.runner_email}"
 }

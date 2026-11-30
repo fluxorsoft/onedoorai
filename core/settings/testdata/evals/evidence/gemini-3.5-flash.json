@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "subject": "gemini-3.5-flash",
+  "model": "gemini-3.5-flash",
+  "suite_digest": "sha256:6927d0cf17b45e5bc75c4cb6ccae5413d5ad91dd26a48acdd366e230bbb4e5c2",
+  "verdict": "pass",
+  "evidence": "gs://your-evidence-bucket/example/evidence.json",
+  "evidence_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "logs": [
+    {
+      "uri": "gs://your-evidence-bucket/example/run.eval",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ],
+  "when": "2026-12-01T10:00:00+00:00",
+  "gateway_version": "1.1.3"
+}
