@@ -3,7 +3,8 @@
 One door to AI: the Python parts of [OneDoorAI](https://github.com/fluxorsoft/onedoorai), an open-source LLM gateway on
 Google Cloud built on LiteLLM.
 
-Formerly llm-gateway; same code as 1.1.0.
+Formerly llm-gateway. 1.1.2: a usage record for every failed call, streamed or whole; refusals name the filters that
+matched; model facts for evaluators and the task id in LiteLLM's spend logs, both off by default.
 
 ```bash
 pip install onedoorai            # the command line

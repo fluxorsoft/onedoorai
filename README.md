@@ -13,6 +13,7 @@ It runs [LiteLLM](https://github.com/BerriAI/litellm) on Cloud Run. This project
 ![Architecture](docs/images/1-architecture.png)
 
 - [What you get](#what-you-get)
+- [New in 1.1.2](#new-in-112)
 - [New in 1.1.1: moved to fluxorsoft/onedoorai](#new-in-111-moved-to-fluxorsoftonedoorai)
 - [New in 1.1.0](#new-in-110)
 - [One address, many teams](#one-address-many-teams)
@@ -43,6 +44,31 @@ It runs [LiteLLM](https://github.com/BerriAI/litellm) on Cloud Run. This project
   route, and apps with no model access of their own.
 - **Cost by team**, in LiteLLM and in BigQuery, without storing prompts or answers.
 - **Keyless delivery** by GitHub Actions, and LiteLLM's image signature verified before every build.
+
+## New in 1.1.2
+
+Fixes, and two switches that are off by default: a 1.1.1 deployment upgraded with the same settings behaves as before,
+except for the fixes below.
+
+- **Fixed: a streamed call the provider refused left no usage record.** When a model's provider answered a streamed call
+  with an error (a 429 when it is over its limit, a 503), LiteLLM reported it only to its proxy failure hook, which the
+  usage record did not use. Every failed call now has one record (`ok: false`, with `error_code`), whole or streamed; the
+  caller's error answer is not delayed.
+- **A refusal names the guardrail and the filters that matched**: `Content blocked by Model Armor (modelarmor: sdp,
+  pi_and_jailbreak)`, never the words that matched. The word `blocked` stays, as before
+  ([the contract](docs/CONTRACT.md#3-the-safety-rule)).
+- **The usage record's `cloud`** comes from the deployment's `GATEWAY_CLOUD`: `gcp` when it is not set (as before), `local`
+  in the local Compose, which now also writes the usage record.
+- **Model facts for evaluators** (`MODEL_INFO_ON=1`, off by default, the apps' door only): `GET /v1/model/info` answers
+  with the calling key's models and a short list of facts (context window, prices, `supports_*`); nothing else LiteLLM
+  knows leaves. Evaluation tools such as Inspect then record cost.
+- **The task id in LiteLLM's spend logs** (`TASK_IN_SPEND_LOGS=1`, off by default): the door sets LiteLLM's spend-logs
+  metadata from `X-Task-Id` itself; callers still cannot send LiteLLM's headers, and the body is not changed.
+- **New page: [evaluating through the door with Inspect](docs/EVALUATING.md)**: the commands that work, a judge with its
+  own key, task ids, refusals, free-tier limits, and Model Armor notes (capabilities differ by region; basic SDP does not
+  find UK bank details; the regional endpoint).
+
+LiteLLM is still 1.110.3.
 
 ## New in 1.1.1: moved to fluxorsoft/onedoorai
 
@@ -496,7 +522,7 @@ and on-premises callers, embeddings with a real model, and the drift schedule (i
 They are signed. Verify with cosign 3 or newer:
 
 ```bash
-cosign verify ghcr.io/fluxorsoft/onedoorai/gateway:1.1.1 \
+cosign verify ghcr.io/fluxorsoft/onedoorai/gateway:1.1.2 \
   --certificate-identity-regexp '^https://github.com/fluxorsoft/onedoorai/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
