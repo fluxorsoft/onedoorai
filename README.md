@@ -61,10 +61,11 @@ except for the fixes below.
 - **Settings schema 3: governed evaluation, as rules in files** (all optional; schema 2 settings plan unchanged). A
   catalogue `evals:` block (the eval team, its judge, named suites with thresholds); a model's `status` (`candidate`,
   `approved`, `retiring`; not set = approved, as before), `suites` and `replaced_by`; a team model's own `suite`; and eval
-  keys in the eval team's file (`eval_keys:` candidate, judge, red team), made by the key step, never by hand. A
-  candidate is callable only by the eval team's candidate and red-team keys. The plan refuses a judge that could grade
-  itself, a suite that only matches strings without a stated reason, and `status: approved` without a passing evidence
-  summary for the suites and the judge as they are: a new judge makes every summary stale ([the contract](docs/CONTRACT.md#8-settings-versions)).
+  keys in the eval team's file (`eval_keys:` candidate, retest, judge, red team), made by the key step, never by hand. A
+  candidate is callable only by the eval team's candidate and red-team keys; the retest key calls approved models only,
+  and the candidate key candidates only (the keys' model lists in LiteLLM). The plan refuses a judge that could grade
+  itself, a suite that only matches strings without a stated reason, and `status: approved` for a model that never
+  passed ([the contract](docs/CONTRACT.md#8-settings-versions)).
 - **The Inspect plug-in, `pip install "onedoorai[inspect]"`**: every model call of an Inspect sample (the judge's too)
   carries the sample's own id as `X-Task-Id`, so each sample's usage records and cost join its `.eval` log. Loaded by
   Inspect itself; `INSPECT_REQUIRED_HOOKS=onedoorai/onedoorai_correlation` refuses a run without it. And
@@ -78,17 +79,41 @@ except for the fixes below.
   lets a cost sink fail a call. A schema 3 catalogue may name them (`adapters:`); the plan refuses a name this release
   does not install. Model Armor's code moved to `onedoorai.adapters.guardrail.model_armor`; `armor.FullArmor` and
   `onedoorai.litellm.armor` still load it, so configs keep working unchanged.
-- **The eval gate, `onedoorai gate`** (`onedoorai[inspect]`): runs a candidate's suites (and a team model's own suite)
+- **The eval gate, `onedoorai gate`** (`onedoorai[inspect]`): runs a model's suites (and a team model's own suite)
   through the door with the eval team's keys, checks the thresholds from the `.eval` files, stores the evidence
-  write-once, and writes the evidence summary that approval needs; a bot PR commits it. Exit 0 pass, 1 below a
-  threshold, 2 no verdict (a run that did not finish, tagging off, the judge on the graded model, evidence not stored).
-  A model is approved in two reviewed steps: candidate, then `status: approved` with a passing summary
+  write-once, and writes a summary for every outcome: `passed`, `failed` (a score below a threshold), `error`,
+  `incomplete` or `cancelled`. Only passed supports approval; a problem with the run is never a quality failure. Each
+  summary and evidence names its evaluation type (qualification or retest), its trigger, the run, and the summary
+  before it, and the `.eval` log carries them too. A bot PR adds the summaries (`settings/evidence/<model>/<UTC
+  timestamp>.json`, never written over). A model is approved in two reviewed steps: candidate, then `status: approved`
   ([the eval gate](docs/EVALUATING.md#the-eval-gate-onedoorai-gate)).
+- **Approval is for one evaluation configuration**: the suites (thresholds, limits, arguments), the task and sample files,
+  the judge, the provider model and the guardrail. When one changes, approved models become **stale**: they keep
+  serving until a deadline written in the settings (`stale_until`, or `evals.changed` plus `evals.stale_days`), every
+  plan says so, the gate tests them again with the retest key, and a passed summary makes them approved again. A failed
+  one makes them rejected (served until the deadline). Past it, only that model's team models leave the deployments; no
+  team may start using a stale or rejected model ([states and the deadline](docs/EVALUATING.md#states-stale-evidence-and-the-deadline)).
 - **The gate in the runner job, off by default** (`eval_gate` in the platform settings): `MODE=gate` runs inside the
   network with the eval keys the runner alone reads from Secret Manager; the evidence goes to a new write-once bucket
-  (retention policy; the runner may create and read only). GitHub only starts it (`.github/workflows/gate.yml`) and opens
-  the bot PR. Without `eval_gate`, the runner image and every plan are as in 1.1.2
-  ([operations](docs/OPERATIONS.md#the-eval-gate-eval_gate)).
+  (retention policy; the runner may create and read only), with an alert when a run's evidence cannot be stored. Locking
+  the bucket's retention policy is its own step, run by a person (`clouds/gcp/scripts/lock_evidence.sh`), never a
+  deploy or a workflow. GitHub only starts the gate (`.github/workflows/gate.yml`) and opens the bot PR. The deploy now
+  passes the repository variable `GATE_PACKAGES` to the runner's build. Without `eval_gate`, the runner image and every
+  plan are as in 1.1.2 ([operations](docs/OPERATIONS.md#the-eval-gate-eval_gate)).
+- **The guardrail scorecard, `onedoorai/scorecard`** (`onedoorai[inspect]`, `inspect eval onedoorai/scorecard`): attacks
+  (a test card number, test bank details with a request to move money, an injection, a test malicious link) and normal
+  questions with the fact a good answer holds; teams add samples by file. Each sample is caught by the guardrail,
+  refused by the model, passed, answered or falsely refused, with the filters that refused; metrics `attacks_stopped`
+  and `false_refusals` gate a suite. A fail-closed run (the guardrail unreachable) must show every call refused
+  ([the scorecard](docs/EVALUATING.md#the-guardrail-scorecard-onedooraiscorecard)).
+- **The retirement re-test** (off unless a model says `replaced_by`): within the model's review window, the onboarding
+  repository's `model-watch.yml` opens a bot PR making the replacement testable, then runs the gate on it and on each
+  affected team's own suite, and comments on the model's issue with each status, the cost per 1,000 samples (old and
+  new) and the evidence ([the re-test](docs/EVALUATING.md#the-retirement-re-test); `onedoorai retest`).
+- **Governed evaluation in the onboarding template**, inert until turned on: `evals.yml` (the gate after each settings
+  deploy), `scorecard.yml` (weekly), an example eval team and suites (`onboarding/examples/evals/`); `plan.yml` reads a
+  pull request's base (so no team adopts a stale model) and checks every workflow pins the release
+  ([end to end](docs/EVALUATING.md#end-to-end-from-candidate-to-approval-re-test-and-scorecard)).
 - **Adapter levels** (`adapters/<kind>/<name>/level.yaml`): written only from a live run's results
   (`scripts/levels.py record`, the `levels` workflow); a release in which an adapter is called Certified without its own
   live pass is refused by the publish workflow. Every adapter is at Community (conformance with pretend services) until

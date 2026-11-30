@@ -4,7 +4,8 @@ One door to AI: the Python parts of [OneDoorAI](https://github.com/fluxorsoft/on
 Google Cloud built on LiteLLM.
 
 Formerly llm-gateway. 1.1.3: a refused streamed answer has its usage record; the Inspect plug-in tags every call of a
-sample with its own id; settings schema 3 (governed evaluation), off unless the settings use it.
+sample with its own id; the eval gate, the guardrail scorecard and the retirement re-test; settings schema 3 (governed
+evaluation), off unless the settings use it.
 
 ```bash
 pip install onedoorai            # the command line
@@ -21,7 +22,9 @@ pip install "onedoorai[inspect]" # the Inspect plug-in: each sample's id on ever
 | `onedoorai.inspect` | The Inspect plug-in (loaded by Inspect; `INSPECT_REQUIRED_HOOKS=onedoorai/onedoorai_correlation`) and catalogue prices for Inspect |
 | `onedoorai.core.adapters` | The adapter interface: model provider, guardrail, identity, cost sink and evidence store, found by entry points (`onedoorai.<kind>`); fail closed enforced by the core |
 | `onedoorai.adapters` | The Google Cloud adapters: `vertex`, `model-armor`, `google` (ID tokens and IAP), `bigquery`, `gcs` (write-once evidence) |
-| `onedoorai gate` | The eval gate: a candidate's suites through the door, thresholds, write-once evidence, the summary approval needs, the bot PR (`onedoorai[inspect]`) |
-| `onedoorai.evidence` | The evidence summary and suite digest that the settings rules check before a model is approved |
+| `onedoorai/scorecard` | The guardrail scorecard, an Inspect task (`inspect eval onedoorai/scorecard`): attacks stopped, false refusals, the filters that refused |
+| `onedoorai gate` | The eval gate: a model's suites through the door, thresholds, write-once evidence, a summary for every outcome, the bot PR (`onedoorai[inspect]`) |
+| `onedoorai retest` | The retirement re-test of a model's replacement (`replaced_by`): the bot PR's edits, the gate's subjects, the issue comment |
+| `onedoorai.evidence` | The evidence summary, the evaluation configuration's digest and the states (approved, stale, rejected, pending) that the settings rules check |
 
 Apache 2.0. Not affiliated with BerriAI or Google.

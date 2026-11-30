@@ -130,29 +130,64 @@ reads only schema 2 refuses them rather than ignoring them:
 
 | Where | Field | Meaning |
 |---|---|---|
-| catalogue | `evals: {team, judge, suites}` | the eval team (a team file), its model that grades (`judge`, one of the eval team's models), and named suites: lists of `{task, thresholds: {scorer: minimum}, limit, exact_only}` |
+| catalogue | `evals: {team, judge, suites, changed, stale_days}` | the eval team (a team file), its model that grades (`judge`, one of the eval team's models), named suites (lists of `{task, thresholds: {scorer or metric: minimum, <name>_max: maximum}, limit, args, exact_only}`), the date the evaluation configuration last changed (`"YYYY-MM-DD"`) and how long a stale model keeps serving (days, default 14) |
 | catalogue model | `status` | `candidate`, `approved` or `retiring`; not set = approved, as in schema 2 |
-| catalogue model | `suites`, `replaced_by`, `price: {input, output}` (USD per million tokens), `context_length`, `output_tokens` | the suites it must pass; its replacement; facts for evaluators |
-| team model | `suite` | the team's own suite for this model, run in addition to the model's suites |
-| eval team | `eval_keys: {candidate, judge, redteam}` | each `{models: "*candidates" or [the team's models], budget_usd}`, made by the key step |
+| catalogue model | `suites`, `replaced_by`, `price: {input, output}` (USD per million tokens), `context_length`, `output_tokens`, `stale_until` | the suites it must pass; its replacement; facts for evaluators; its own deadline when stale (`"YYYY-MM-DD"`) |
+| team model | `suite`, `stale_until` | the team's own suite for this model, run in addition to the model's suites; its deadline when stale |
+| eval team | `eval_keys: {candidate, retest, judge, redteam}` | each `{models: "*candidates", "*approved" or [the team's models], budget_usd}`, made by the key step |
 | catalogue | `adapters: {model_provider, guardrail, identity, cost_sink, evidence_store}` | the adapter of each kind, by name (`gcs`) or `{name, ...settings}`; a kind not named gets the Google Cloud adapter (`vertex`, `model-armor`, `google`, `bigquery`, `gcs`), as before. A name this release does not install is refused |
 
 The rules a plan checks, each refusal naming its reason:
 
 - A **candidate** model may be used only by the eval team, and is callable only by its candidate and red-team eval keys:
   never by a team, person or agent key.
+- **The candidate key calls candidates only, the retest key approved models only** (`"*approved"`: the eval team's
+  models on approved models, the judge's own left out). The keys' model lists in LiteLLM keep them apart, so the gate
+  cannot test an approved model with the candidate key, nor a candidate with the retest key.
 - **The judge is never graded**: its model is not a candidate, no candidate of the eval team is on the judge's model,
   the judge's model names no suites, the judge key calls no candidate, and the candidate and red-team keys do not call
   the judge.
 - **Never only string matching**: a suite entry whose thresholds name only `includes`, `match`, `exact` or `pattern`
   needs `exact_only: "<reason>"`.
-- **Evidence before approval**: a model that says `status: approved` names its suites and has a summary
-  `settings/evidence/<model>.json` that says pass for those suites as they are now (the suite digest); a team model with
-  its own `suite` has `settings/evidence/teams/<team>/<model>.json` for its catalogue model and suite. The suite digest
-  covers the suites and the judge (the judge alias and the catalogue model it uses): changing a suite, a threshold, the
-  judge alias or the judge's model makes every summary stale, so approved models are tested again. The summary's format
-  and the digest are defined in `src/onedoorai/evidence.py`. A model with no `status` needs no evidence.
-- **Eval key names** are `<team>_<role>` (`evals_candidate`): `_` is never in a team's name, so the name means nothing
+- **Evidence before approval**: a model that says `status: approved` names its suites and has a passed summary for its
+  evaluation configuration as it is now; a team model with its own `suite` likewise, for its catalogue model. A model
+  with no `status` needs no evidence. Summaries are added, never written over: `settings/evidence/<model>/<UTC
+  timestamp>.json` and `settings/evidence/teams/<team>/<alias>/<UTC timestamp>.json`; the plan reads the newest
+  **verdict** (passed or failed) for the current configuration. A summary that says error, incomplete or cancelled is
+  kept as a record, and neither approves nor rejects: a problem with the run is never a quality failure.
+- **The evaluation configuration** (the suite digest) covers the suites (tasks, thresholds, limits, arguments), the task
+  and sample files in the settings folder, the judge (its alias and the catalogue model it uses), the provider model the
+  catalogue model resolves to, and the guardrail the eval team's calls pass (the adapter and the eval team's `safety`
+  rule set). A pass for an older configuration never approves a changed one.
+- **States** (the settings output `evals`, per model and team model, with `deadline` and `served`): `approved`;
+  `stale` (it passed before, not for the configuration as it is now: its suites, the judge or its provider model
+  changed); `rejected` (the newest verdict for the configuration as it is now is failed); `pending` (never passed; a
+  candidate is pending or rejected).
+- **Stale and rejected models keep serving until their deadline**, and every plan warns, naming each with its
+  deadline: the model's own `stale_until`, else `evals.changed` plus `evals.stale_days`. A stale model with neither is
+  refused, with the reason (the plan needs a date in the settings, so it gives the same answer wherever it runs). After
+  the deadline the plan still succeeds, but that model's team models leave the deployments; every other team and model
+  deploys. A passed summary for the configuration as it is now makes it approved again. A model that never passed is
+  refused as before.
+- **No team adopts a stale or rejected model**: with `base_dir` (the settings before the change; the onboarding
+  repository's plan passes the pull request's base), a team model on such a model that the base did not have is refused.
+- The summary's format, the states and the digest are defined in `src/onedoorai/evidence.py`:
+
+  ```json
+  {"format": 1, "subject": "gemini-3.5-flash", "evaluation_type": "qualification", "trigger": "new_model",
+   "run_id": "20261215T100000Z-...", "status": "passed", "failure_category": null, "why": null,
+   "model": "gemini-3.5-flash", "provider_model": "vertex/gemini-3.5-flash",
+   "judge": {"alias": "evals-judge", "model": "gemini-3.1-flash-lite"}, "suite_digest": "sha256:...",
+   "previous_summary": null, "evidence": "gs://<bucket>/evidence/gemini-3.5-flash/<run id>/evidence.json",
+   "evidence_sha256": "...", "logs": [{"uri": "gs://.../x.eval", "sha256": "..."}],
+   "when": "2026-12-15T10:00:00+00:00", "gateway_version": "1.1.3"}
+  ```
+
+  `evaluation_type` is `qualification` (not approved before) or `retest`; `trigger` is `new_model`, `suite_changed`,
+  `judge_changed`, `model_version_changed` or `manual_revalidation`; `status` is `passed`, `failed` (with
+  `failure_category: quality_threshold`), `error`, `incomplete` or `cancelled` (with `why`); `previous_summary` is the
+  subject's newest summary before this one (`{path, sha256}`).
+- **Eval key names** are `<team>_<role>` (`evals_candidate`, `evals_retest`): `_` is never in a team's name, so the name means nothing
   else, and it is valid in LiteLLM's key alias pattern and the filter's characters. Each key's secret is
   `llm-eval-key-<role>` in the eval team's project, readable by the runner only.
 - A `retiring` model still serves; every plan names the team models still on it, and its replacement.

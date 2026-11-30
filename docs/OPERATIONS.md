@@ -18,9 +18,13 @@ team, and runs the gateway's own deploy workflow at that release. Its workflows:
 | `deploy.yml` | merge to main, or by hand | `plan`, `apply`, `settings`, `checks`, `upgrade`, `destroy` |
 | `release-watch.yml` | Mondays | an issue (or, with `RELEASE_WATCH_TOKEN`, a pull request) when a newer gateway release is out |
 | `rotate.yml` | Mondays | a pull request for each team's next key-rotation step |
-| `model-watch.yml` | Mondays | an issue a month before a model's review date |
+| `model-watch.yml` | Mondays | an issue a month before a model's review date; with `replaced_by` (since 1.1.3), the retirement re-test of its replacement |
+| `evals.yml` | after each settings deploy (since 1.1.3) | the eval gate for what the change needs, and a bot PR with every outcome; inert without an `evals:` block |
+| `scorecard.yml` | Mondays (since 1.1.3) | the guardrail scorecard for every model whose suites name it; inert without one |
 
-Keeping settings inside this repository, as 1.0.0 did, still works.
+Keeping settings inside this repository, as 1.0.0 did, still works. Governed evaluation in the onboarding repository is
+an example to copy (`onboarding/examples/evals/`); [evaluating](EVALUATING.md#end-to-end-from-candidate-to-approval-re-test-and-scorecard)
+walks through it.
 
 ## Upgrading LiteLLM: the lane
 
@@ -69,25 +73,52 @@ embeddings, for example): such a team always differs, and the alert is for a cha
 
 ## The eval gate (`eval_gate`)
 
-Off by default; since 1.1.3. With `"eval_gate": {"days": 365}` in the platform settings (`lock: true` locks the
-retention policy for good), and settings schema 3 with an `evals:` block:
+Off by default; since 1.1.3. With `"eval_gate": {"days": 365}` in the platform settings, and settings schema 3 with an
+`evals:` block:
 
 - **Where it runs.** As a mode of the runner job (`MODE=gate`), inside the network, so it reaches the internal door.
-  GitHub only starts it (`.github/workflows/gate.yml`, called by an onboarding repository after a settings deploy, or
-  run by hand) and holds no key.
+  GitHub only starts it (`.github/workflows/gate.yml`, called by an onboarding repository's `evals.yml`, `scorecard.yml`
+  and `model-watch.yml`, or run by hand) and holds no key.
 - **The image.** The deploy builds the runner with the gate (`GATE=on`: `onedoorai[inspect]` on a Debian base, as
-  Inspect's libraries have no Alpine builds). Packages the suites need, such as `inspect_evals`, go in `GATE_PACKAGES`.
-  Without `eval_gate` the runner image is as before.
-- **Keys.** The runner reads `llm-eval-key-candidate` and `llm-eval-key-judge` from the eval team's project with its own
-  identity, the only one allowed (the key step writes them). They never leave the job.
+  Inspect's libraries have no Alpine builds). Packages the suites' tasks need, such as `inspect_evals==<version>`, go in
+  the repository variable `GATE_PACKAGES`, which the deploy passes to the build. Without `eval_gate` the runner image is
+  as before.
+- **Keys.** The runner reads `llm-eval-key-candidate`, `llm-eval-key-retest` and `llm-eval-key-judge` (the ones a run
+  needs) from the eval team's project with its own identity, the only one allowed (the key step writes them). They never
+  leave the job.
 - **Evidence.** The bucket `<project>-<name>-evidence`: the runner may create and read objects, never delete them; the
   retention policy keeps each unchanged for `days`; objects are written only if not already there. The `.eval` logs
   hold the suites' prompts and answers: use synthetic or approved data, and give readers the same care as kept words.
-- **The bot PR.** The workflow copies the run's summaries from the bucket and opens a PR with them (its own token; the
-  repository must allow GitHub Actions to open pull requests). Approval is the next PR, `status: approved`.
-- **Runs.** `gcloud run jobs execute <name>-config --task-timeout=3600s --update-env-vars="^@^MODE=gate@GATE_ALIASES=candidates@GATE_RUN_ID=<id>"`.
-  The job's log has one line per subject, `llm eval gate`, with the verdict and the evidence's address; a failed or
-  inconclusive gate fails the job (`config run failed`).
+  The deploy's own identity manages the bucket; the retention policy is what stops any identity deleting an object
+  before its time. Give the eval team read access at most.
+- **The alert.** With `eval_gate`, an alert to `alert_email` when a run's evidence could not be stored (the job's
+  `llm eval gate` line says `evidence_stored: false`; that line also carries the run's summary, its only copy).
+- **The bot PR.** The workflow copies the run's summaries from the bucket and opens a PR adding them, every outcome (its
+  own token; the repository must allow GitHub Actions to open pull requests). Approving a candidate is the next PR,
+  `status: approved`.
+- **Runs.** `gcloud run jobs execute <name>-config --task-timeout=3600s --update-env-vars="^@^MODE=gate@GATE_ALIASES=candidates@GATE_RUN_ID=<id>"`
+  (`GATE_TASKS` for a part of the suites). The job's log has one line per subject, `llm eval gate`, with the status, the
+  evaluation type, the trigger and the evidence's address; any outcome but passed fails the job (`config run failed`).
+
+### Locking the evidence bucket: its own step
+
+The retention policy is not locked by a deploy or by any workflow: `eval_gate.lock` is refused in the platform
+settings, and Terraform leaves the bucket's lock as it finds it. Locking is a separate step, run by a person:
+
+1. Choose the retention period, and deploy it (`eval_gate.days`). It cannot be shortened once locked.
+2. Run, with an identity that may change the bucket:
+
+   ```bash
+   PROJECT=your-project-id NAME=llmgw DAYS=365 CONFIRM=lock-your-project-id-llmgw-evidence clouds/gcp/scripts/lock_evidence.sh
+   ```
+
+   It refuses under GitHub Actions or another CI, unless `DAYS` equals the bucket's current period, and without the
+   confirmation.
+
+What Cloud Storage guarantees once the policy is locked (Google's Bucket Lock documentation): the policy cannot be
+removed and its period cannot be reduced, though it can be increased; no object can be deleted or replaced before it has
+been kept for the period; the bucket cannot be deleted until every object in it has met the period; the lock cannot be
+undone. Nothing more is claimed here.
 
 ## Old spend records (`spend_log_days`)
 
