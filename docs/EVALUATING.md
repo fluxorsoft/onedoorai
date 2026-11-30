@@ -11,6 +11,8 @@ Institute; OneDoorAI is not affiliated with it.
 - [A judge with its own key](#a-judge-with-its-own-key)
 - [The plain OpenAI-compatible fallback](#the-plain-openai-compatible-fallback)
 - [Task ids: X-Task-Id](#task-ids-x-task-id)
+- [One id per sample: the onedoorai[inspect] plug-in](#one-id-per-sample-the-onedoorainspect-plug-in)
+- [Prices from the catalogue, without MODEL_INFO_ON](#prices-from-the-catalogue-without-model_info_on)
 - [Refusals in an evaluation](#refusals-in-an-evaluation)
 - [Free tiers: the candidate and the judge share limits](#free-tiers-the-candidate-and-the-judge-share-limits)
 - [Model Armor notes](#model-armor-notes)
@@ -103,6 +105,51 @@ inspect eval my_task.py --model litellm-proxy/support-chat -M model_info=false -
 
 The run's calls, the judge's included, are then one `task` in the usage records and, with the switch on, in LiteLLM's
 spend logs.
+
+## One id per sample: the onedoorai[inspect] plug-in
+
+Since 1.1.3. Install the plug-in where Inspect runs, and every model call of every sample carries its own id, with no
+change to the task and no import:
+
+```bash
+pip install "onedoorai[inspect]"
+INSPECT_REQUIRED_HOOKS=onedoorai/onedoorai_correlation \
+  inspect eval my_task.py --model litellm-proxy/support-chat -M model_info=false \
+  --model-role "grader={model: litellm-proxy/eval-judge, model_args: {api_key: $JUDGE_KEY, model_info: false}}"
+```
+
+- The id is `<eval id>.<sample uuid>` (at most 45 characters; an eval id longer than 22 characters is cut, so the
+  sample's uuid stays whole). It is sent as `X-Task-Id` on the solver's calls, a grader role's calls, a scorer's own
+  calls and every retry, and kept in the sample's store in the `.eval` log (`onedoorai_cid`).
+- Join a sample to its usage records with `task = "<log.eval.eval_id>.<sample.uuid>"`. Expect at least the sample's
+  model calls: extra rows are retries (`ok: false`) and earlier attempts of a retried sample.
+- `INSPECT_REQUIRED_HOOKS` makes Inspect refuse to start a run without the plug-in, so no run is untagged by mistake.
+  `ONEDOORAI_INSPECT_TAG=off` turns the plug-in off for a run.
+- It uses Inspect's public hooks only, and is tested with `inspect_ai` 0.3.292; the extra allows 0.3.292 up to, not
+  including, 0.3.300.
+
+## Prices from the catalogue, without MODEL_INFO_ON
+
+Since 1.1.3. Where the door does not serve model facts, a Python run can register them from the catalogue, so its
+`.eval` log carries cost. A catalogue model may say its price (schema 3, USD per million tokens):
+
+```yaml
+models:
+  gemini-3.5-flash:
+    price: {input: 0.30, output: 2.50}
+    context_length: 1048576
+```
+
+```python
+import yaml
+from onedoorai.inspect import facts
+
+catalogue = yaml.safe_load(open("settings/catalogue.yaml"))
+team = yaml.safe_load(open("settings/teams/support.yaml"))
+facts.register(catalogue, "support", team)   # litellm-proxy/support-chat now has the catalogue's prices
+```
+
+A model with no price in the catalogue is left as it was (no cost in the log); nothing is guessed.
 
 ## Refusals in an evaluation
 

@@ -20,6 +20,12 @@ dependencies = []
 
 [project.optional-dependencies]
 litellm = ["litellm>=1.108.15"]
+# the Inspect plug-in: tested with inspect_ai 0.3.292; a newer Inspect is allowed only after the plug-in's tests pass on it
+inspect = ["inspect_ai>=0.3.292,<0.3.300"]
+
+# Inspect loads every module named here at start-up, so its runs are tagged without an import in the task
+[project.entry-points.inspect_ai]
+onedoorai = "onedoorai.inspect._registry"
 
 [project.scripts]
 onedoorai = "onedoorai.cli:main"

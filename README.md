@@ -58,6 +58,11 @@ except for the fixes below.
   cost and seconds, and LiteLLM's name for the error (`RateLimitError`, not `VertexAIError`).
 - **The usage record names a refusal's filters** in a new field, `filters` (for example `["sdp"]`); null for every other
   call ([the contract](docs/CONTRACT.md#6-the-usage-record)).
+- **The Inspect plug-in, `pip install "onedoorai[inspect]"`**: every model call of an Inspect sample (the judge's too)
+  carries the sample's own id as `X-Task-Id`, so each sample's usage records and cost join its `.eval` log. Loaded by
+  Inspect itself; `INSPECT_REQUIRED_HOOKS=onedoorai/onedoorai_correlation` refuses a run without it. And
+  `onedoorai.inspect.facts` gives Inspect the catalogue's prices where the door does not serve model facts
+  ([evaluating with Inspect](docs/EVALUATING.md#one-id-per-sample-the-onedoorainspect-plug-in)).
 
 ## New in 1.1.2
 

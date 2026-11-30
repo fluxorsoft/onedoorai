@@ -29,6 +29,12 @@ jobs:
           python3 -m venv /tmp/w && /tmp/w/bin/pip install -q dist/onedoorai-*.whl
           /tmp/w/bin/onedoorai --version
           ! /tmp/w/bin/onedoorai admin 2> err.txt && grep -q "address is needed" err.txt
+      - name: The Inspect plug-in tags every call of a sample (onedoorai[inspect], a pretend door)
+        run: |
+          python3 -m venv /tmp/i && /tmp/i/bin/pip install -q "$(ls dist/onedoorai-*.whl)[inspect]" openai==3.60.0 pyyaml==6.0.2
+          /tmp/i/bin/python -c "from importlib.metadata import entry_points as e; assert [x.value for x in e(group='inspect_ai') if x.name == 'onedoorai'] == ['onedoorai.inspect._registry']"
+          /tmp/i/bin/python -m unittest -v tests.test_inspect 2>&1 | tee inspect.txt
+          grep -q "^OK" inspect.txt && ! grep -q "skipped" inspect.txt
       - name: Python and shell are well formed
         run: |
           python3 -m compileall -q src gateways apps
