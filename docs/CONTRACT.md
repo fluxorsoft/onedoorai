@@ -14,6 +14,7 @@ One address. Every request carries the team's key as `Authorization: Bearer <key
 | `POST /v1/chat/completions` | OpenAI chat format: text messages, the app's own functions as tools | OpenAI chat format, whole or streamed |
 | `POST /v1/embeddings` | OpenAI embeddings format, text input | OpenAI embeddings format |
 | `GET /v1/models` | none | The team's models only |
+| `GET /v1/model/info` | none | Only where the platform turns it on (`MODEL_INFO_ON=1`, the apps' door only): the key's models and their facts for evaluators (section 9) |
 
 The developers' door (docs/DEVELOPERS.md) adds `POST /v1/responses`, `POST /v1beta/models/{model}:streamGenerateContent`
 (`?alt=sse` only) and `:generateContent`, and `GET /key/info` (the asking key's own spend). When tool servers are listed,
@@ -31,7 +32,7 @@ them.
 |---|---|---|---|
 | 400 | a field or a shape that is not allowed | `not allowed` | fix the request |
 | 400 | too long to be checked whole | `can be checked` | send less |
-| 400 | refused by the safety check | `blocked` | show the reason; not retry |
+| 400 | refused by the safety check | `blocked`, then the guardrail and what matched (section 3) | show the reason; not retry |
 | 401 | unknown or expired key | | check its key |
 | 403 | a model the team may not use | | check the model name |
 | 422 | the budget is spent | `budget` | stop |
@@ -46,6 +47,19 @@ is a JSON-RPC error whose message starts `refused:`.
 Every message the caller sends (all roles, tool calls and results, the tools and the response format), embeddings input, and
 every answer (text, tool calls and reasoning, whole or streamed) is checked before it goes on. A request too long to be
 checked whole is refused. If the check cannot run, or did not run fully, the call is refused.
+
+A refusal names the guardrail and the filters that matched, or why the check did not count, in brackets after the
+words `blocked by`; never the words that matched:
+
+```
+Content blocked by Model Armor (modelarmor: sdp, pi_and_jailbreak)
+Response blocked by Model Armor (modelarmor: rai.dangerous)
+Content blocked by Model Armor (modelarmor: a filter was not run)
+```
+
+Model Armor's filters are named `rai` (with its category, as `rai.dangerous`, `rai.harassment`, ...), `sdp`,
+`pi_and_jailbreak`, `malicious_uris`, `csam` and `virus_scan`. An evaluation can count refusals by filter from these
+names; an app should show the message and not parse more than the word `blocked`.
 
 Proven by `gateways/litellm/gateway/tests/integration` for LiteLLM, against a pretend safety service, on every change.
 
@@ -76,7 +90,7 @@ One line per call, `message: "llm usage"`, field `llm_usage`. Never the question
 | Field | Since | Meaning |
 |---|---|---|
 | `schema` | 2 | the record's version |
-| `cloud`, `gateway`, `door` | 2 | where it ran: `gcp`, `litellm`, and `apps` or `developers` |
+| `cloud`, `gateway`, `door` | 2 | where it ran: the deployment's `GATEWAY_CLOUD` (`gcp` when not set; `local` in `local/compose.yaml`), `litellm`, and `apps` or `developers` |
 | `task` | 2 | the task id from `X-Task-Id`, when given; never used for access |
 | `agent`, `acting_for` | 2 | the agent that called, and the person it acted for (from a signed token only) |
 | `tool`, `tool_server` | 2 | for a tool-server call: the tool and its server |
@@ -88,13 +102,36 @@ One line per call, `message: "llm usage"`, field `llm_usage`. Never the question
 
 A reader of version 1 ignores the newer fields.
 
+A failed call has one record (`ok: false`), whole or streamed, including a call the provider refused (a 429 when it is
+over its limit). A refusal by the safety check is recorded as before.
+
 ## 7. What the filter tells the gateway
 
 The request filter passes what it established to the gateway as `x-onedoor-task`, `x-onedoor-agent` and
 `x-onedoor-acting-for` headers. Callers cannot set them: the filter drops every header it does not know. The usage record
 reads them, on every path; no request body is changed.
 
+Where the platform turns it on (`TASK_IN_SPEND_LOGS=1`), the filter also sets `x-litellm-spend-logs-metadata:
+{"task": "<X-Task-Id>"}` when the caller sent a task id, so the id lands in LiteLLM's own spend logs too
+(`metadata.spend_logs_metadata.task`). A caller's own `x-litellm-*` headers are still dropped; the body is not changed.
+
 ## 8. Settings versions
 
 `settings/catalogue.yaml` may say `schema: N`. The gateway refuses settings newer than it reads, and names the version it
 needs. Every field added since schema 1 has a default that equals the older behaviour, so older settings keep planning unchanged.
+
+## 9. Model facts for evaluators
+
+Evaluation tools such as Inspect read `GET /v1/model/info` for each model's context window and prices, and record cost
+from them. LiteLLM's own answer holds far more (providers' addresses, places, settings), so the door never passes it on.
+Where the platform turns it on (`MODEL_INFO_ON=1`, the apps' door only; off by default), the filter passes the request to
+LiteLLM, which lists only the calling key's models, and answers with each model's alias and these facts only:
+
+`base_model`, `max_input_tokens`, `max_output_tokens`, `input_cost_per_token`, `output_cost_per_token`,
+`cache_read_input_token_cost`, `cache_creation_input_token_cost`, `supports_reasoning`, `supports_function_calling`,
+`supports_vision`, `supports_response_schema`, `mode`.
+
+`base_model` is the operator's, or the provider's model id when it is a plain `<provider>/<model>` (never a path that
+could hold a project or a place). Without a key the answer is `401`; a query string (`?litellm_model_id=`) is refused;
+any other error is the status with `model facts are not available`. `/model/info`, `/key/info` and `/team/info` stay
+closed.
