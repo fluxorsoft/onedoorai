@@ -1,0 +1,115 @@
+"""Adapter levels: adapters/<kind>/<name>/level.yaml, the record of each adapter's live tests.
+
+  certified   a live pass for this release (the mark goes with a release whose live test failed or did not run)
+  tested      a live pass for some release (the docs show its date and release)
+  community   conformance tests with pretend services only (every adapter here passes them on every change)
+
+The level is never typed by hand: it follows from the records, and `check` fails when a file says more than its records
+show. Records are added only from a live run's results, by `record`:
+
+  python3 scripts/levels.py check [--release 1.1.3]
+  python3 scripts/levels.py record --results live-results.json
+
+live-results.json, written by the live test run (never by hand):
+  {"live": true, "release": "1.1.3", "date": "2026-12-15", "region": "europe-west1", "run": "<the run's URL>",
+   "adapters": [{"kind": "guardrail", "name": "model-armor", "test": "live/test_model_armor.py", "result": "pass"}]}
+
+A results file without "live": true, a run, a release, or with a result other than pass or fail is refused.
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+KINDS = ("model_provider", "guardrail", "identity", "cost_sink", "evidence_store")
+
+
+def files(root=ROOT):
+    return sorted((root / "adapters").glob("*/*/level.yaml"))
+
+
+def read(path):
+    import yaml
+
+    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+
+
+def write(path, value):
+    lines = [f"# {path.parent.parent.name}/{path.parent.name}: written by scripts/levels.py from live results; never by hand",
+             f"level: {value['level']}", "records:" + ("" if value["records"] else " []")]
+    for r in value["records"]:
+        lines.append("  - " + json.dumps(r, separators=(", ", ": ")))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def level(records, release):
+    passes = [r for r in records if r.get("result") == "pass"]
+    if release and any(r.get("release") == release for r in passes) and not any(
+            r.get("release") == release and r.get("result") == "fail" for r in records):
+        return "certified"
+    return "tested" if passes else "community"
+
+
+def check(release=None, root=ROOT):
+    """Every built-in adapter has its file, and each file's level follows from its records: for `release` when given (the
+    publish workflow passes the tag, so nothing is Certified for a release without its own live pass), else for the
+    newest release in its records."""
+    problems = []
+    found = {(p.parent.parent.name, p.parent.name) for p in files(root)}
+    sys.path.insert(0, str(root / "src"))
+    from onedoorai.core.adapters import BUILT_IN
+
+    for kind, names in BUILT_IN.items():
+        for name in names:
+            if (kind, name) not in found:
+                problems.append(f"adapters/{kind}/{name}/level.yaml is missing")
+    for p in files(root):
+        v = read(p)
+        records = v.get("records") or []
+        for_release = release or (records[-1].get("release") if records else None)
+        want = level(records, for_release)
+        if v.get("level") != want:
+            problems.append(f"{p.relative_to(root).as_posix()}: says '{v.get('level')}', its records show '{want}' for {for_release}")
+    return problems
+
+
+def record(results, root=ROOT):
+    if results.get("live") is not True or not results.get("run") or not results.get("release"):
+        raise ValueError("not a live run's results: live: true, run and release are needed")
+    done = []
+    for a in results.get("adapters") or []:
+        if a.get("result") not in ("pass", "fail") or a.get("kind") not in KINDS:
+            raise ValueError(f"not a result: {a}")
+        path = root / "adapters" / a["kind"] / a["name"] / "level.yaml"
+        if not path.exists():
+            raise ValueError(f"{path} does not exist")
+        v = read(path)
+        records = list(v.get("records") or [])
+        records.append({"release": results["release"], "date": results.get("date"), "result": a["result"],
+                        "test": a.get("test"), "region": results.get("region"), "run": results["run"]})
+        write(path, {"level": level(records, results["release"]), "records": records})
+        done.append(path)
+    return done
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="levels.py")
+    sub = p.add_subparsers(dest="command", required=True)
+    c = sub.add_parser("check")
+    c.add_argument("--release")
+    r = sub.add_parser("record")
+    r.add_argument("--results", required=True)
+    a = p.parse_args(argv)
+    if a.command == "check":
+        problems = check(a.release)
+        for x in problems:
+            print(x, file=sys.stderr)
+        return 1 if problems else 0
+    for path in record(json.loads(Path(a.results).read_text(encoding="utf-8"))):
+        print(path.relative_to(ROOT).as_posix())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,37 @@
+# Records a live run's adapter results in adapters/<kind>/<name>/level.yaml, through a pull request. Run by hand in the
+# release procedure, after the live tests, with the results file the live run wrote (never written by hand):
+# scripts/levels.py refuses anything that is not a live run's results. publish.yml then refuses a release in which an
+# adapter is called Certified without its own live pass.
+name: levels
+on:
+  workflow_dispatch:
+    inputs:
+      results:
+        description: "The live run's results file in this repository, for example live/results/1.1.3.json"
+        type: string
+        required: true
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Record the results and open a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: ${{ inputs.results }}
+        run: |
+          python3 -m pip install -q pyyaml==6.0.2
+          release="$(jq -r .release "$RESULTS")"
+          python3 scripts/levels.py record --results "$RESULTS"
+          python3 scripts/levels.py check --release "$release"
+          git checkout -b "levels/$release-$GITHUB_RUN_ID"
+          git add adapters
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Adapter levels: live results for $release"
+          git push origin "levels/$release-$GITHUB_RUN_ID"
+          gh pr create --base "${GITHUB_REF_NAME}" --title "Adapter levels: live results for $release" \
+            --body "Recorded from $RESULTS by scripts/levels.py (live run: $(jq -r .run "$RESULTS"))."

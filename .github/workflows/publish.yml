@@ -49,6 +49,10 @@ jobs:
           tag="${GITHUB_REF_NAME#v}"
           version="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/onedoorai/__init__.py)"
           [ "$tag" = "$version" ] || { echo "::error::tag $GITHUB_REF_NAME, but onedoorai's version is $version"; exit 1; }
+      - name: Nothing is called Certified without a live pass for this release
+        run: |
+          python3 -m pip install -q pyyaml==6.0.2
+          python3 scripts/levels.py check --release "${GITHUB_REF_NAME#v}"
       - name: Build
         run: |
           python3 -m pip install -q build==1.3.0 twine==6.2.0
