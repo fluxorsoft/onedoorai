@@ -13,7 +13,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+# last, not first: with the plug-in installed, Inspect names its hook after the installed package (onedoorai/...)
+sys.path.append(str(Path(__file__).resolve().parents[1] / "src"))
 
 try:
     import inspect_ai  # noqa: F401
