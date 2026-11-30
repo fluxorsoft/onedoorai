@@ -45,6 +45,11 @@ inspect eval my_task.py --model litellm-proxy/support-chat
 Inspect also asks for `/key/info` and `/team/info`; the apps' door keeps them closed and Inspect prints a warning, which
 is harmless.
 
+Inspect also needs each model's context window. LiteLLM knows it for the models in its own list (Gemini, for example); for
+a model it does not know, give the deployment `model_info: {max_input_tokens: ..., max_output_tokens: ...}`, as the local
+Compose's pretend models have. Without it Inspect stops before the first call with `No model info (context window) for
+LiteLLM proxy model '<alias>'`; `-M require_model_info=false` runs it anyway.
+
 In the local Compose (`local/compose.yaml`), add `MODEL_INFO_ON: "1"` to the `gateway` service's environment. Both
 switches on this page are environment settings of the gateway; the Google Cloud Terraform in 1.1.2 does not set them, so
 there keep `-M model_info=false`.

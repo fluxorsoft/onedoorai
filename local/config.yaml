@@ -8,6 +8,7 @@ model_list:
       input_cost_per_token: 0.0001
       output_cost_per_token: 0.0002
       order: 1
+    model_info: {max_input_tokens: 32768, max_output_tokens: 4096}  # a context window, for evaluators (docs/EVALUATING.md)
   - model_name: support-chat
     litellm_params:
       model: openai/pretend-b
@@ -15,6 +16,7 @@ model_list:
       mock_response: "Pretend model B says hello from the second place."
       input_cost_per_token: 0.0001
       output_cost_per_token: 0.0002
+    model_info: {max_input_tokens: 32768, max_output_tokens: 4096}
 
 litellm_settings:
   callbacks: [usage.usage]         # the usage record, one line per call in the gateway's log (never the words)
