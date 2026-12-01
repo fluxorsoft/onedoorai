@@ -20,6 +20,7 @@ echo "$*" >> "$FAKE_LOG"
 case "$*" in
   *"providers describe"*) [ -n "${FAKE_CONDITION:-}" ] || exit 1; echo "$FAKE_CONDITION" ;;
   *"projects describe"*) echo 123456789012 ;;
+  *"remove-iam-policy-binding"*) [ -z "${FAKE_REMOVE_FAILS:-}" ] || exit 1 ;;
 esac
 exit 0
 """
@@ -72,6 +73,45 @@ class ProviderTest(unittest.TestCase):
         code, out, calls = self.bootstrap(FAKE_CONDITION=old, GITHUB_ENVIRONMENT="")
         [moved] = [c for c in calls if "update-oidc" in c]
         self.assertIn("--attribute-condition=assertion.repository == 'example-org/onboarding' && assertion.ref == 'refs/heads/main'", moved)
+
+    OLD = "assertion.repository == 'example-org/old-onboarding' && assertion.environment == 'gateway'"
+    OLD_MEMBER = ("--member=principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/"
+                  "llmgw-github/attribute.repository/example-org/old-onboarding")
+
+    def removals(self):
+        return [c for c in self.log.read_text().splitlines() if "remove-iam-policy-binding" in c]
+
+    def test_by_default_the_old_binding_is_kept_and_the_command_to_remove_it_is_given(self):
+        code, out, _ = self.bootstrap(FAKE_CONDITION=self.OLD)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.removals(), [])
+        self.assertIn("is inert", out)
+        self.assertIn("REMOVE_OLD_BINDING=1", out)
+        self.assertIn(self.OLD_MEMBER, out)
+
+    def test_remove_old_binding_removes_only_the_old_repositorys_binding(self):
+        code, out, _ = self.bootstrap(FAKE_CONDITION=self.OLD, REMOVE_OLD_BINDING="1")
+        self.assertEqual(code, 0, out)
+        [removed] = self.removals()
+        self.assertIn("service-accounts remove-iam-policy-binding llmgw-github@your-project-id.iam.gserviceaccount.com", removed)
+        self.assertIn("--role=roles/iam.workloadIdentityUser", removed)
+        self.assertTrue(removed.endswith(self.OLD_MEMBER), removed)
+        self.assertIn("Removed the deployer's binding for example-org/old-onboarding", out)
+        # the new repository's binding is still added
+        adds = [c for c in self.log.read_text().splitlines() if "add-iam-policy-binding llmgw-github@" in c]
+        self.assertTrue(any(c.endswith("attribute.repository/example-org/onboarding") for c in adds), adds)
+
+    def test_remove_old_binding_does_nothing_when_the_repository_did_not_move(self):
+        for current in (self.WANT, "assertion.repository == 'example-org/onboarding' && assertion.ref == 'refs/heads/main'"):
+            code, out, _ = self.bootstrap(FAKE_CONDITION=current, REMOVE_OLD_BINDING="1")
+            self.assertEqual(code, 0, out)
+            self.assertEqual(self.removals(), [])
+
+    def test_a_binding_that_cannot_be_removed_does_not_stop_the_bootstrap(self):
+        code, out, _ = self.bootstrap(FAKE_CONDITION=self.OLD, REMOVE_OLD_BINDING="1", FAKE_REMOVE_FAILS="1")
+        self.assertEqual(code, 0, out)
+        self.assertIn("No binding for example-org/old-onboarding was removed", out)
+        self.assertIn("GCP_PROVIDER=", out)
 
 
 if __name__ == "__main__":

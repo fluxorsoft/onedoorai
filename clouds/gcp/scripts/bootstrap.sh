@@ -2,7 +2,9 @@
 # Once per gateway project, by someone who owns it and the team projects: APIs, the Terraform state bucket, the image
 # repository, and a keyless identity for GitHub Actions that only this repository's "gateway" environment can use.
 #   PROJECT=... TEAM_PROJECTS="a b" GITHUB_REPO=owner/repo REGION=europe-west2 [CMEK=1] [VPC_SC_POLICY=accessPolicies/N] \
-#     clouds/gcp/scripts/bootstrap.sh
+#     [REMOVE_OLD_BINDING=1] clouds/gcp/scripts/bootstrap.sh
+# REMOVE_OLD_BINDING=1: when the provider moves to another repository, also remove the deployer's binding for the old one
+# (off by default: the old binding is then left, inert, and the run says so)
 set -euo pipefail
 : "${PROJECT:?}" "${TEAM_PROJECTS:?}" "${GITHUB_REPO:?}" "${REGION:=europe-west2}" "${NAME:=llmgw}" "${REPO_LOCATION:=europe}"
 : "${GITHUB_ENVIRONMENT=gateway}" # set it empty for none (private repositories on GitHub Free have no environments)
@@ -49,6 +51,23 @@ if current="$(g iam workload-identity-pools providers describe github --workload
       --attribute-condition="$condition" --format=none
     echo "Jobs of any other repository are refused from now on. The deployer's binding for another repository (by its" >&2
     echo "attribute.repository) is inert, as the provider refuses that repository's tokens; remove it when you wish." >&2
+    old_repo="$(sed -n "s/^assertion\.repository == '\([^']*\)'.*/\1/p" <<< "$current")"
+    if [ -n "$old_repo" ] && [ "$old_repo" != "$GITHUB_REPO" ]; then
+      if [ "${REMOVE_OLD_BINDING:-0}" = 1 ]; then
+        # opt in: the old repository's binding goes too (the provider already refuses its tokens; this removes the grant)
+        if g iam service-accounts remove-iam-policy-binding "$deployer" --role=roles/iam.workloadIdentityUser --format=none \
+          --member="principalSet://iam.googleapis.com/projects/$number/locations/global/workloadIdentityPools/$NAME-github/attribute.repository/$old_repo"; then
+          echo "Removed the deployer's binding for $old_repo." >&2
+        else
+          echo "No binding for $old_repo was removed (there may be none)." >&2
+        fi
+      else
+        # a later run no longer knows the old repository (the condition has moved), so the command is given here
+        echo "To remove it (REMOVE_OLD_BINDING=1 does it while moving): gcloud iam service-accounts remove-iam-policy-binding" >&2
+        echo "  $deployer --project=$PROJECT --role=roles/iam.workloadIdentityUser" >&2
+        echo "  --member=principalSet://iam.googleapis.com/projects/$number/locations/global/workloadIdentityPools/$NAME-github/attribute.repository/$old_repo" >&2
+      fi
+    fi
   fi
 else
   g iam workload-identity-pools providers create-oidc github --workload-identity-pool="$NAME-github" --location=global \
