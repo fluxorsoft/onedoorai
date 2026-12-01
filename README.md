@@ -61,8 +61,8 @@ Community: conformance tests with pretend services only. The table is written by
 | guardrail | `model-armor` | Certified | 1.1.3 (2026-12-01) |
 | identity | `google` | Certified | 1.1.3 (2026-12-01) |
 | cost_sink | `bigquery` | Certified | 1.1.3 (2026-12-01) |
-| cost_sink | `postgres` | Community | none |
-| evidence_store | `files` | Community | none |
+| cost_sink | `postgres` | Certified | 1.1.4 (2026-12-01) |
+| evidence_store | `files` | Certified | 1.1.4 (2026-12-01) |
 | evidence_store | `gcs` | Certified | 1.1.3 (2026-12-01) |
 <!-- adapter-levels:end -->
 

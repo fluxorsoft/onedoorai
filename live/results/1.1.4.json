@@ -1,0 +1,21 @@
+{
+ "live": true,
+ "release": "1.1.4",
+ "date": "2026-12-01",
+ "region": "europe-west2",
+ "run": "live acceptance of 1.1.4, open edition, 1 December 2026: reference VM (Compose, gateway COST_SINK=postgres under postgres.sql roles, the gate with --store files), live/test_open_adapters.py",
+ "adapters": [
+  {
+   "kind": "cost_sink",
+   "name": "postgres",
+   "test": "live/test_open_adapters.py",
+   "result": "pass"
+  },
+  {
+   "kind": "evidence_store",
+   "name": "files",
+   "test": "live/test_open_adapters.py",
+   "result": "pass"
+  }
+ ]
+}
