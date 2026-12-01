@@ -13,6 +13,12 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres: # the postgres cost sink's conformance tests run against a real PostgreSQL
+        image: postgres:16-alpine
+        env: {POSTGRES_PASSWORD: ci, POSTGRES_DB: usage}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
@@ -25,9 +31,10 @@ jobs:
           python3 -m unittest discover -s gateways/litellm/gateway/tests
       - name: The key step, the evidence, and the adapters' conformance (pretend services)
         run: |
-          python3 -m pip install -q google-auth==2.40.3 cryptography==50.0.2
-          python3 -m unittest discover -s tests 2>&1 | tee unit.txt
+          python3 -m pip install -q google-auth==2.40.3 cryptography==50.0.2 "psycopg[binary]==3.3.9"
+          ONEDOORAI_TEST_PG=postgresql://postgres:ci@127.0.0.1:5432/usage python3 -m unittest discover -v -s tests 2>&1 | tee unit.txt
           grep -q "^OK" unit.txt && ! grep -q "^FAILED (" unit.txt && ! grep -q "google-auth and cryptography are not installed" unit.txt
+          ! grep -q "ONEDOORAI_TEST_PG (a PostgreSQL to test against) is not set" unit.txt
           python3 scripts/levels.py check
       - name: The onedoorai package builds, installs and runs
         run: |
@@ -113,6 +120,8 @@ jobs:
       - name: Agents' Google identities
         run: |
           docker run --rm -e PYTHONPATH=/w/src -v "$PWD:/w" --entrypoint /app/.venv/bin/python gateway:test             /w/gateways/litellm/gateway/tests/integration/test_identity.py
+      - name: The gateway image can write to the postgres cost sink (psycopg comes with LiteLLM)
+        run: docker run --rm -e PYTHONPATH=/w/src -v "$PWD:/w" --entrypoint /app/.venv/bin/python gateway:test -c "import psycopg; from onedoorai.core.adapters import load; load('cost_sink', 'postgres', dsn='postgresql://x')"
       - name: The usage record names the tool
         run: |
           docker run --rm -e PYTHONPATH=/w/src -v "$PWD:/w" --entrypoint /app/.venv/bin/python gateway:test             /w/gateways/litellm/gateway/tests/integration/test_usage_record.py
