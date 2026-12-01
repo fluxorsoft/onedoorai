@@ -215,7 +215,7 @@ a.help:hover { border-color: var(--link); }
 .help-section { scroll-margin-top: 12px; border-top: 1px solid var(--line); margin-top: 28px; padding-top: 4px; }
 .help-page h3 { font: 600 1rem var(--font-display); margin: 22px 0 6px; scroll-margin-top: 12px; }
 .help-page dt, .help-page h3 { scroll-margin-top: 12px; }
-.help-page :target { background: var(--warn-bg); border-radius: 6px; }
+.help-page dt:target, .help-page h3:target { background: var(--warn-bg); border-radius: 6px; }
 .toc ol { margin: 8px 0 0; padding-left: 1.3rem; columns: 2 18rem; }
 .toc li { margin: 2px 0; }
 dl.glossary, dl.faq { margin: 0; }
@@ -227,8 +227,8 @@ ol.flow li { position: relative; background: var(--surface); border: 1px solid v
   border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
 ol.flow li b { font-family: var(--font-display); }
 ol.flow li span { color: var(--mute); font-size: 0.9rem; }
-ol.flow li:not(:last-child)::after { content: "\2192"; position: absolute; right: -15px; top: 50%; transform: translateY(-50%);
-  color: var(--amber); font-weight: 700; }
+/* the steps are numbered; on a phone, one under another, an arrow joins them */
 @media (max-width: 640px) {
-  ol.flow li:not(:last-child)::after { content: "\2193"; right: auto; left: 50%; top: auto; bottom: -21px; transform: translateX(-50%); }
+  ol.flow li:not(:last-child)::after { content: "\2193"; position: absolute; left: 50%; bottom: -21px; transform: translateX(-50%);
+    color: var(--amber); font-weight: 700; }
 }

@@ -79,7 +79,15 @@ except for the fixes below. LiteLLM stays at 1.110.3.
   Proxy on Google Cloud (platform setting `dashboard`, off by default: Cloud Run in the primary region, behind the
   internal load balancer, a read-only service account), an OIDC proxy elsewhere (`docker compose --profile dashboard`),
   or none on your own machine (loopback only). New image `ghcr.io/fluxorsoft/onedoorai/dashboard`, signed like the
-  others ([what it costs](docs/OPERATIONS.md#what-the-dashboard-costs)).
+  others ([what it costs](docs/OPERATIONS.md#what-the-dashboard-costs)). It has plain-words help on every page, works
+  on a phone, and is written for any cloud. With demo data:
+
+  | | |
+  |---|---|
+  | ![The catalogue: each team's aliases and models with their cloud, status, evidence state, latest verdict, owner and review date](docs/images/dashboard/catalogue.png) | ![One eval run: the model, judge, guardrail, keys, versions, settings commit, cost split, evidence location and each sample's score](docs/images/dashboard/run.png) |
+  | ![The guardrail scorecard: attacks stopped and false refusals per team, their trend, and the refusals at the door](docs/images/dashboard/guardrails.png) | ![The eval runs on a phone: one card per run with its cloud, status, scores and cost](docs/images/dashboard/phone-runs.png) |
+
+  Every page, one line each: [the dashboard's pictures](docs/DASHBOARD.md#pictures).
 - **A PostgreSQL cost sink and a files evidence store**, for the open edition: adapters `postgres` and `files`
   (Community level until tested live). `COST_SINK=postgres` (off by default) makes the gateway also write each usage
   record to PostgreSQL, on a background thread, so the database never holds up or fails a call

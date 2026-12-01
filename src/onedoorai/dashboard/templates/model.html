@@ -9,7 +9,7 @@
 <div class="scroll"><table>
 <tr><th>When</th><th>Status</th><th>Type</th><th>Trigger</th><th>Model</th><th>Suite digest</th><th>Evidence</th><th>Why</th></tr>
 {% for s in m.summaries | reverse %}
-<tr><td>{{ s.when | when }}</td><td>{{ tag(s.status) }}{% if s.failure_category %} <span class="mute">{{ s.failure_category }}</span>{% endif %}</td>
+<tr><td class="d">{{ s.when | when }}</td><td>{{ tag(s.status) }}{% if s.failure_category %} <span class="mute">{{ s.failure_category }}</span>{% endif %}</td>
 <td>{{ s.evaluation_type }}</td><td>{{ s.trigger }}</td><td>{{ s.model }}</td><td><code>{{ s.suite_digest | short(19) }}</code></td>
 <td><code>{{ s.evidence }}</code></td><td>{{ s.why or "" }}</td></tr>
 {% endfor %}
@@ -17,6 +17,6 @@
 <h2>Runs in the evidence store</h2>
 {% if not m.evidence %}<p class="note">None.</p>{% else %}
 <div class="scroll"><table><tr><th>Run</th><th>Status</th><th>When</th><th>Evidence</th></tr>
-{% for e in m.evidence %}<tr><td><a href="/runs?subject={{ e.alias }}"><code>{{ e.run_id }}</code></a></td><td>{{ tag((e.doc or {}).status) }}</td><td>{{ (e.doc or {}).when | when }}</td><td><code>{{ e.evidence }}</code></td></tr>{% endfor %}
+{% for e in m.evidence %}<tr><td><a href="/runs?subject={{ e.alias }}"><code>{{ e.run_id }}</code></a></td><td>{{ tag((e.doc or {}).status) }}</td><td class="d">{{ (e.doc or {}).when | when }}</td><td><code>{{ e.evidence }}</code></td></tr>{% endfor %}
 </table></div>{% endif %}
 {% endblock %}

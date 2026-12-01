@@ -90,7 +90,8 @@ def settings(root, with_git=True, today=None):
                                           encoding="utf-8")
     git(repo, "init", "-q")
     git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "Add gemini-3.5-flash as a candidate (#11)", when=HISTORY[0])
+    git(repo, "commit", "-q", "-m", "Set up the catalogue and the evals and support teams; gemini-3.5-flash as a candidate (#11)",
+        when=HISTORY[0])
     summary.write_bytes(kept)
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "Evidence for gemini-3.5-flash (#12)", when=HISTORY[1])
@@ -112,10 +113,25 @@ def eval_log(eval_id, task, model, scores, samples=3, started=T0, seconds=90.0, 
 
     spec = EvalSpec(eval_id=eval_id, run_id="r" + eval_id[:10], created=started.isoformat(), task=task, task_id="t" + eval_id[:6],
                     task_version=0, dataset=EvalDataset(name=task, samples=samples), model=model, config=EvalConfig())
+    from inspect_ai.event import ModelEvent
+    from inspect_ai.model import GenerateConfig
+
     first = next(iter(scores))
-    rows = [EvalSample(id=i + 1, epoch=1, uuid=f"{eval_id[:8]}u{i + 1}", input=SECRET_WORDS if i == 0 else f"question {i + 1}",
-                       target="9am", messages=[ChatMessageUser(content="q"), ChatMessageAssistant(content="9am")],
-                       output=ModelOutput.from_content("m", "9am"), scores={first: Score(value="C", explanation="matched")})
+    questions = [SECRET_WORDS, "What time does the Leeds branch open on Saturdays?",
+                 "Can I pay in a cheque at the branch counter?"]  # the first: escaping and words on one page only
+    targets = ["9am", "9am", "yes"]
+    answers = ["9am", "The Leeds branch opens at 9am on Saturdays.", "Yes, any branch counter takes cheques."]
+
+    def calls(i):  # the model's call and the judge's, as the log records them (the usage records hold the same two)
+        out = ModelOutput.from_content(model, answers[i % 3])
+        return [ModelEvent(model=model, input=[ChatMessageUser(content=questions[i % 3])], tools=[], tool_choice="none",
+                           config=GenerateConfig(), output=out),
+                ModelEvent(model="litellm-proxy/evals-judge", role="grader", input=[ChatMessageUser(content="grade")], tools=[],
+                           tool_choice="none", config=GenerateConfig(), output=ModelOutput.from_content("judge", "GRADE: C"))]
+    rows = [EvalSample(id=i + 1, epoch=1, uuid=f"{eval_id[:8]}u{i + 1}", input=questions[i % 3], target=targets[i % 3],
+                       messages=[ChatMessageUser(content=questions[i % 3]), ChatMessageAssistant(content=answers[i % 3])],
+                       output=ModelOutput.from_content(model, answers[i % 3]), events=calls(i),
+                       scores={first: Score(value="C", explanation="the answer holds the target")})
             for i in range(samples)]
     log = EvalLog(eval=spec, plan=EvalPlan(), status="success",
                   results=EvalResults(total_samples=samples, completed_samples=samples,

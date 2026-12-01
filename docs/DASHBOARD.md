@@ -5,6 +5,7 @@ approvals and who made them, how the guardrails perform, what quality costs, whi
 sample's calls through the door. It writes nothing: approvals are pull requests, and the settings, the evidence store
 and the cost sink are only read. New in 1.1.4, off by default.
 
+- [Pictures](#pictures)
 - [Pages and the API](#pages-and-the-api)
 - [Where its data comes from](#where-its-data-comes-from)
 - [Sign-in](#sign-in)
@@ -17,6 +18,30 @@ and the cost sink are only read. New in 1.1.4, off by default.
 - [What it costs](#what-it-costs)
 - [Help and the look](#help-and-the-look)
 - [Settings](#settings)
+
+## Pictures
+
+With the demo data (synthetic: example.com people, an example bucket), from `scripts/dashboard_screenshots.py`: a
+1,440 x 900 window, light theme, device scale 2, and a 375 px phone. Run the script again after any change to the
+dashboard's look, before a release.
+
+| Page | Picture |
+|---|---|
+| The catalogue: each alias and model with its cloud, status, evidence state, latest verdict, owner and review date | ![The catalogue page with two tables of aliases and models and their coloured status badges](images/dashboard/catalogue.png) |
+| Eval runs: every run with its cloud, status, scores against thresholds, cost and logs | ![The eval runs page with the filter and a table of runs, an error run's scores in grey](images/dashboard/runs.png) |
+| One run: model, judge, guardrail, keys, versions, commit, cost split, evidence, samples | ![One eval run's details and its samples, each scored "correct (C)"](images/dashboard/run.png) |
+| One sample: its question, target and answer, and its calls through the door | ![One sample's words and the usage records of its two calls](images/dashboard/sample.png) |
+| Approvals: what is waiting, what is approved on which summary, the history in Git | ![The approvals page: a waiting candidate, the approving summary and the pull request history](images/dashboard/approvals.png) |
+| Guardrails: attacks stopped and false refusals per team, with their trend | ![The guardrail scorecard cards per team with a trend line and the refusals at the door](images/dashboard/guardrails.png) |
+| Quality per pound: score and cost per 1,000 samples, Inspect's and the gateway's | ![The quality per pound table with dollars and pounds](images/dashboard/quality.png) |
+| Adapters: each kind with its adapters, their cloud and level | ![Adapter cards per kind with cloud chips and certified or community levels](images/dashboard/adapters.png) |
+| Help: how a model gets approved, in six steps | ![The help page's six numbered steps from proposed to retired](images/dashboard/help.png) |
+| A phone: the runs as cards, and the menu | ![The eval runs on a phone as cards](images/dashboard/phone-runs.png) ![The phone menu open with every page](images/dashboard/phone-menu.png) |
+
+```bash
+pip install playwright pillow && playwright install chromium
+python scripts/dashboard_screenshots.py --server-python <a Python with onedoorai[dashboard] and uvicorn>
+```
 
 ## Pages and the API
 
