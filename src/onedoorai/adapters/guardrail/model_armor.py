@@ -60,6 +60,8 @@ def unavailable_detail(source):
     why), and the type that tells it apart from a match."""
     words = "Response blocked by Model Armor" if source == "model_response" else "Content blocked by Model Armor"
     return {"error": f"{words} ({ADAPTER}: {UNAVAILABLE})", "type": UNAVAILABLE}
+
+
 # Model Armor's filter results, by the key each result carries, and the name a refusal gives the filter
 FILTERS = {"raiFilterResult": "rai", "sdpFilterResult": "sdp", "piAndJailbreakFilterResult": "pi_and_jailbreak",
            "maliciousUriFilterResult": "malicious_uris", "csamFilterFilterResult": "csam",
