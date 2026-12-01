@@ -45,5 +45,5 @@ jobs:
           if [ -d base/settings/teams ] && grep -q 'variable "base_dir"' gw/core/settings/main.tf; then base=(-var base_dir=../../../base/settings); fi
           terraform -chdir=gw/core/settings init -backend=false -input=false > /dev/null
           terraform -chdir=gw/core/settings plan -input=false -no-color -var dir=../../../org/settings "${base[@]}" > plan.txt 2>&1 || { cat plan.txt; exit 1; }
-          grep -A3 "Warning" plan.txt || true
+          grep -A12 "Warning" plan.txt || true  # the whole warning: the stale and rejected models with their dates
           echo "The settings follow every rule." >> "$GITHUB_STEP_SUMMARY"

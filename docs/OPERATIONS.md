@@ -96,6 +96,12 @@ Off by default; since 1.1.3. With `"eval_gate": {"days": 365}` in the platform s
 - **The bot PR.** The workflow copies the run's summaries from the bucket and opens a PR adding them, every outcome (its
   own token; the repository must allow GitHub Actions to open pull requests). Approving a candidate is the next PR,
   `status: approved`.
+- **After an approval.** Keys keep the model list they were made with (as since 1.1). When an approval gives a team a new
+  alias, re-issue that team's keys (the rotation steps, or `rotate.yml` with `now:`; person and agent keys too) or widen
+  them through the admin service (`/key/update` with the team's models); otherwise the new alias is refused at the key
+  (403). An alias that moves to the approved model needs nothing.
+- **The bootstrap.** The eval team's project is a team project: list it in the bootstrap's `TEAM_PROJECTS` (the deployer
+  needs the same rights there as in any team project), also when it is the gateway project itself.
 - **Runs.** `gcloud run jobs execute <name>-config --task-timeout=3600s --update-env-vars="^@^MODE=gate@GATE_ALIASES=candidates@GATE_RUN_ID=<id>"`
   (`GATE_TASKS` for a part of the suites). The job's log has one line per subject, `llm eval gate`, with the status, the
   evaluation type, the trigger and the evidence's address; any outcome but passed fails the job (`config run failed`).

@@ -21,7 +21,10 @@ RUN if [ "$GATE" = on ]; then pip install --no-cache-dir -q "/build[inspect]" op
       && python -c "from importlib.metadata import entry_points as e; assert [x for x in e(group='inspect_ai') if x.name == 'onedoorai']"; \
     fi && rm -rf /build
 WORKDIR /repo/gateways/litellm/config
-RUN terraform init -backend=false -input=false && terraform providers mirror /providers && rm -rf .terraform \
+# the provider downloads from github.com sometimes fail for a moment ("bad response", three times in the live test of
+# 1 December 2026): one more try after a pause
+RUN { terraform init -backend=false -input=false || { sleep 20 && terraform init -backend=false -input=false; }; } \
+    && { terraform providers mirror /providers || { sleep 20 && terraform providers mirror /providers; }; } && rm -rf .terraform \
     && chmod 755 /repo/runner/run.sh && { adduser -D -u 65532 runner 2>/dev/null || useradd -m -u 65532 runner; } && chown -R runner /repo
 USER 65532
 ENV PYTHONPATH=/opt/onedoorai CHECKPOINT_DISABLE=1 TF_IN_AUTOMATION=1 TF_VAR_settings_dir=/repo/settings/current

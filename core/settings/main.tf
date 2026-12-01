@@ -223,7 +223,8 @@ locals {
     model = try(tostring(local.base_teams[tostring(local.base_evals.team)].models[tostring(local.base_evals.judge)].model), null)
   }
   judge_moved    = local.evals != null && local.base_evals != null && jsonencode(local.base_judge) != jsonencode(local.judge_digest)
-  date_moved     = local.evals_changed != null && local.evals_changed != try(tostring(local.base_evals.changed), null)
+  # the date moved in this change, or it is already today's (a second change on the same day; live test, 1 December 2026)
+  date_moved     = local.evals_changed != null && (local.evals_changed != try(tostring(local.base_evals.changed), null) || local.evals_changed == formatdate("YYYY-MM-DD", plantimestamp()))
   base_approved  = [for m, c in try(local.base_catalogue.models, {}) : m if try(c.status, "") == "approved" && length(try(c.suites, [])) > 0]
   base_suites_of = { for m in local.base_approved : m => jsonencode({ for n in try([for n in local.base_catalogue.models[m].suites : tostring(n)], []) : n => try(local.base_evals.suites[n], null) }) }
   base_provider  = { for m, c in try(local.base_catalogue.models, {}) : m => try(tostring(c.provider), "vertex") }

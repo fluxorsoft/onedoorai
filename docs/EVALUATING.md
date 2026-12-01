@@ -339,6 +339,9 @@ repository setting that lets GitHub Actions open pull requests:
    kept, passed or not.
 4. **The approval PR.** Change `status: candidate` to `status: approved` and give the model to teams. `plan.yml` refuses
    it unless the newest verdict for the configuration as it is now is passed. The approver is the PR's reviewer, in Git.
+   A team's existing keys keep the models they were made with: when the approval gives a team a **new** alias (not an
+   alias moved to the approved model), re-issue that team's keys (`rotate.yml` with `now:`) or widen them through the
+   admin service, or its callers are refused the new alias (403).
 5. **A change, and the re-test.** A PR that changes a suite or the judge sets `evals.changed` to the day (`plan.yml`
    refuses it otherwise); it plans with a warning naming each stale model and its deadline, and merges. After the
    deploy, `evals.yml` runs the gate on the stale models with the retest key; the bot PR's passed summaries make them

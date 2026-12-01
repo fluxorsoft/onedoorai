@@ -545,6 +545,27 @@ class LifecycleTest(DoorCase):
         self.assertEqual(code, 0, out)  # an earlier stale_until never shortens the grace period
         self.assertIn(f"serving until {until}, then no longer served", out)
 
+    def test_a_second_change_on_the_same_day_keeps_todays_date(self):
+        folder = settings_folder()
+        self.assertEqual(self.gate(folder), 0)
+        self.commit_summary(folder)
+        set_line(folder, "status: candidate", "status: approved")
+        today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+        set_line(folder, "  judge: judge
+", f'  judge: judge
+  changed: "{today}"
+')  # an earlier change today set it
+        base = Path(tempfile.mkdtemp()) / "base"
+        shutil.copytree(folder, base)
+        set_line(folder, "includes: 1.0", "includes: 0.99")  # a second change today: the date is already today's
+        code, out = self.plan(folder, base)
+        self.assertEqual(code, 0, out)
+        set_line(base, f'changed: "{today}"', 'changed: "2000-01-01"')  # an old date left as it was: still refused
+        set_line(folder, f'changed: "{today}"', 'changed: "2000-01-01"')
+        code, out = self.plan(folder, base)
+        self.assertNotEqual(code, 0)
+        self.assertIn("set evals.changed to today's date", out)
+
     def test_a_new_judge_makes_the_previous_pass_not_count(self):
         folder = settings_folder()
         self.assertEqual(self.gate(folder), 0)
