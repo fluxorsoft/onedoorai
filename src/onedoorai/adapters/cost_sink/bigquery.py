@@ -32,6 +32,7 @@ LIMIT {limit}
 
 class BigQuery:
     name = "bigquery"
+    cloud = "gcp"  # the cloud it belongs to (shown by the dashboard; None: any cloud)
 
     def __init__(self, dataset=None, endpoint=None, http=None, token=None, out=None, limit=100000, max_bytes=None):
         self.dataset = dataset or os.environ.get("USAGE_DATASET")  # project.dataset

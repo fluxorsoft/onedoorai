@@ -23,6 +23,7 @@ Rules the core enforces, whatever the adapter does:
 - Adapters get references (a secret's name, a bucket), never secret values, in their settings.
 """
 import asyncio
+import functools
 import json
 import sys
 from dataclasses import dataclass, field
@@ -169,6 +170,16 @@ def installed(kind):
     found = {n: EntryPoint(n, v, KINDS[kind]) for n, v in BUILT_IN[kind].items()}
     found.update({e.name: e for e in entry_points(group=KINDS[kind])})
     return found
+
+
+@functools.lru_cache(maxsize=256)
+def cloud_of(kind, name):
+    """The cloud an adapter belongs to (its class's `cloud`: "gcp", "aws", "azure" and so on), or None: any cloud, or not
+    known (an adapter that does not say, or cannot be loaded here). Read from the class; nothing is made or called."""
+    try:
+        return getattr(installed(kind)[name].load(), "cloud", None)
+    except Exception:
+        return None
 
 
 def chosen(adapters=None):

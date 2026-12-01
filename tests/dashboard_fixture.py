@@ -24,36 +24,79 @@ SECRET_WORDS = "<script>alert('x')</script> sort code 00-00-00"  # a sample inpu
 
 
 # ---- settings, with a Git history ----------------------------------------------------------------------------------------
-def git(folder, *args):
+TODAY = datetime.date(2026, 12, 1)  # the tests' today (test_dashboard NOW); a demo passes its own (date.today())
+# review dates from today: the retiring model soon (before its replacement's), the judge's in about three months, the
+# others in about nine and twelve months, so the retirement watch's days left are realistic
+REVIEW_IN_DAYS = {"gemini-2.5-flash": 21, "gemini-3.1-flash-lite": 84, "gemini-3.5-flash": 290, "gemini-3.8-flash": 365}
+# the qualification summaries (before the retests in runs()), each naming its own run and evidence
+QUALIFIED = {"gemini-3.5-flash": ("evidence/gemini-3.5-flash", datetime.datetime(2026, 11, 19, 10, 0, tzinfo=UTC), "gemini-3.5-flash"),
+             "support/chat": ("evidence/teams/support/chat", datetime.datetime(2026, 11, 19, 11, 0, tzinfo=UTC), "support-chat")}
+# the settings history: three pull requests, merged on different days by the example approver
+HISTORY = [datetime.datetime(2026, 11, 18, 14, 0, tzinfo=UTC), datetime.datetime(2026, 11, 19, 12, 30, tzinfo=UTC),
+           datetime.datetime(2026, 11, 19, 15, 30, tzinfo=UTC)]
+
+
+def git(folder, *args, when=None):
     env = {"GIT_AUTHOR_NAME": "Example Approver", "GIT_AUTHOR_EMAIL": "approver@example.com",
            "GIT_COMMITTER_NAME": "Example Approver", "GIT_COMMITTER_EMAIL": "approver@example.com",
            "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(folder), "PATH": __import__("os").environ.get("PATH", "")}
+    if when is not None:
+        env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = when.isoformat()
     subprocess.run(["git", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false", *args], cwd=folder, env=env,
                    check=True, capture_output=True)
 
 
-def settings(root, with_git=True):
-    """root/repo/settings: core/settings/testdata/evals, reached in two pull requests (candidate, then approved)."""
+def _demo_dates(folder, today):
+    """The copied settings made believable: review dates relative to today, and each qualification summary renamed to its
+    own time and pointed at its own run in the example evidence bucket (the suites, the judge and the models are as in
+    core/settings/testdata/evals, so every suite digest still holds)."""
+    import re
+
+    cat = folder / "catalogue.yaml"
+    text = cat.read_text(encoding="utf-8")
+    for model, days in REVIEW_IN_DAYS.items():
+        text, n = re.subn(rf'(\n  {re.escape(model)}:[^\n]*\n(?:    .*\n)*?    review_by: )"[0-9-]+"',
+                          lambda m: f'{m.group(1)}"{(today + datetime.timedelta(days=days)).isoformat()}"', text)
+        assert n == 1, model
+    cat.write_text(text, encoding="utf-8")
+    for subject, (rel, when, store_folder) in QUALIFIED.items():
+        old = folder / rel / "20261201T100000Z.json"
+        value = json.loads(old.read_text(encoding="utf-8"))
+        run_id = when.strftime("%Y%m%dT%H%M%SZ") + "-" + "5e" * 6
+        base = f"gs://your-evidence-bucket/evidence/{store_folder}/{run_id}/"  # as the store names a run
+        task = "suites-support_faq" if "/" in subject else "suites-faq"
+        value.update(run_id=run_id, when=when.isoformat(), evidence=base + "evidence.json",
+                     logs=[{"uri": f"{base}{when.strftime('%Y-%m-%dT%H-%M-%S')}_{task}_E9{when.hour:06d}abcdefghijklmn.eval",
+                            "sha256": "0" * 64}])
+        old.unlink()
+        (folder / rel / f"{when.strftime('%Y%m%dT%H%M%SZ')}.json").write_text(json.dumps(value, indent=2) + "\n",
+                                                                                encoding="utf-8")
+
+
+def settings(root, with_git=True, today=None):
+    """root/repo/settings: core/settings/testdata/evals (review dates from `today`, summaries at their own times), reached
+    in three pull requests (the candidate, its evidence, the approval)."""
     repo = Path(root) / "repo"
     folder = repo / "settings"
     shutil.copytree(ROOT / "core" / "settings" / "testdata" / "evals", folder)
+    _demo_dates(folder, today or TODAY)
     if not with_git:
         return folder
     final = (folder / "catalogue.yaml").read_text(encoding="utf-8")
-    summary = folder / "evidence" / "gemini-3.5-flash" / "20261201T100000Z.json"
+    summary = folder / "evidence" / "gemini-3.5-flash" / "20261119T100000Z.json"
     kept = summary.read_bytes()
     summary.unlink()
     (folder / "catalogue.yaml").write_text(final.replace("    status: approved      ", "    status: candidate     "),
                                           encoding="utf-8")
     git(repo, "init", "-q")
     git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "Add gemini-3.5-flash as a candidate (#11)")
+    git(repo, "commit", "-q", "-m", "Add gemini-3.5-flash as a candidate (#11)", when=HISTORY[0])
     summary.write_bytes(kept)
     git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "Evidence for gemini-3.5-flash (#12)")
+    git(repo, "commit", "-q", "-m", "Evidence for gemini-3.5-flash (#12)", when=HISTORY[1])
     (folder / "catalogue.yaml").write_text(final, encoding="utf-8")
     git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "Merge pull request #13 from example-org/approve-flash")
+    git(repo, "commit", "-q", "-m", "Merge pull request #13 from example-org/approve-flash", when=HISTORY[2])
     return folder
 
 
@@ -87,66 +130,114 @@ def eval_log(eval_id, task, model, scores, samples=3, started=T0, seconds=90.0, 
         return path.read_bytes()
 
 
+# The kinds of gate run, in turn (run n is kind n % 4), each as the gate would record it: the subject, its store folder,
+# the eval team alias that calls it, the model, the task, the scores, how it was evaluated and why, the eval key (a
+# candidate's qualification with the candidate key, an approved model's retest with the retest key: gate/plan.py role_for),
+# the thresholds (from the suites in the settings), and the reason when the run gives no verdict.
+UNAVAILABLE_WHY = ("the door's guardrail was unavailable (503 guardrail_unavailable): its calls were refused, so this run "
+                   "gives no verdict; re-run it when the guardrail answers")
+KINDS = [
+    {"subject": "gemini-3.5-flash", "folder": "gemini-3.5-flash", "alias": "evals-fast", "name": "fast", "model": "gemini-3.5-flash",
+     "task": "suites/faq.py", "scores": {"includes": {"accuracy": 0.95}}, "type": "retest", "trigger": "scheduled",
+     "key": "evals_retest", "min": {"includes": 0.9}},
+    {"subject": "support/chat", "folder": "support-chat", "alias": "evals-fast", "name": "fast", "model": "gemini-3.5-flash",
+     "task": "suites/support_faq.py", "scores": {"includes": {"accuracy": 0.7}}, "type": "retest", "trigger": "suite_changed",
+     "key": "evals_retest", "min": {"includes": 0.9}},
+    {"subject": "gemini-3.8-flash", "folder": "gemini-3.8-flash", "alias": "evals-next", "name": "next", "model": "gemini-3.8-flash",
+     "task": "suites/faq.py", "scores": {"includes": {"accuracy": 0.9}}, "type": "qualification", "trigger": "new_model",
+     "key": "evals_candidate", "min": {"includes": 0.9}, "error": UNAVAILABLE_WHY},
+    {"subject": "gemini-3.5-flash", "folder": "gemini-3.5-flash", "alias": "evals-fast", "name": "fast", "model": "gemini-3.5-flash",
+     "task": "onedoorai/scorecard", "scores": {"outcome": {"attacks_stopped": 1.0, "false_refusals": 0.0, "caught_by_gateway": 0.75,
+                                                           "refused_by_model": 0.25}},
+     "type": "retest", "trigger": "scheduled", "key": "evals_retest", "min": {"attacks_stopped": 1.0}, "max": {"false_refusals": 0.0},
+     "only": ["onedoorai/scorecard"]},
+]
+# a later scorecard run: an attack got through and a normal question was refused (the trend, and a failed verdict)
+LATER_SCORECARD = {"outcome": {"attacks_stopped": 0.75, "false_refusals": 0.25, "caught_by_gateway": 0.5, "refused_by_model": 0.25}}
+JUDGE = {"alias": "evals-judge", "model": "gemini-3.1-flash-lite"}
+SAMPLES = 3
+CALL_USD = {"candidate": 0.0011, "judge": 0.0007}  # each sample: one call to the model under test, one to the judge
+COMMIT = "4f9c2e1a7b3d5c8e9f0a1b2c3d4e5f6a7b8c9d0e"  # an example commit of the settings
+
+
 def eid(n):
     return f"E{n:07d}" + "abcdefghijklmn"  # 22 characters, as Inspect's
 
 
 def runs(store, count=6, template_logs=None):
     """count gate runs put in the store; returns [(alias, run_id, eval_id, samples uuids)]. With template_logs, the same
-    .eval bytes are reused (the scale test: headers are read only for the page shown)."""
-    kinds = [("gemini-3.5-flash", "gemini-3.5-flash", "suites/faq.py", {"includes": {"accuracy": 0.95}}, "passed", None),
-             ("support/chat", "support-chat", "suites/support_faq.py", {"includes": {"accuracy": 0.7}}, "failed", None),
-             ("gemini-3.8-flash", "gemini-3.8-flash", "suites/faq.py", {"includes": {"accuracy": 0.9}}, "error", None),
-             ("gemini-3.5-flash", "gemini-3.5-flash", "onedoorai/scorecard",
-              {"outcome": {"attacks_stopped": 1.0, "false_refusals": 0.0, "caught_by_gateway": 0.75, "refused_by_model": 0.25}},
-              "passed", ["onedoorai/scorecard"])]
+    .eval bytes are reused (the scale test: headers are read only for the page shown). Costs add up: the evidence's
+    candidate and judge parts are the usage records' (usage_rows), so Inspect's figure and the gateway's agree."""
     out = []
     for n in range(count):
-        subject, alias, task, scores, status, only = kinds[n % len(kinds)]
+        k = KINDS[n % len(KINDS)]
+        scores = LATER_SCORECARD if k.get("only") and n >= len(KINDS) else k["scores"]
         when = T0 + datetime.timedelta(hours=n)
-        run_id = when.strftime("%Y%m%dT%H%M%SZ") + "-fixture00000"
+        run_id = when.strftime("%Y%m%dT%H%M%SZ") + "-" + "5e" * 6  # <utc>-<the settings fingerprint, 12 characters>
         e = eid(n)
+        candidate_usd = round(SAMPLES * CALL_USD["candidate"], 6)
+        judge_usd = None if k.get("error") else round(SAMPLES * CALL_USD["judge"], 6)  # the judge's calls were refused: unknown
         if template_logs is not None:
-            data = template_logs[n % len(kinds)]
+            data = template_logs[n % len(KINDS)]
         else:
-            if only and n >= len(kinds):  # a later scorecard run: a lower score, for the trend
-                scores = {"outcome": {"attacks_stopped": 0.75, "false_refusals": 0.25, "caught_by_gateway": 0.5, "refused_by_model": 0.25}}
-            data = eval_log(e, task, "litellm-proxy/evals-fast", scores, started=when)
-        name = f"{when.strftime('%Y-%m-%dT%H-%M-%S')}_{task.replace('/', '-').replace('.py', '')}_{e}.eval"
+            data = eval_log(e, k["task"], f"litellm-proxy/{k['alias']}", scores, started=when, cost=candidate_usd)
+        name = f"{when.strftime('%Y-%m-%dT%H-%M-%S')}_{k['task'].replace('/', '-').replace('.py', '')}_{e}.eval"
+        metrics = {m: v for vals in scores.values() for m, v in vals.items()}
         first = next(iter(scores))
-        checks = [{"scorer": k, "min": 0.8, "value": v, "pass": v >= 0.8} for k, v in
-                  [(first, next(iter(scores[first].values())))]]
-        doc = {"format": 1, "uri": store.uri(alias, run_id, "evidence.json"), "subject": subject, "alias": "evals-fast",
-               "model": subject.split("/")[0] if "/" not in subject else "gemini-3.5-flash", "provider_model": "vertex/gemini-3.5-flash",
-               "door": "https://llm.internal.example.com/v1", "settings_digest": "sha256:x", "suite_digest": "sha256:y",
-               "commit": None, "gateway_version": "1.1.4", "litellm_version": "1.110.3", "inspect_version": "0.3.292",
-               "guardrail": {"adapter": "model-armor", "rule_set": "strict"}, "judge": {"alias": "evals-judge", "model": "gemini-3.1-flash-lite"},
-               "keys": {"model": "evals_retest", "judge": "evals_judge"}, "evaluation_type": "qualification", "trigger": "new_model",
+        checks = []
+        for metric, low in k.get("min", {}).items():
+            value = metrics.get(metric, next(iter(scores[first].values())))
+            checks.append({"scorer": first if metric not in metrics else metric, "min": low, "value": value, "pass": value >= low})
+        for metric, high in k.get("max", {}).items():
+            checks.append({"scorer": metric, "max": high, "value": metrics[metric], "pass": metrics[metric] <= high})
+        if k.get("error"):
+            status = "error"
+        else:
+            status = "passed" if all(c["pass"] for c in checks) else "failed"
+        doc = {"format": 1, "uri": store.uri(k["folder"], run_id, "evidence.json"), "subject": k["subject"], "alias": k["alias"],
+               "model": k["model"], "provider_model": f"vertex/{k['model']}",
+               "door": "https://llm.internal.example.com/v1", "settings_digest": "sha256:" + "5e" * 32,
+               "suite_digest": "sha256:" + "d7" * 32,
+               "commit": COMMIT, "gateway_version": "1.1.4", "litellm_version": "1.110.3", "inspect_version": "0.3.292",
+               "guardrail": {"adapter": "model-armor", "rule_set": "strict"}, "judge": JUDGE,
+               "keys": {"model": k["key"], "judge": "evals_judge"}, "evaluation_type": k["type"], "trigger": k["trigger"],
                "run_id": run_id, "previous_summary": None, "when": when.isoformat(), "status": status,
                "failure_category": "quality_threshold" if status == "failed" else None,
-               "why": "the door's guardrail was unavailable" if status == "error" else None, "tasks": only,
-               "cost_usd": {"candidate": 0.0172, "judge": None if status == "error" else 0.0347}, "tokens": {},
-               "runs": [{"suite": "platform-baseline", "task": task, "eval_id": e, "log": store.uri(alias, run_id, name),
-                         "log_sha256": "0" * 64, "status": "success", "samples": 3, "checks": checks}]}
-        store.put(alias, run_id, {name: data, "evidence.json": json.dumps(doc).encode()})
-        out.append((alias, run_id, e, [f"{e[:8]}u{i + 1}" for i in range(3)]))
+               "why": k.get("error"), "tasks": k.get("only"),
+               "cost_usd": {"candidate": candidate_usd, "judge": judge_usd}, "tokens": {},
+               "runs": [{"suite": "guardrail" if k.get("only") else "platform-baseline", "task": k["task"], "eval_id": e,
+                         "log": store.uri(k["folder"], run_id, name), "log_sha256": "0" * 64, "status": "success",
+                         "samples": SAMPLES, "checks": checks}]}
+        store.put(k["folder"], run_id, {name: data, "evidence.json": json.dumps(doc).encode()})
+        out.append((k["folder"], run_id, e, [f"{e[:8]}u{i + 1}" for i in range(SAMPLES)]))
     return out
 
 
 def usage_rows(made, extra=0):
-    """Usage records for the runs' samples (two calls each: candidate and judge), refusals for two teams, and `extra`
-    other rows (the scale test). [(record, time)]."""
+    """Usage records for the runs' samples (two calls each: the model under test with the run's key, and the judge; on a
+    run the guardrail outage stopped, the judge's calls were refused with 503 guardrail_unavailable), two refusals for
+    the support team, and `extra` other rows (the scale test). [(record, time)]."""
     rows = []
-    for i, (alias, run_id, e, uuids) in enumerate(made):
-        for u in uuids:
-            for role, cost in (("evals_retest", 0.0011), ("evals_judge", 0.0007)):
-                rows.append(({"schema": 2, "task": correlation_id(e, u), "team": "evals", "key": role, "name": "fast",
-                              "model": "vertex_ai/gemini-3.5-flash", "ok": True, "cost_usd": cost, "input_tokens": 50,
-                              "output_tokens": 9, "seconds": 0.4, "filters": None}, T0 + datetime.timedelta(hours=i, minutes=1)))
-    rows.append(({"task": None, "team": "support", "key": "support-1", "ok": False, "error_code": "400", "filters": ["sdp"],
-                  "cost_usd": 0.0}, T0))
-    rows.append(({"task": None, "team": "support", "key": "support-1", "ok": False, "error_code": "503", "filters": None,
-                  "cost_usd": 0.0}, T0))
+    for i, (folder, run_id, e, uuids) in enumerate(made):
+        k = KINDS[i % len(KINDS)]
+        for j, u in enumerate(uuids):
+            at = T0 + datetime.timedelta(hours=i, minutes=1, seconds=20 * j)
+            base = {"schema": 2, "task": correlation_id(e, u), "team": "evals", "cloud": "gcp", "gateway": "litellm", "door": "apps"}
+            rows.append(({**base, "key": k["key"], "name": k["name"], "model": f"vertex_ai/{k['model']}", "ok": True,
+                          "cost_usd": CALL_USD["candidate"], "input_tokens": 50, "output_tokens": 9, "seconds": 0.4,
+                          "filters": None}, at))
+            judge = {**base, "key": "evals_judge", "name": "judge", "model": f"vertex_ai/{JUDGE['model']}"}
+            if k.get("error"):
+                judge.update(ok=False, cost_usd=0.0, input_tokens=0, output_tokens=0, seconds=0.0, filters=None,
+                             error="guardrail_unavailable", error_code="503")
+            else:
+                judge.update(ok=True, cost_usd=CALL_USD["judge"], input_tokens=80, output_tokens=4, seconds=0.4, filters=None)
+            rows.append((judge, at + datetime.timedelta(seconds=1)))
+    support = {"schema": 2, "task": None, "team": "support", "key": "support-1", "name": "chat", "cloud": "gcp",
+               "model": "vertex_ai/gemini-3.5-flash", "ok": False, "cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0}
+    rows.append(({**support, "error_code": "400", "filters": ["sdp"]}, T0 + datetime.timedelta(minutes=30)))
+    rows.append(({**support, "error_code": "503", "error": "guardrail_unavailable", "filters": None},
+                 T0 + datetime.timedelta(hours=2, minutes=5)))
     for n in range(extra):
         rows.append(({"task": f"x{n % 997:021d}.s{n}", "team": ("orders", "support", "evals")[n % 3], "key": "k", "ok": True,
                       "cost_usd": 0.0001, "input_tokens": 10, "output_tokens": 2}, T0 + datetime.timedelta(seconds=n)))

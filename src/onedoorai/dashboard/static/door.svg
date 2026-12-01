@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="OneDoorAI: a lit, open door">
+<title>OneDoorAI</title>
+<!-- The One Door to AI door, simplified to read at 24 to 32 px: the amber glow, the frame, the lit opening, the open leaf and its handle -->
+<defs>
+<radialGradient id="odai-glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#F2A93B" stop-opacity="0.6"/><stop offset="1" stop-color="#F2A93B" stop-opacity="0"/></radialGradient>
+<linearGradient id="odai-light" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD58A"/><stop offset="1" stop-color="#F2A93B"/></linearGradient>
+</defs>
+<circle cx="16" cy="16.5" r="15.5" fill="url(#odai-glow)"/>
+<rect x="9.2" y="3.2" width="13.6" height="25" rx="1.4" fill="#0B1120" stroke="#22C3E6" stroke-width="1.1"/>
+<path d="M10.6 4.6H21.4V26.8H10.6Z" fill="url(#odai-light)"/>
+<path d="M10.6 4.6L18.2 7.2V29.4L10.6 26.8Z" fill="#12203B" stroke="#22C3E6" stroke-width="0.8" stroke-linejoin="round"/>
+<circle cx="16.6" cy="17.8" r="1" fill="#F2A93B"/>
+</svg>

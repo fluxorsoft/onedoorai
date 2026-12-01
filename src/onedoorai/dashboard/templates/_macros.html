@@ -1,2 +1,7 @@
 {% macro tag(v) %}{% if v %}<span class="tag {{ v }}">{{ v }}</span>{% else %}<span class="mute">-</span>{% endif %}{% endmacro %}
-{% macro verdict(s) %}{% if s %}{{ tag(s.status) }} <span class="mute">{{ (s.when or "")[:10] }}</span>{% else %}<span class="mute">none</span>{% endif %}{% endmacro %}
+{% macro verdict(s) %}{% if s %}{{ tag(s.status) }} <span class="mute d">{{ (s.when or "")[:10] }}</span>{% else %}<span class="mute">none</span>{% endif %}{% endmacro %}
+{# a cloud or provider as a neutral chip: the same colour for every cloud (no brand colours); data-cloud leaves room for a small label per cloud later #}
+{% macro cloud(v) %}{% if v %}<span class="chip" data-cloud="{{ v }}">{{ v }}</span>{% else %}<span class="mute">-</span>{% endif %}{% endmacro %}
+{# the "?" next to a title or a column: the matching section of the help #}
+{% macro help(anchor, what) %}<a class="help" href="/help#{{ anchor }}" aria-label="Help: {{ what }}" title="Help: {{ what }}">?</a>{% endmacro %}
+{% macro heading(text, anchor) %}<div class="title"><h1>{{ text }}</h1>{{ help(anchor, "how to read this page") }}</div>{% endmacro %}

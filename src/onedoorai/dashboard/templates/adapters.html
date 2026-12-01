@@ -1,14 +1,22 @@
-{% extends "base.html" %}{% from "_macros.html" import tag %}
+{% extends "base.html" %}{% from "_macros.html" import tag, cloud, help, heading %}
 {% block title %}Adapters · {{ title }}{% endblock %}
 {% block body %}
-<h1>Adapters and their levels</h1>
-<p class="note">Certified: a live pass for this release. Tested: a live pass for an earlier release. Community: conformance tests with pretend services only. From <code>adapters/&lt;kind&gt;/&lt;name&gt;/level.yaml</code>.</p>
-{% if not a.folder %}<p class="note">No level files found (DASHBOARD_ADAPTERS).</p>{% else %}
-<table><tr><th>Kind</th><th>Adapter</th><th>Level</th><th>Last live pass</th><th>Chosen here</th></tr>
-{% for r in a.rows %}<tr><td>{{ r.kind }}</td><td><code>{{ r.name }}</code></td><td>{{ tag(r.level) }}</td>
+{{ heading("Adapters and their levels", "page-adapters") }}
+<p class="note">Each kind of adapter connects OneDoorAI to one service: where the models run, the guardrail, sign-in, the cost records and the evidence. A kind can have adapters for many clouds; the catalogue chooses one per kind. Certified: a live pass for this release. Tested: a live pass for an earlier release. Community: conformance tests with pretend services only. From <code>adapters/&lt;kind&gt;/&lt;name&gt;/level.yaml</code>. <a href="/help#page-adapters">Learn more</a></p>
+{% if not a.folder %}<p class="note">No level files found (DASHBOARD_ADAPTERS).</p>{% endif %}
+{% set names = {"model_provider": "Model provider", "guardrail": "Guardrail", "identity": "Identity (sign-in)", "cost_sink": "Cost records", "evidence_store": "Evidence store"} %}
+<div class="cards kinds">
+{% for kind in a.kinds %}
+{% set rows = a.rows | selectattr("kind", "equalto", kind) | list %}
+<section class="card" aria-labelledby="kind-{{ kind }}">
+<h2 id="kind-{{ kind }}">{{ names.get(kind, kind) }} <span class="mute mono">{{ kind }}</span></h2>
+{% if rows %}<div class="scroll"><table><tr><th>Adapter</th><th>Cloud</th><th>Level {{ help("term-levels", "adapter levels") }}</th><th>Last live pass</th><th>Chosen here</th></tr>
+{% for r in rows %}<tr><td><code>{{ r.name }}</code></td><td>{% if r.cloud %}{{ cloud(r.cloud) }}{% else %}<span class="chip">any</span>{% endif %}</td><td>{{ tag(r.level) }}</td>
 <td>{% if r.last_pass %}{{ r.last_pass.release }} ({{ r.last_pass.date }}){% if r.last_pass.region %}, {{ r.last_pass.region }}{% endif %}{% else %}<span class="mute">none</span>{% endif %}</td>
-<td>{% if a.chosen.get(r.kind) == r.name %}yes{% endif %}</td></tr>{% endfor %}
-</table>{% endif %}
-<h2>Installed with this dashboard</h2>
-<table>{% for k, names in a.installed.items() %}<tr><th>{{ k }}</th><td>{{ names | join(", ") }}</td></tr>{% endfor %}</table>
+<td>{% if a.chosen.get(r.kind) == r.name %}<span class="tag neutral">chosen</span>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="mute">No level files for this kind.</p>{% endif %}
+<p class="mute">Installed with this dashboard: {% for n in a.installed.get(kind, []) %}<code>{{ n }}</code>{% set c = (a.installed_clouds.get(kind) or {}).get(n) %} {% if c %}{{ cloud(c) }}{% else %}<span class="chip">any</span>{% endif %}{% if not loop.last %}, {% endif %}{% else %}none{% endfor %}</p>
+</section>
+{% endfor %}
+</div>
 {% endblock %}

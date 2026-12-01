@@ -1,0 +1,174 @@
+{% extends "base.html" %}{% from "_macros.html" import tag %}
+{% block title %}Help · {{ title }}{% endblock %}
+{% block body %}
+<div class="help-page">
+<h1>Help</h1>
+<p class="note">Plain words for anyone new to OneDoorAI, to AI models or to testing them. Nothing here needs a technical background.</p>
+
+<nav class="toc" aria-label="Help contents">
+<ol>
+<li><a href="#about">What OneDoorAI is, and what this dashboard shows</a></li>
+<li><a href="#glossary">The words used</a></li>
+<li><a href="#lifecycle">How a model gets approved</a></li>
+<li><a href="#pages">How to read each page</a></li>
+<li><a href="#faq">Questions people ask</a></li>
+<li><a href="#ask">Who to ask</a></li>
+</ol>
+</nav>
+
+<section id="about" class="help-section">
+<h2>What OneDoorAI is, and what this dashboard shows</h2>
+<p>An AI model is a program that answers questions or writes text, offered by a cloud provider or run by your organisation. OneDoorAI is <b>one door</b> that every team in your organisation goes through to use these models. Instead of each team signing up for models on its own, every request goes through the same door, which checks who is asking, which models they may use, that nothing sensitive leaves or comes back (the <a href="#term-guardrail">guardrail</a>), and how much each team spends.</p>
+<p>Before a model is offered to teams, it is <b>tested</b>: a set of questions with known good answers is put to it, and its answers are marked. OneDoorAI keeps the results of every test as <a href="#term-evidence">evidence</a>, and a person approves the model only when the evidence says it passed.</p>
+<p>This dashboard shows all of that, and only shows it: which models each team uses and on what evidence, every test run, who approved what, how well the guardrail stops harmful requests, what the tests cost, and which models are about to be retired. <b>It cannot change anything.</b> Every approval is made elsewhere, by a reviewed change to the settings (an <a href="#term-approval">approval pull request</a>).</p>
+<p>Two open source tools do the heavy lifting behind the door: <b>LiteLLM</b>, the gateway software that passes each request to the right model, and <b>Inspect</b>, the testing tool (from the UK AI Security Institute) that runs the tests and marks the answers.</p>
+</section>
+
+<section id="glossary" class="help-section">
+<h2>The words used</h2>
+<dl class="glossary">
+<dt id="term-door">Door</dt>
+<dd>The single address every team calls to use a model. A <b>door name</b> such as <code>support-chat</code> is a team name and an alias joined together.</dd>
+<dt id="term-team">Team</dt>
+<dd>A group of people or apps that uses models, with its own keys, budget and rules (for example <code>support</code> or <code>evals</code>). The <b>eval team</b> is the team that runs the tests.</dd>
+<dt id="term-alias">Alias</dt>
+<dd>A team's own name for a model (for example <code>chat</code>). The team calls the alias; the platform team decides which model is behind it, so the model can change without the team changing its code. Also called a <b>team model</b>.</dd>
+<dt id="term-catalogue">Catalogue</dt>
+<dd>The list of every model the organisation may use, with its provider, where it runs, its tests and its review date. It lives in the settings.</dd>
+<dt id="term-model-status">Model status</dt>
+<dd>What the catalogue says about a model: {{ tag("candidate") }} being considered, used only by the eval team for testing; {{ tag("approved") }} teams may use it; {{ tag("retiring") }} still in use, but on its way out, with a replacement to move to.</dd>
+<dt id="term-evidence-state">Evidence state</dt>
+<dd>What the test results say, for the model as it is set up today: {{ tag("approved") }} its newest test passed; {{ tag("stale") }} it passed before, but something changed since (its tests, the judge or the model itself), so it must be tested again; {{ tag("rejected") }} its newest test failed; {{ tag("pending") }} it has never passed (a candidate).</dd>
+<dt id="term-deadline">Deadline and grace period</dt>
+<dd>A stale or rejected model keeps serving its teams for a while (the <b>grace period</b>, 14 days unless the settings say otherwise) so that nobody is cut off without warning. The <b>deadline</b> is the last day. After it, the model is <b>withdrawn</b>: teams can no longer call it until it passes again.</dd>
+<dt id="term-review-by">Review by</dt>
+<dd>The date by which the platform team must review a model, usually the date its provider has announced it will retire it. After that date the settings are refused while the model is still in them, so it cannot be forgotten. A month before, an issue is opened naming the teams that use it, and the model appears on the Retirement watch page.</dd>
+<dt id="term-suite">Suite</dt>
+<dd>A named set of tests a model must pass (for example <code>platform-baseline</code>). A team can also have a suite of its own for its alias.</dd>
+<dt id="term-task">Task</dt>
+<dd>One test inside a suite: a file of questions and how to mark the answers (for example <code>suites/faq.py</code>).</dd>
+<dt id="term-sample">Sample</dt>
+<dd>One question in a task, with the answer it should get (the <b>target</b>) and the model's actual answer. Samples use made-up or approved data only.</dd>
+<dt id="term-score">Score</dt>
+<dd>The mark a sample or a task gets. A sample marked by letter shows the letter and its meaning: correct (C), incorrect (I), partial (P), no answer (N). A task's score is a number from 0 to 1, for example 0.950 means 95 in every 100 samples were correct.</dd>
+<dt id="term-judge">Judge</dt>
+<dd>A second model that marks the answers when a simple comparison is not enough. It calls through the door with its own key, so its cost is counted separately.</dd>
+<dt id="term-threshold">Threshold</dt>
+<dd>The score a task must reach to pass, shown as <code>&ge; 0.8</code> (at least 0.8) or <code>&le; 0.0</code> (at most 0.0). A score badge is green when the score met its threshold and red when it did not; it is grey when the run did not finish, because then the score proves nothing.</dd>
+<dt id="term-gate">Gate</dt>
+<dd>The automatic step that runs a model's suites and records the outcome. A model cannot be approved without passing it.</dd>
+<dt id="term-run-status">Run status</dt>
+<dd>How a test run ended: {{ tag("passed") }} and {{ tag("failed") }} are <b>verdicts</b> on the model; {{ tag("error") }}, {{ tag("incomplete") }} and {{ tag("cancelled") }} mean the run itself went wrong, so they say nothing about the model.</dd>
+<dt id="term-verdict">Verdict</dt>
+<dd>Passed or failed: the judgement a finished run makes about a model. The <b>latest verdict</b> is the newest one.</dd>
+<dt id="term-evidence">Evidence</dt>
+<dd>Everything a test run leaves behind: the full log of every question and answer, and a record of how it was run, kept in the <b>evidence store</b> and never changed afterwards.</dd>
+<dt id="term-summary">Summary</dt>
+<dd>A short record of one run's outcome (status, when, which model, which tests, where its evidence is), added to the settings. Summaries are only ever added, never edited.</dd>
+<dt id="term-approval">Approval pull request</dt>
+<dd>A proposed change to the settings that a second person reviews and accepts (merges). Changing a model to approved is such a change, and it is refused unless the newest verdict is passed. The reviewer is recorded as the approver.</dd>
+<dt id="term-retest">Retest</dt>
+<dd>Testing an approved model again, after a change or on a schedule. A retest uses the <b>retest key</b>; testing a candidate for the first time (a <b>qualification</b>) uses the <b>candidate key</b>.</dd>
+<dt id="term-guardrail">Guardrail</dt>
+<dd>A check on every request and answer that stops harmful or sensitive content, such as card numbers, attempts to trick the model, or dangerous links.</dd>
+<dt id="term-scorecard">Scorecard</dt>
+<dd>A weekly test of the guardrail with made-up attacks and ordinary questions. <b>Attacks stopped</b> is the share of attacks refused (1.000 is all of them).</dd>
+<dt id="term-false-refusal">False refusal</dt>
+<dd>An ordinary, harmless question that was refused or not answered properly. Lower is better (0.000 is none).</dd>
+<dt id="term-quality-per-pound">Quality per pound</dt>
+<dd>What it costs to get a model's quality: its score next to the cost of 1,000 test questions. Costs are in US dollars, with your local currency beside them when the dashboard is set up with a rate.</dd>
+<dt id="term-usage-record">Usage record</dt>
+<dd>One line written for every call through the door: who called, which model, how many tokens (pieces of text), the cost, how long it took and whether it was refused. It never holds the question or the answer.</dd>
+<dt id="term-task-id">Task id</dt>
+<dd>A label each test question carries through the door, so its usage records can be matched to the sample that made them.</dd>
+<dt id="term-adapter">Adapter</dt>
+<dd>A plug that connects OneDoorAI to one outside service. Swapping adapters moves OneDoorAI to another cloud or service without changing the rest.</dd>
+<dt id="term-adapter-kinds">Adapter kinds</dt>
+<dd>The five jobs an adapter can do: <b>model provider</b> (where the models run), <b>guardrail</b> (the safety check), <b>identity</b> (sign-in), <b>cost records</b> (where usage records are kept) and <b>evidence store</b> (where test evidence is kept).</dd>
+<dt id="term-levels">Levels</dt>
+<dd>How well an adapter has been proven: {{ tag("certified") }} passed a live test for this release; {{ tag("tested") }} passed a live test for an earlier release; {{ tag("community") }} checked only against pretend services.</dd>
+<dt id="term-cloud">Cloud</dt>
+<dd>Where something runs, as a short label such as <code>gcp</code>, <code>aws</code>, <code>azure</code> or <code>local</code>. Every cloud is shown the same way; <span class="chip">any</span> means the adapter works on any cloud.</dd>
+</dl>
+</section>
+
+<section id="lifecycle" class="help-section">
+<h2>How a model gets approved</h2>
+<ol class="flow" aria-label="The steps from a new model to an approved one, and on to its retirement">
+<li><b>1. Proposed</b><span>Someone adds the model to the catalogue as a {{ tag("candidate") }} with its suites. A second person reviews the change.</span></li>
+<li><b>2. Tested</b><span>The gate runs the suites through the door with the candidate key and keeps the evidence.</span></li>
+<li><b>3. Recorded</b><span>A summary of the outcome, passed or not, is added to the settings by a reviewed change.</span></li>
+<li><b>4. Approved</b><span>A person changes the status to {{ tag("approved") }}. The change is refused unless the newest verdict is passed. The reviewer is the approver.</span></li>
+<li><b>5. In use and retested</b><span>Teams use it through their aliases. When its tests, the judge or the model change, it becomes {{ tag("stale") }} and is retested with the retest key before its deadline.</span></li>
+<li><b>6. Retired</b><span>Near its review date it is marked {{ tag("retiring") }}; a replacement is tested, including each team's own suite on it, and each team moves by a reviewed change.</span></li>
+</ol>
+<p class="note">A failed test does not cut teams off at once: the model becomes {{ tag("rejected") }} and keeps serving until its <a href="#term-deadline">deadline</a>, giving teams time to move.</p>
+</section>
+
+<section id="pages" class="help-section">
+<h2>How to read each page</h2>
+<p class="note">Colours always come with words. Green means fine, amber means something needs attention soon, red means something failed, grey means no judgement either way.</p>
+
+<h3 id="page-catalogue">Catalogue</h3>
+<p>The first table has one row per alias: the <b>door name</b> the team calls, the team, the alias, the model behind it, its cloud, the model's <a href="#term-model-status">status</a>, its <a href="#term-evidence-state">evidence state</a>, its latest <a href="#term-verdict">verdict</a>, the owner, where it may run (region), and the deadline when there is one. The second table lists every model in the catalogue with its provider, cloud, suites, locations, review date, replacement and how many aliases use it.</p>
+<p><b>When something is amber or red:</b> a stale or rejected state with a deadline means the model must pass again before that date, or its teams lose it. Tell the owner, and check the Approvals page for the retest.</p>
+
+<h3 id="page-model">A model or an alias</h3>
+<p>Every summary recorded for it, newest first (when, status, whether it was a qualification or a retest and what started it, the suite fingerprint, where the evidence is, and why a run did not finish), then its runs in the evidence store.</p>
+
+<h3 id="page-runs">Eval runs</h3>
+<p>Every test run, newest first. Filter by subject (a model or <code>team/alias</code>), by status and by cloud. Each row shows when it ran and its run id, the subject and model, the cloud, the <a href="#term-run-status">run status</a> (with the reason when it did not finish), whether it was a qualification or a retest and what started it, each task with its <a href="#term-threshold">scores against their thresholds</a>, the number of samples, the cost, how long it took, and links to the full log.</p>
+<p><b>When something is red:</b> a failed run means the model did not reach a threshold; open the task to see which samples went wrong. An error run (for example the guardrail was unavailable) says nothing about the model: its scores are grey, and the run is usually simply repeated.</p>
+
+<h3 id="page-run">One run</h3>
+<p>The run's details: the model, the judge, the guardrail, the keys used, the software versions, the settings commit, the cost split between the model and the judge, the time taken, and where the evidence is kept. Then each scorer's figures, and one row per sample with its score and its <a href="#term-task-id">task id</a>.</p>
+
+<h3 id="page-sample">One sample</h3>
+<p>The question, the expected answer and the model's answer, then every call it made through the door (the model's and the judge's), matched by task id: which key, which model, the tokens, cost, time and what the guardrail did. The words are shown on this page only; usage records never hold them.</p>
+
+<h3 id="page-approvals">Approvals</h3>
+<p>What is waiting (candidates, and models whose evidence is stale, rejected or missing), what is approved and the summary that approves it, and the history of every change to statuses, aliases and summaries, with the pull request and who made it.</p>
+<p><b>When something is waiting:</b> a waiting model needs a passed run and a reviewed change before it can be approved, or before its deadline.</p>
+
+<h3 id="page-guardrails">Guardrails</h3>
+<p>One card per team: the newest scorecard result (<a href="#term-scorecard">attacks stopped</a> and <a href="#term-false-refusal">false refusals</a>), who stopped the attacks (the door or the model itself), a small trend line, the last five scorecard runs, and the refusals at the door in recent usage records, grouped by the reason the guardrail gave.</p>
+<p><b>When the numbers move the wrong way:</b> attacks stopped below 1.000 means an attack got through; false refusals above 0.000 means ordinary questions were blocked. Both are worth raising with the platform team.</p>
+
+<h3 id="page-quality">Quality per pound</h3>
+<p>For each subject's newest verdict: the score, the samples, the total cost, and the cost per 1,000 samples, first as Inspect counted it (from the catalogue's prices) and then as the gateway recorded the same calls (from the usage records). <a href="#faq-costs-differ">Why the two can differ.</a></p>
+
+<h3 id="page-retirements">Retirement watch</h3>
+<p>Models close to their <a href="#term-review-by">review date</a>, retiring, or with a replacement named; days left; the aliases on each; the replacement, its evidence state and its latest verdict; and each team's own suite tested on the replacement.</p>
+<p><b>When days left is low:</b> teams on the model should plan their move to the replacement once its tests have passed.</p>
+
+<h3 id="page-adapters">Adapters</h3>
+<p>One card per <a href="#term-adapter-kinds">kind of adapter</a>: each adapter, its cloud, its <a href="#term-levels">level</a>, its last live test and whether this organisation chose it, then the adapters installed with this dashboard.</p>
+</section>
+
+<section id="faq" class="help-section">
+<h2>Questions people ask</h2>
+<dl class="faq">
+<dt id="faq-stale">Why is a model stale?</dt>
+<dd>Something that its approval depended on has changed: one of its tests, the judge, or the exact model version behind it. The old result no longer proves the model as it is set up today, so it is tested again. It keeps serving until its deadline.</dd>
+<dt id="faq-refused">Why was a call refused?</dt>
+<dd>Either the key may not use that model, the team is over its budget or limits, or the guardrail found something it must stop (the usage record names the reason, such as <code>sdp</code> for sensitive data like card numbers). The words themselves are never kept.</dd>
+<dt id="faq-guardrail-unavailable">What does <code>guardrail_unavailable</code> mean?</dt>
+<dd>The safety check could not be reached, so the door refused the call rather than let it through unchecked. Nothing was found wrong with the request; trying again later usually works. A test run that hits it ends as an error, not a fail.</dd>
+<dt id="faq-costs-differ">Why do costs differ between Inspect and the gateway?</dt>
+<dd>Inspect counts the cost from the catalogue's prices for the calls it made. The gateway records what each call actually cost as it went through the door, including calls that were retried or refused. Small differences are normal; a large one is worth asking about. A cost shown as unknown means part of it could not be counted, so no total is guessed.</dd>
+<dt id="faq-who-approves">Who approves a model?</dt>
+<dd>A person, never this dashboard: the reviewer who accepts the approval pull request. The settings history records who it was, and the Approvals page shows it.</dd>
+<dt id="faq-evidence-kept">Where is the evidence kept?</dt>
+<dd>In the evidence store your organisation chose (a storage bucket in your cloud, or a folder). The links on each run show the exact location. Evidence is written once and never changed.</dd>
+<dt id="faq-prompts-stored">Is any prompt stored?</dt>
+<dd>Not from everyday use: usage records hold who, which model, tokens, cost and time, never the question or the answer. Only test samples, which are made-up or approved data, keep their words, in the test logs.</dd>
+</dl>
+</section>
+
+<section id="ask" class="help-section">
+<h2>Who to ask</h2>
+<p>{% if contact %}{{ contact }}{% else %}Your platform team: the people who run OneDoorAI for your organisation.{% endif %}</p>
+<p class="note">More detail for the technical team is in the <code>docs</code> folder of the OneDoorAI repository (start with <code>DASHBOARD.md</code> and <code>EVALUATING.md</code>).</p>
+</section>
+</div>
+{% endblock %}

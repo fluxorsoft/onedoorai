@@ -21,6 +21,7 @@ from .. import _google
 
 class CloudStorage:
     name = "gcs"
+    cloud = "gcp"  # the cloud it belongs to (shown by the dashboard; None: any cloud)
 
     def __init__(self, bucket=None, prefix="evidence", endpoint=None, http=None, token=None, staging=None):
         self.bucket = bucket or os.environ.get("EVIDENCE_BUCKET")

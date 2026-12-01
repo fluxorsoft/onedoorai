@@ -35,6 +35,7 @@ def _part(value, what):
 
 class Files:
     name = "files"
+    cloud = None  # the cloud it belongs to (shown by the dashboard; None: any cloud)
 
     def __init__(self, root=None, bucket=None, staging=None):
         root = root or bucket or os.environ.get("EVIDENCE_DIR")

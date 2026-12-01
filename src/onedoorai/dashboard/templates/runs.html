@@ -1,11 +1,14 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% from "_macros.html" import heading %}
 {% block title %}Eval runs · {{ title }}{% endblock %}
 {% block body %}
-<h1>Eval runs</h1>
-<p class="note">Every gate run in the evidence store, newest first: its tasks, scores against their thresholds, samples, cost (Inspect's, from the catalogue's prices) and duration (from the .eval log).</p>
+<div class="intro">
+<div>{{ heading("Eval runs", "page-runs") }}
+<p class="note">Every gate run in the evidence store, newest first: its tasks, scores against their thresholds, samples, cost (Inspect's, from the catalogue's prices) and duration (from the .eval log). <a href="/help#page-runs">Learn more</a></p></div>
 <form class="filter" method="get" action="/runs">
 <label>Subject <input name="subject" value="{{ subject }}"></label>
 <label>Status <select name="status"><option value="">any</option>{% for s in ["passed", "failed", "error", "incomplete", "cancelled"] %}<option{% if status == s %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
+<label>Cloud <select name="cloud"><option value="">any</option>{% for c in r.clouds %}<option{% if cloud == c %} selected{% endif %}>{{ c }}</option>{% endfor %}{% if cloud and cloud not in r.clouds %}<option selected>{{ cloud }}</option>{% endif %}</select></label>
 <button>Show</button></form>
+</div>
 <div id="runs">{% include "runs_rows.html" %}</div>
 {% endblock %}

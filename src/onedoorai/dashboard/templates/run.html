@@ -1,10 +1,10 @@
-{% extends "base.html" %}{% from "_macros.html" import tag %}
+{% extends "base.html" %}{% from "_macros.html" import tag, cloud, help %}
 {% block title %}{{ r.task.task }} · {{ title }}{% endblock %}
 {% block body %}
 {% set run = r.run %}
-<h1><code>{{ r.task.task }}</code> on {{ run.subject }}</h1>
-<p>{{ tag(run.status) }} · {{ run.evaluation_type }} ({{ run.trigger }}) · {{ run.when }} · eval id <code>{{ r.task.eval_id }}</code></p>
-<div class="scroll"><table>
+<div class="title"><h1><code>{{ r.task.task }}</code> on {{ run.subject }}</h1>{{ help("page-run", "how to read this page") }}</div>
+<p>{{ tag(run.status) }} · {{ cloud(run.cloud) }} · {{ run.evaluation_type }} ({{ run.trigger }}) · {{ run.when | when }} · eval id <code>{{ r.task.eval_id }}</code></p>
+<div class="scroll"><table class="facts">
 <tr><th>Model</th><td>{{ run.model }}</td><th>Judge</th><td>{{ (run.judge or {}).alias }} ({{ (run.judge or {}).model }})</td></tr>
 <tr><th>Guardrail</th><td>{{ (run.guardrail or {}).adapter }} {{ (run.guardrail or {}).rule_set or "" }}</td><th>Keys (names)</th><td>{{ (run["keys"] or {}).values() | join(", ") }}</td></tr>
 <tr><th>Gateway</th><td>{{ run.gateway_version }} · LiteLLM {{ run.litellm_version or "unknown" }} · Inspect {{ run.inspect_version }}</td><th>Commit</th><td><code>{{ run.commit or "" }}</code></td></tr>
@@ -12,14 +12,14 @@
 <tr><th>Evidence</th><td colspan="3"><code>{{ run.evidence }}</code></td></tr>
 </table></div>
 <h2>Scores</h2>
-<table><tr><th>Scorer</th><th>Metrics</th></tr>
-{% for name, ms in ((r.header or {}).metrics or {}).items() %}<tr><td>{{ name }}</td><td>{% for k, v in ms.items() %}{{ k }} {{ v | num(4) }}{% if not loop.last %} · {% endif %}{% endfor %}</td></tr>{% endfor %}
-</table>
+<div class="scroll"><table><tr><th>Scorer</th><th>Metrics</th></tr>
+{% for name, ms in ((r.header or {}).metrics or {}).items() %}<tr><td>{{ name }}</td><td>{% for k, v in ms.items() %}{{ k }} {{ v | num }}{% if not loop.last %} · {% endif %}{% endfor %}</td></tr>{% endfor %}
+</table></div>
 <p>{% if r.task.log_name %}<a href="/logs/{{ run.alias }}/{{ run.run_id }}/{{ r.task.log_name }}">Download the .eval log</a>{% if view %} · <a href="/view/{{ run.alias }}/{{ run.run_id }}/">open it in Inspect View</a>{% endif %}{% endif %}</p>
 <h2>Samples</h2>
 <p class="note">Each sample's calls through the door carry its id (<code>X-Task-Id</code>); open one to see them.</p>
 <div class="scroll"><table><tr><th>Sample</th><th>Epoch</th><th>Scores</th><th>Task id</th></tr>
 {% for s in r.samples %}<tr><td><a href="/samples/{{ r.task.eval_id }}/{{ s.uuid }}">{{ s.id }}</a></td><td>{{ s.epoch }}</td>
-<td>{% for k, v in s.scores.items() %}{{ k }} {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}{% if s.error %} <span class="tag error">error</span>{% endif %}</td><td><code>{{ s.task }}</code></td></tr>{% endfor %}
+<td>{% for k, v in s.scores.items() %}{{ k }} {{ v | grade }}{% if not loop.last %} · {% endif %}{% endfor %}{% if s.error %} <span class="tag error">error</span>{% endif %}</td><td><code>{{ s.task }}</code></td></tr>{% endfor %}
 </table></div>
 {% endblock %}

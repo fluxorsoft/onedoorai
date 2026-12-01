@@ -3,18 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "allowScriptTags": false, "selfRequestsOnly": true}'>
 <title>{% block title %}{{ title }}{% endblock %}</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
 <link rel="stylesheet" href="/static/style.css">
+<script src="/static/nav.js"></script>
 <script src="/static/htmx.min.js" defer></script>
 </head>
 <body>
-<header>
-  <span class="brand">{{ title }}</span>
-  <nav>{% for href, label in nav %}<a href="{{ href }}"{% if path == href or (href != "/" and path.startswith(href)) %} class="here"{% endif %}>{{ label }}</a>{% endfor %}</nav>
-  <span class="who">{% if user %}signed in as {{ user }} · {% endif %}read-only · onedoorai {{ version }}</span>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+  <div class="bar">
+    <a class="brand" href="/"><img class="mark" src="/static/door.svg" width="28" height="28" alt="OneDoorAI logo, a lit open door"><span class="brand-text">{{ title }}</span></a>
+    <button id="menu" class="menu" type="button" aria-expanded="false" aria-controls="links" aria-label="Open the menu"><span class="burger" aria-hidden="true"></span><span class="menu-word">Menu</span></button>
+    <p class="who">{% if user %}<span>signed in as {{ user }}</span> <span class="sep" aria-hidden="true">·</span> {% endif %}<span class="ro">read-only</span> <span class="sep" aria-hidden="true">·</span> <span>onedoorai {{ version }}</span></p>
+  </div>
+  <nav id="links" class="links" aria-label="Dashboard pages">{% for href, label in nav %}<a href="{{ href }}"{% if path == href or (href != "/" and path.startswith(href)) %} class="here" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 </header>
-<main>
+<main id="main">
 {% block body %}{% endblock %}
 </main>
 </body>

@@ -20,6 +20,7 @@ from .. import __version__
 from .auth import Refused
 
 HERE = Path(__file__).parent
+mimetypes.add_type("font/woff2", ".woff2")  # the vendored fonts (not in every platform's table)
 PAGE_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
             "font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 VIEW_CSP = "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"  # with the bundle's own policy (a meta tag)
@@ -70,7 +71,7 @@ class Bundles:
         return out
 
 
-def create_app(data, auth, *, title="OneDoorAI dashboard", gbp_per_usd=None, view=True):
+def create_app(data, auth, *, title="OneDoorAI dashboard", gbp_per_usd=None, view=True, help_contact=None):
     from fastapi import FastAPI, HTTPException, Request
     from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
     from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -82,6 +83,8 @@ def create_app(data, auth, *, title="OneDoorAI dashboard", gbp_per_usd=None, vie
     env.filters["num"] = lambda v, n=3: "-" if v is None else (f"{v:.{n}f}" if isinstance(v, float) else str(v))
     env.filters["short"] = lambda v, n=12: "" if v is None else str(v)[:n]
     env.filters["spark"] = _spark
+    env.filters["grade"] = _grade
+    env.filters["when"] = _when
     env.globals.update(version=__version__, title=title, gbp=bool(gbp_per_usd), view=view)
     bundles = Bundles(data)
     app.state.data, app.state.auth = data, auth
@@ -107,7 +110,8 @@ def create_app(data, auth, *, title="OneDoorAI dashboard", gbp_per_usd=None, vie
 
     def page(request, template, **values):
         nav = [("/", "Catalogue"), ("/runs", "Eval runs"), ("/approvals", "Approvals"), ("/guardrails", "Guardrails"),
-               ("/quality", "Quality per pound"), ("/retirements", "Retirement watch"), ("/adapters", "Adapters")]
+               ("/quality", "Quality per pound"), ("/retirements", "Retirement watch"), ("/adapters", "Adapters"),
+               ("/help", "Help")]
         html = env.get_template(template).render(request=request, user=getattr(request.state, "user", None), nav=nav,
                                              path=request.url.path, **values)
         return HTMLResponse(html)
@@ -132,10 +136,10 @@ def create_app(data, auth, *, title="OneDoorAI dashboard", gbp_per_usd=None, vie
         return page(request, "model.html", m=m, name=name)
 
     @app.get("/runs", response_class=HTMLResponse)
-    def runs_page(request: Request, page_no: int = 1, subject: str = None, status: str = None):
-        r = data.runs(page_no, subject=subject, status=status)
+    def runs_page(request: Request, page_no: int = 1, subject: str = None, status: str = None, cloud: str = None):
+        r = data.runs(page_no, subject=subject, status=status, cloud=cloud)
         name = "runs_rows.html" if request.headers.get("hx-request") == "true" else "runs.html"
-        return page(request, name, r=r, subject=subject or "", status=status or "")
+        return page(request, name, r=r, subject=subject or "", status=status or "", cloud=cloud or "")
 
     @app.get("/runs/{eval_id}", response_class=HTMLResponse)
     def run_page(request: Request, eval_id: str):
@@ -166,6 +170,11 @@ def create_app(data, auth, *, title="OneDoorAI dashboard", gbp_per_usd=None, vie
         if s is None:
             raise HTTPException(404, "no such sample")
         return page(request, "sample.html", s=s)
+
+    @app.get("/help", response_class=HTMLResponse)
+    def help_page(request: Request):
+        """Plain-words help for someone new to OneDoorAI, LiteLLM, Inspect and evals: a fixed page (nothing read)."""
+        return page(request, "help.html", contact=help_contact)
 
     @app.get("/adapters", response_class=HTMLResponse)
     def adapters_page(request: Request):
@@ -217,8 +226,8 @@ def create_app(data, auth, *, title="OneDoorAI dashboard", gbp_per_usd=None, vie
         return api(m)
 
     @app.get("/api/runs")
-    def api_runs(page_no: int = 1, per_page: int = 50, subject: str = None, status: str = None):
-        return api(data.runs(page_no, min(max(per_page, 1), 500), subject=subject, status=status))
+    def api_runs(page_no: int = 1, per_page: int = 50, subject: str = None, status: str = None, cloud: str = None):
+        return api(data.runs(page_no, min(max(per_page, 1), 500), subject=subject, status=status, cloud=cloud))
 
     @app.get("/api/runs/{eval_id}")
     def api_run(eval_id: str):
@@ -266,6 +275,30 @@ def create_app(data, auth, *, title="OneDoorAI dashboard", gbp_per_usd=None, vie
         return api(data.adapters())
 
     return app
+
+
+GRADES = {"C": "correct", "I": "incorrect", "P": "partial", "N": "no answer"}  # Inspect's letter scores
+
+
+def _grade(value):
+    """A sample's score in words with Inspect's letter kept: "correct (C)"; any other value as it is."""
+    v = str(value) if value is not None else ""
+    return f"{GRADES[v]} ({v})" if v in GRADES else v
+
+
+def _when(value):
+    """A time as every page shows it: "2026-11-20 16:00 UTC" (ISO times with an offset are turned to UTC)."""
+    if not value:
+        return ""
+    import datetime
+
+    try:
+        t = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return str(value)
+    if t.tzinfo is not None:
+        t = t.astimezone(datetime.timezone.utc)
+    return t.strftime("%Y-%m-%d %H:%M UTC")
 
 
 def _spark(points, key, width=160, height=28):

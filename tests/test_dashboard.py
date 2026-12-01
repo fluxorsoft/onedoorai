@@ -102,18 +102,116 @@ class PairBase:
         self.assertEqual(newest["when"], max(x["when"] for x in r["runs"]))
         passed = next(x for x in r["runs"] if x["status"] == "passed" and not x["only_tasks"])
         self.assertEqual(passed["samples"], 3)
-        self.assertAlmostEqual(passed["cost_usd"], 0.0519)
-        self.assertAlmostEqual(passed["cost_per_1000"], 17.3)
+        self.assertAlmostEqual(passed["cost_usd"], 0.0054)  # candidate 0.0033 + judge 0.0021, as the usage records
+        self.assertAlmostEqual(passed["cost_per_1000"], 1.8)
         self.assertEqual(passed["tasks"][0]["seconds"], 90.0)
         error = next(x for x in r["runs"] if x["status"] == "error")
         self.assertIsNone(error["cost_usd"])  # a part unknown: never a made-up total
         html = self.get("/runs").text
         self.assertIn("Inspect View", html)
         self.assertIn("90.0 s", html)
-        self.assertEqual(self.get("/api/runs?status=failed").json()["total"], 2)
+        self.assertEqual(self.get("/api/runs?status=failed").json()["total"], 3)  # two quality, one scorecard
         self.assertEqual(self.get("/api/runs?per_page=3&page_no=3").json()["runs"][0]["run_id"], r["runs"][6]["run_id"])
         part = self.client.get("/runs?page_no=2", headers={"HX-Request": "true"}).text
         self.assertNotIn("<html", part)
+
+    def test_an_error_runs_scores_are_neutral_not_a_pass(self):
+        """A run that errored (or never finished) shows its scores in grey: a green score badge would read as a pass."""
+        runs = self.get("/api/runs").json()["runs"]
+        error = next(x for x in runs if x["status"] == "error")
+        self.assertTrue(any(c["pass"] for t in error["tasks"] for c in t["checks"]))  # the fixture's error run scored well
+        for status in ("error", "passed", "failed"):
+            html = self.get(f"/runs?status={status}").text
+            blocks = [b for b in html.split("<tbody")[1:] if 'class="run"' in b.split(">", 1)[0]]
+            self.assertTrue(blocks, status)
+            for b in blocks:
+                with self.subTest(status=status):
+                    self.assertIn(f'data-status="{status}"', b.split(">", 1)[0])
+                    if status == "error":
+                        self.assertIn("tag score neutral", b)
+                        self.assertNotIn("tag score pass", b)
+                        self.assertNotIn("tag score fail", b)
+                    else:
+                        self.assertNotIn("tag score neutral", b)
+                        self.assertRegex(b, "tag score (pass|fail)")
+
+    def _all_pages(self):
+        alias, run_id, e, uuids = self.made[0]
+        return PAGES + [f"/runs/{e}", f"/samples/{e}/{uuids[0]}", "/help"]
+
+    def test_every_page_has_its_help_link_and_every_help_anchor_exists(self):
+        import re
+        help_html = self.get("/help").text
+        ids = set(re.findall(r'\sid="([^"]+)"', help_html))
+        for path in self._all_pages():
+            with self.subTest(path):
+                html = self.get(path).text
+                self.assertIn('href="/help"', html)  # the nav, on every page and in the phone menu
+                anchors = re.findall(r'href="/help#([^"]+)"', html)
+                if path != "/help":
+                    self.assertTrue(any(a.startswith("page-") for a in anchors), "no help link by the title")
+                for a in anchors:
+                    self.assertIn(a, ids, f"{path} links to /help#{a}, which is not on the help page")
+        for a in re.findall(r'href="#([^"]+)"', help_html):
+            self.assertIn(a, ids, f"the help links to #{a}, which it does not have")
+
+    def test_walk_every_link_no_404_or_500(self):
+        """From the catalogue, follow every link the pages give (pages, runs, samples, .eval files; Inspect View has its own
+        test): each answers 200."""
+        import html as htmlmod
+        import re
+        seen, todo, failures = set(), self._all_pages(), []
+        while todo and len(seen) < 400:
+            path = todo.pop()
+            if path in seen:
+                continue
+            seen.add(path)
+            r = self.client.get(path)
+            if r.status_code != 200:
+                failures.append(f"{path}: {r.status_code}")
+                continue
+            if "text/html" not in r.headers.get("content-type", ""):
+                continue
+            for href in re.findall(r'(?:href|src|hx-get)="([^"]+)"', r.text):
+                href = htmlmod.unescape(href).split("#", 1)[0]
+                if href.startswith("/") and not href.startswith("/view/") and href not in seen:
+                    todo.append(href)
+        self.assertEqual(failures, [])
+        self.assertGreater(len(seen), 30)
+
+    def test_templates_name_no_cloud_products(self):
+        """Labels and words are cloud-neutral: a product name appears only as data (an adapter's or a model's name), never
+        written into a template."""
+        import re
+        folder = Path(__file__).resolve().parents[1] / "src" / "onedoorai" / "dashboard" / "templates"
+        words = re.compile(r"\b(google|gcp|vertex|gcs|gs://|iap|bigquery|big query|cloud storage|model armor|gemini|aws|s3|"
+                           r"azure|alibaba|oracle)\b", re.I)
+        for f in sorted(folder.glob("*.html")):
+            text = re.sub(r"\{#.*?#\}", "", f.read_text(encoding="utf-8"), flags=re.S)
+            if f.name == "help.html":  # the help names clouds only as examples of the cloud label
+                text = text.replace("<code>gcp</code>, <code>aws</code>, <code>azure</code>", "")
+            with self.subTest(f.name):
+                self.assertEqual(words.findall(text), [])
+
+    def test_pages_load_nothing_from_outside_and_carry_the_door(self):
+        """Every page's assets (styles, scripts, fonts, the door mark, the favicons) come from the dashboard itself."""
+        import re
+        for path in PAGES:
+            with self.subTest(path):
+                html = self.get(path).text
+                self.assertNotRegex(html, r"""(src|href)=["']?(https?:)?//""")
+                self.assertNotIn("style=", html)  # no inline styles: the policy allows style-src 'self' only
+                self.assertIn('src="/static/door.svg"', html)
+                self.assertIn('id="menu"', html)
+        css = self.get("/static/style.css").text
+        self.assertNotRegex(css, r"url\(\s*['\"]?(https?:)?//")
+        self.assertNotIn("@import", css)
+        for name in re.findall(r'url\("/static/([^"]+)"\)', css) + ["door.svg", "favicon.svg", "favicon-32.png", "nav.js"]:
+            with self.subTest(name):
+                r = self.client.get(f"/static/{name}")
+                self.assertEqual(r.status_code, 200, name)
+                self.assertIn("default-src 'none'", r.headers["content-security-policy"])
+        self.assertEqual(self.client.get("/static/space-grotesk-latin-700-normal.woff2").headers["content-type"], "font/woff2")
 
     def test_one_run_and_its_samples(self):
         alias, run_id, e, uuids = self.made[0]
@@ -175,7 +273,8 @@ class PairBase:
 
     def test_retirement_watch(self):
         r = self.get("/api/retirements").json()
-        [old] = r["models"]
+        self.assertEqual([(m["model"], m["days_left"]) for m in r["models"]], [("gemini-2.5-flash", 21), ("gemini-3.1-flash-lite", 84)])
+        old = r["models"][0]
         self.assertEqual((old["model"], old["replaced_by"], old["teams"]), ("gemini-2.5-flash", "gemini-3.5-flash", ["support/old"]))
         self.assertEqual(old["replacement"]["state"], "approved")
 

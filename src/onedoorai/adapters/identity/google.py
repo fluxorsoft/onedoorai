@@ -35,6 +35,7 @@ def _header(token):
 
 class GoogleIdentity:
     name = "google"
+    cloud = "gcp"  # the cloud it belongs to (shown by the dashboard; None: any cloud)
 
     def __init__(self, fetch=None, now=time.time):
         self._fetch = fetch or _get  # url -> {key id: certificate or public key (PEM)}

@@ -64,6 +64,7 @@ def _number(value, kind):
 
 class Postgres:
     name = "postgres"
+    cloud = None  # the cloud it belongs to (shown by the dashboard; None: any cloud)
 
     def __init__(self, dsn=None, dsn_file=None, dsn_env="COST_SINK_DSN", table="llm_usage", connect=None, limit=100000,
                  timeout=5):

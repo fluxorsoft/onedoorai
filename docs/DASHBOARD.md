@@ -11,9 +11,11 @@ and the cost sink are only read. New in 1.1.4, off by default.
 - [Run it on your machine](#run-it-on-your-machine)
 - [Compose](#compose)
 - [Google Cloud](#google-cloud)
+- [Built for more than one cloud](#built-for-more-than-one-cloud)
 - [Inspect View](#inspect-view)
 - [Security](#security)
 - [What it costs](#what-it-costs)
+- [Help and the look](#help-and-the-look)
 - [Settings](#settings)
 
 ## Pages and the API
@@ -29,6 +31,7 @@ and the cost sink are only read. New in 1.1.4, off by default.
 | Retirement watch `/retirements` | models near `review_by`, retiring, or with `replaced_by`; the replacement's state and the teams' re-test verdicts | `/api/retirements` |
 | A sample `/samples/<eval id>/<uuid>` | one sample (its input, target and answer) joined to its calls by `task` (`<eval id>.<sample uuid>`): key, model, tokens, cost, seconds, the guardrail's verdict | `/api/samples/<eval id>/<uuid>` |
 | Adapters `/adapters` | each adapter's level and last live pass (`adapters/*/*/level.yaml`), what this dashboard has installed | `/api/adapters` |
+| Help `/help` | plain words for someone new: what OneDoorAI is, the words used, how a model gets approved, how to read each page, questions people ask, who to ask. Every page links its own section (the `?` by its title) | |
 | | | `/healthz` (no sign-in) |
 
 Every page and every answer is a GET. Prices are in US dollars, as the catalogue and LiteLLM give them;
@@ -120,6 +123,25 @@ admin service, the database, Secret Manager or the LiteLLM admin API.
 
 If the primary region is down, the dashboard is down with it; the doors are not affected.
 
+## Built for more than one cloud
+
+The pages are written for any cloud, so another edition (Azure, AWS, Alibaba, Oracle, or your own servers) changes
+data, not templates:
+
+- **Words.** Labels say provider, region or location, evidence store, cost records and identity. A product name (a
+  model provider, a bucket service, a sign-in proxy) appears only as data: an adapter's name, a model's name, a URI. A
+  test (`test_templates_name_no_cloud_products`) keeps product names out of the templates.
+- **A Cloud column** on the catalogue, the eval runs (with a cloud filter: `/runs?cloud=`, `/api/runs?cloud=`), quality
+  per pound and the sample trace. A model's cloud is its catalogue entry's `cloud:`, else its model provider adapter's
+  (`cloud` on the adapter's class, read by `core.adapters.cloud_of`); a usage record carries its own `cloud`.
+- **One neutral chip** for every cloud and provider: no brand colours or logos. Each chip carries `data-cloud`, so a
+  small text label per cloud can be added later in the style sheet alone.
+- **Evidence locations** are shown as the store gives them, whatever the scheme (`gs://`, `s3://`, `https://`,
+  `file://`).
+- **Adapters** are grouped by kind, each with its cloud (or `any`), ready for many adapters per kind.
+- **Money** is in US dollars, as the catalogue and LiteLLM give it, with a local currency beside it at a configured rate
+  (`DASHBOARD_GBP_PER_USD`); no cloud's pricing words.
+
 ## Inspect View
 
 Each run's **Inspect View** link opens Inspect's own log viewer on that run's `.eval` files: a static, read-only
@@ -145,13 +167,23 @@ the download links only.
 
 [OPERATIONS: what the dashboard costs](OPERATIONS.md#what-the-dashboard-costs).
 
+## Help and the look
+
+`/help` explains everything in plain words for a reader with no AI background; the last section names who to ask:
+`DASHBOARD_HELP_CONTACT` (plain text), else "your platform team". The pages follow the getpipewright.dev look (navy bar,
+Space Grotesk headings, JetBrains Mono for names and numbers) with the OneDoorAI door as the mark and favicon. They work
+from a 320 px phone to a 2,560 px screen: on a phone the pages fold into a menu button and the catalogue and runs become
+one card per row; wider tables scroll inside their own box. Light by default, dark when the system asks. The fonts are
+in the package (SIL Open Font License, `static/fonts.LICENSE.txt`): the pages load nothing from the internet, and the
+content security policy stays `script-src 'self'; style-src 'self'; font-src 'self'`.
+
 ## Settings
 
 Every setting is a flag of `onedoorai dashboard` or an environment variable; `onedoorai dashboard --help` lists them:
 `DASHBOARD_SETTINGS`, `DASHBOARD_HISTORY`, `DASHBOARD_ADAPTERS`, `EVIDENCE_STORE` with `EVIDENCE_BUCKET` or
 `EVIDENCE_DIR`, `COST_SINK` with `USAGE_DATASET` or `COST_SINK_DSN` / `COST_SINK_DSN_FILE`, `DASHBOARD_MAX_BYTES`,
 `DASHBOARD_DAYS`, `DASHBOARD_HOST`, `DASHBOARD_PORT`, `DASHBOARD_AUTH` and its settings above, `DASHBOARD_VIEW`,
-`DASHBOARD_GBP_PER_USD`, `DASHBOARD_CACHE`.
+`DASHBOARD_GBP_PER_USD`, `DASHBOARD_HELP_CONTACT`, `DASHBOARD_CACHE`.
 
 `onedoorai dashboard history --settings <folder in a clone> --out history.json` writes the settings' history as a file,
 for a dashboard with no clone.

@@ -243,6 +243,7 @@ class ModelArmor:
     ARMOR_TEMPLATES for the team, else the default template); the identity is the service's own (metadata server)."""
 
     name = "model-armor"
+    cloud = "gcp"  # the cloud it belongs to (shown by the dashboard; None: any cloud)
 
     def __init__(self, project=None, location=None, template=None, templates=None, endpoint=None, http=None, token=None,
                  max_characters=None):

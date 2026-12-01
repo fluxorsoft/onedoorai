@@ -1,25 +1,25 @@
-{% extends "base.html" %}{% from "_macros.html" import tag, verdict %}
+{% extends "base.html" %}{% from "_macros.html" import tag, verdict, cloud, help, heading %}
 {% block title %}Catalogue · {{ title }}{% endblock %}
 {% block body %}
-<h1>Catalogue</h1>
+{{ heading("Catalogue", "page-catalogue") }}
 {% if not c.settings %}<p class="note">No settings folder with a catalogue.yaml is set (DASHBOARD_SETTINGS).</p>{% else %}
-<p class="note">Every team model (alias) the settings serve, its catalogue model's status, its evidence state and its latest verdict. Approvals are pull requests; this page only reads them.</p>
-<div class="scroll"><table>
-<tr><th>Door name</th><th>Team</th><th>Alias</th><th>Model</th><th>Status</th><th>State</th><th>Latest verdict</th><th>Owner</th><th>Region</th><th>Deadline</th></tr>
+<p class="note">Every alias (a team's name for a model) the settings serve, its catalogue model's status, its evidence state and its latest verdict. Approvals are pull requests; this page only reads them. <a href="/help#page-catalogue">Learn more</a></p>
+<div class="scroll stack"><table class="stack">
+<tr class="head"><th>Door name</th><th>Team</th><th>Alias</th><th>Model</th><th>Cloud</th><th>Status {{ help("term-model-status", "model status") }}</th><th>State {{ help("term-evidence-state", "evidence state") }}</th><th>Latest verdict</th><th>Owner</th><th>Region</th><th>Deadline</th></tr>
 {% for a in c.aliases %}
-<tr><td><a href="/models/{{ a.door }}"><code>{{ a.door }}</code></a>{% if a.eval_team %} <span class="mute">eval team</span>{% endif %}</td>
-<td>{{ a.team }}</td><td>{{ a.alias }}{% if a.own_suite %} <span class="mute">own suite</span>{% endif %}</td>
-<td><a href="/models/{{ a.model }}">{{ a.model }}</a></td><td>{{ tag(a.status) }}</td><td>{{ tag(a.state) }}</td>
-<td>{{ verdict(a.latest) }}</td><td>{{ a.owner or "" }}</td><td>{{ a.region | join(", ") }}</td><td>{{ a.deadline or "" }}</td></tr>
+<tr><td data-label="Door name"><a href="/models/{{ a.door }}"><code>{{ a.door }}</code></a>{% if a.eval_team %} <span class="mute">eval team</span>{% endif %}</td>
+<td data-label="Team">{{ a.team }}</td><td data-label="Alias">{{ a.alias }}{% if a.own_suite %} <span class="mute">own suite</span>{% endif %}</td>
+<td data-label="Model"><a href="/models/{{ a.model }}">{{ a.model }}</a></td><td data-label="Cloud">{{ cloud(a.cloud) }}</td><td data-label="Status">{{ tag(a.status) }}</td><td data-label="State">{{ tag(a.state) }}</td>
+<td data-label="Latest verdict">{{ verdict(a.latest) }}</td><td data-label="Owner">{{ a.owner or "" }}</td><td data-label="Region">{{ a.region | join(", ") }}</td><td data-label="Deadline">{{ a.deadline or "" }}</td></tr>
 {% endfor %}
 </table></div>
 <h2>Catalogue models</h2>
-<div class="scroll"><table>
-<tr><th>Model</th><th>Provider</th><th>Status</th><th>State</th><th>Latest verdict</th><th>Suites</th><th>Locations</th><th>Review by</th><th>Replaced by</th><th>Teams</th></tr>
+<div class="scroll stack"><table class="stack">
+<tr class="head"><th>Model</th><th>Provider</th><th>Cloud</th><th>Status {{ help("term-model-status", "model status") }}</th><th>State {{ help("term-evidence-state", "evidence state") }}</th><th>Latest verdict</th><th>Suites</th><th>Locations</th><th>Review by {{ help("term-review-by", "review by") }}</th><th>Replaced by</th><th>Teams</th></tr>
 {% for m in c.models %}
-<tr><td><a href="/models/{{ m.model }}">{{ m.model }}</a></td><td>{{ m.provider }}</td><td>{{ tag(m.status) }}</td><td>{{ tag(m.state) }}</td>
-<td>{{ verdict(m.latest) }}</td><td>{{ m.suites | join(", ") }}</td><td>{{ m.locations | join(", ") }}</td><td>{{ m.review_by or "" }}</td>
-<td>{{ m.replaced_by or "" }}</td><td>{{ m.teams | length }}</td></tr>
+<tr><td data-label="Model"><a href="/models/{{ m.model }}">{{ m.model }}</a></td><td data-label="Provider">{{ cloud(m.provider) }}</td><td data-label="Cloud">{{ cloud(m.cloud) }}</td><td data-label="Status">{{ tag(m.status) }}</td><td data-label="State">{{ tag(m.state) }}</td>
+<td data-label="Latest verdict">{{ verdict(m.latest) }}</td><td data-label="Suites">{{ m.suites | join(", ") }}</td><td data-label="Locations">{{ m.locations | join(", ") }}</td><td data-label="Review by">{{ m.review_by or "" }}</td>
+<td data-label="Replaced by">{{ m.replaced_by or "" }}</td><td data-label="Teams">{{ m.teams | length }}</td></tr>
 {% endfor %}
 </table></div>
 <p class="note">Adapters chosen in the catalogue: {% for k, n in c.adapters.items() %}{{ k }} <code>{{ n }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.</p>

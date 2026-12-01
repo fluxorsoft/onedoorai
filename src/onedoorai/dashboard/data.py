@@ -24,6 +24,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 from .. import evidence as ev
+from ..core.adapters import cloud_of
 from ..inspect.ids import correlation_id
 from . import history as hist
 
@@ -137,6 +138,15 @@ class Data:
     def history(self):
         return self._cached("history", lambda: hist.load(self.settings_dir, self.history_file))
 
+    def model_cloud(self, model, settings=None):
+        """The cloud a catalogue model runs in: its own `cloud:` in the catalogue, else its model provider adapter's cloud
+        (core.adapters.cloud_of); None when the model is not in the catalogue or its adapter does not say."""
+        s = settings or self.settings()
+        e = ((s.catalogue.get("models") or {}).get(model) if s and model else None)
+        if e is None:
+            return None
+        return (e or {}).get("cloud") or cloud_of("model_provider", (e or {}).get("provider") or ev.DEFAULT_PROVIDER)
+
     def _latest(self, found):
         values = [(p, v) for p, v, _ in found if ev.is_summary(v)]
         return dict(values[-1][1], path=values[-1][0]) if values else None
@@ -171,7 +181,7 @@ class Data:
                            "review_by": e.get("review_by"), "replaced_by": e.get("replaced_by"),
                            "locations": list(e.get("locations") or []), "suites": list(e.get("suites") or []),
                            "teams": users.get(m, []), "deadline": self._deadline(s, model=m),
-                           "provider": e.get("provider") or ev.DEFAULT_PROVIDER})
+                           "provider": e.get("provider") or ev.DEFAULT_PROVIDER, "cloud": self.model_cloud(m, s)})
         for team, f in sorted(s.teams.items()):
             f = f or {}
             for alias, e in sorted((f.get("models") or {}).items()):
@@ -188,7 +198,7 @@ class Data:
                                 "status": s.status(model) if model in (s.catalogue.get("models") or {}) else "unknown",
                                 "state": state, "own_suite": own, "latest": latest, "owner": f.get("owner"),
                                 "region": list(e.get("locations") or []) or ([f["residency"]] if f.get("residency") else []),
-                                "eval_team": team == s.eval_team,
+                                "eval_team": team == s.eval_team, "cloud": self.model_cloud(model, s),
                                 "deadline": self._deadline(s, team=team, alias=alias) if own else self._deadline(s, model=model)})
         from ..core.adapters import chosen
 
@@ -296,6 +306,7 @@ class Data:
         samples = sum(int(t["samples"] or 0) for t in tasks)
         cost = _total(doc.get("cost_usd"))
         return {"alias": ref.alias, "run_id": ref.run_id, "evidence": ref.uri + "evidence.json", "subject": doc.get("subject"),
+                "cloud": doc.get("cloud") or self.model_cloud(doc.get("model")),
                 "model": doc.get("model"), "when": doc.get("when"), "status": doc.get("status") or "no evidence.json",
                 "evaluation_type": doc.get("evaluation_type"), "trigger": doc.get("trigger"), "why": doc.get("why"),
                 "cost_usd": cost, "cost_parts": doc.get("cost_usd"), "samples": samples,
@@ -305,8 +316,15 @@ class Data:
                 "inspect_version": doc.get("inspect_version"), "keys": doc.get("keys"), "commit": doc.get("commit"),
                 "suite_digest": doc.get("suite_digest"), "only_tasks": doc.get("tasks")}
 
-    def runs(self, page=1, per_page=50, subject=None, status=None):
+    def runs(self, page=1, per_page=50, subject=None, status=None, cloud=None):
         pairs = self.evidence()
+        settings = self.settings()
+
+        def where(doc):
+            return (doc or {}).get("cloud") or self.model_cloud((doc or {}).get("model"), settings)
+        clouds = sorted({c for c in (where(d) for _, d in pairs) if c})
+        if cloud:
+            pairs = [(r, d) for r, d in pairs if where(d) == cloud]
         if subject:
             pairs = [(r, d) for r, d in pairs if (d or {}).get("subject") == subject or r.alias == subject]
         if status:
@@ -314,7 +332,7 @@ class Data:
         total = len(pairs)
         page = max(1, int(page))
         chunk = pairs[(page - 1) * per_page: page * per_page]
-        return {"total": total, "page": page, "per_page": per_page, "pages": max(1, -(-total // per_page)),
+        return {"total": total, "page": page, "per_page": per_page, "pages": max(1, -(-total // per_page)), "clouds": clouds,
                 "runs": [self._run_rows(r, d, with_headers=True) for r, d in chunk]}
 
     def run(self, eval_id):
@@ -446,8 +464,10 @@ class Data:
         for row in usage["rows"]:
             prefix = str(row.get("task") or "").split(".", 1)[0]
             if prefix:
-                b = by_prefix.setdefault(prefix, {"cost": 0.0, "calls": 0, "unknown": 0})
+                b = by_prefix.setdefault(prefix, {"cost": 0.0, "calls": 0, "unknown": 0, "clouds": set()})
                 b["calls"] += 1
+                if row.get("cloud"):
+                    b["clouds"].add(row["cloud"])
                 if row.get("cost_usd") is None or row.get("usage_known") is False:
                     b["unknown"] += 1
                 else:
@@ -461,13 +481,16 @@ class Data:
                 if value is not None:
                     break
             gw = {"cost": 0.0, "calls": 0, "unknown": 0}
+            gw_clouds = set()
             for t in row["tasks"]:
                 b = by_prefix.get(str(t["eval_id"] or "")[:22])
                 if b:
                     for k in gw:
                         gw[k] += b[k]
+                    gw_clouds |= b["clouds"]
             team = subject.split("/", 1)[0] if "/" in subject else "catalogue"
             rows.append({"subject": subject, "team": team, "model": doc.get("model"), "status": doc.get("status"),
+                         "cloud": row["cloud"], "gateway_clouds": sorted(gw_clouds),
                          "when": doc.get("when"), "scorer": scorer, "value": value, "samples": row["samples"],
                          "cost_usd": row["cost_usd"], "cost_per_1000": row["cost_per_1000"],
                          "gateway_cost_usd": round(gw["cost"], 6) if gw["calls"] else None, "gateway_calls": gw["calls"],
@@ -534,7 +557,7 @@ class Data:
         since = (when - datetime.timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ") if when else None
         usage = self.usage(task_prefix=task, since=since)
         calls = [{k: r.get(k) for k in ("_at", "team", "key", "name", "model", "ok", "input_tokens", "output_tokens",
-                                        "cost_usd", "seconds", "error", "error_code", "filters", "usage_known", "door")}
+                                        "cost_usd", "seconds", "error", "error_code", "filters", "usage_known", "door", "cloud")}
                  for r in usage["rows"] if r.get("task") == task]
         known = [c["cost_usd"] for c in calls if c.get("cost_usd") is not None]
         return {"run": found["run"], "eval_id": eval_id, "uuid": uuid, "task": task, "id": s.id, "epoch": s.epoch,
@@ -561,7 +584,11 @@ class Data:
             records = value.get("records") or []
             passes = [r for r in records if r.get("result") == "pass"]
             rows.append({"kind": f.parent.parent.name, "name": f.parent.name, "level": value.get("level") or "community",
+                         "cloud": cloud_of(f.parent.parent.name, f.parent.name) if f.parent.parent.name in KINDS else None,
                          "last_pass": passes[-1] if passes else None, "records": records})
         chosen = (self.catalogue().get("adapters") or {})
         have = {k: sorted(installed(k)) for k in KINDS}
-        return {"rows": rows, "chosen": chosen, "installed": have, "folder": bool(files)}
+        clouds = {k: {n: cloud_of(k, n) for n in names} for k, names in have.items()}
+        kinds = list(KINDS) + sorted({r["kind"] for r in rows} - set(KINDS))
+        return {"rows": rows, "chosen": chosen, "installed": have, "installed_clouds": clouds, "kinds": kinds,
+                "folder": bool(files)}

@@ -9,6 +9,7 @@ from ...core.adapters import Deployment
 
 class Vertex:
     name = "vertex"
+    cloud = "gcp"  # the cloud it belongs to (shown by the dashboard; None: any cloud)
 
     def __init__(self, catalogue=None, projects=None):
         self.catalogue = catalogue or {}
