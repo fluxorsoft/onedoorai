@@ -16,7 +16,12 @@ Names a run may be given (comma-separated): catalogue models, "<team>/<alias>", 
 "stale" (every approved model or team model whose evidence is stale or rejected), "all" (every model and team model with
 suites, retiring ones left out). Any name may end in "#<trigger>" to say why it runs (one of evidence.TRIGGERS);
 otherwise the trigger comes from the subject's own summaries (evidence.trigger_for).
+
+A stale or rejected subject past its deadline is withdrawn (no longer served, and off the retest key), so it cannot be
+run: it is recorded as an error whose reason names the withdrawal ("withdrawn: deadline YYYY-MM-DD passed"), with the
+same deadline as the settings rules (Settings.deadline).
 """
+import datetime
 import hashlib
 import subprocess
 from dataclasses import dataclass, field
@@ -130,6 +135,57 @@ class Settings:
         found = self.summaries(evidence.summary_dir(team=team, alias=alias))
         return evidence.state(found, m.get("model"), self.digest(team=team, alias=alias))
 
+    def deadline(self, model=None, team=None, alias=None):
+        """The moment (UTC) a stale or rejected subject stops being served, as the settings rules compute it, or None
+        (approved, pending, a candidate, or no date in the settings). Stale: its own stale_until, else evals.changed plus
+        evals.stale_days. Rejected: stale_days from its failed verdict's timestamp, or its stale_until when later."""
+        utc = datetime.timezone.utc
+
+        def day(value):
+            try:
+                return datetime.datetime.strptime(str(value), "%Y-%m-%d").replace(tzinfo=utc)
+            except (TypeError, ValueError):
+                return None
+
+        try:
+            days = int((self.evals or {}).get("stale_days", 14))
+        except (TypeError, ValueError):
+            return None
+        if alias is not None:
+            entry = ((self.teams.get(team) or {}).get("models") or {}).get(alias) or {}
+            model, state = entry.get("model"), self.team_state(team, alias)
+            found, digest = self.summaries(evidence.summary_dir(team=team, alias=alias)), self.digest(team=team, alias=alias)
+        else:
+            entry = self.model_entry(model)
+            needs = entry.get("status") == "approved" and self.evals is not None and bool(entry.get("suites"))
+            state = self.model_state(model) if needs else "approved"
+            found, digest = self.summaries(evidence.summary_dir(model)), self.digest(model)
+        values = [(p, v) for p, v, _ in found if evidence.is_summary(v) and v.get("model") == model]
+        passed = any(v["status"] == "passed" for _, v in values)
+        until = day(entry.get("stale_until"))
+        if state == "rejected":
+            verdicts = [p for p, v in values if v.get("suite_digest") == digest and v["status"] in evidence.VERDICTS]
+            try:
+                failed = datetime.datetime.strptime(verdicts[-1].rsplit("/", 1)[1], "%Y%m%dT%H%M%SZ.json").replace(tzinfo=utc)
+            except (IndexError, ValueError):
+                return None
+            if alias is None and not passed:  # a model that never passed is refused by the plan, not withdrawn
+                return None
+            grace = failed + datetime.timedelta(days=days)
+            return until if until is not None and until > grace else grace
+        if state == "stale" and passed:
+            changed = day((self.evals or {}).get("changed"))
+            return until or (changed + datetime.timedelta(days=days) if changed else None)
+        return None
+
+    def withdrawn(self, model=None, team=None, alias=None, now=None):
+        """"withdrawn: deadline YYYY-MM-DD passed (...)" when the subject's deadline has passed, else None."""
+        when = self.deadline(model, team, alias)
+        if when is None or (now or datetime.datetime.now(datetime.timezone.utc)) <= when:
+            return None
+        return (f"withdrawn: deadline {when:%Y-%m-%d} passed (it is no longer served, and the retest key no longer calls "
+                f"it): move its stale_until (or evals.changed) forward to re-test it")
+
     def fingerprint(self):
         """sha256 of the settings as read (catalogue and team files), for the evidence: what the run was tested under."""
         from ..evidence import terraform_json
@@ -188,8 +244,9 @@ def model_subject(settings, model, trigger=None):
         raise PlanError(f"catalogue model '{model}' names no suites to run")
     role = settings.role_for(settings.status(model))
     door = _door_alias(settings, model, role)
+    gone = settings.withdrawn(model)
     s = Subject(model, model, door or "", entries, settings.digest(model), evidence.summary_dir(model), model,
-                reasons=[] if door else [_no_door(settings, model, role, model)], role=role,
+                reasons=[gone] if gone else [] if door else [_no_door(settings, model, role, model)], role=role,
                 provider_model=evidence.provider_model_name(settings.catalogue, model))
     return _finish(settings, s, settings.summaries(s.summary_dir), trigger)
 
@@ -205,9 +262,11 @@ def alias_subject(settings, team, alias, on_model=None, trigger=None):
     door = _door_alias(settings, model, role)
     entries = [{"suite": f"{team}/{alias}", **e} for e in entry["suite"]]
     name = f"{team}/{alias}" + (f":{on_model}" if on_model else "")
+    # past the deadline: the alias, or the eval team's alias on its model, is withdrawn
+    gone = None if on_model else settings.withdrawn(team=team, alias=alias) or settings.withdrawn(model)
     s = Subject(name, model, door or "", entries, settings.digest(team=team, alias=alias, on_model=on_model),
                 evidence.summary_dir(team=team, alias=alias), f"{team}-{alias}" + (f"-on-{on_model}" if on_model else ""),
-                reasons=[] if door else [_no_door(settings, model, role, name)], role=role,
+                reasons=[gone] if gone else [] if door else [_no_door(settings, model, role, name)], role=role,
                 provider_model=evidence.provider_model_name(settings.catalogue, model))
     return _finish(settings, s, settings.summaries(s.summary_dir), trigger)
 

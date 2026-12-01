@@ -14,6 +14,8 @@ Google Cloud adapter, which is what 1.1 does), and the settings rules refuse a n
 Rules the core enforces, whatever the adapter does:
 - Fail closed (guardrail): guard() is the only way the core asks a guardrail. A raise, a timeout, an answer that is not a
   Verdict, or a check that was not complete refuses the call; text longer than the adapter can check is refused before.
+  A guardrail that could not be asked (a raise, a timeout, an answer that is not a Verdict) is marked `unavailable`, so
+  the door can say so (503 `guardrail_unavailable`) rather than report a match.
 - A cost sink never fails a call: write_cost() counts and logs the sink's failure and returns.
 - An evidence store refuses to overwrite (EvidenceExists); the gate exits 2 when evidence cannot be stored.
 - Adapters get references (a secret's name, a bucket), never secret values, in their settings.
@@ -80,6 +82,8 @@ class Verdict:
     complete: bool             # every filter ran over all the text; False refuses (fail closed)
     filters: tuple = ()        # the filters that matched, e.g. ("sdp",); never the words
     detail: str = ""           # no user text in here
+    unavailable: bool = False  # the guardrail could not be asked (a raise, a timeout, no verdict): refused as
+                               # "unavailable", not "blocked" by a filter (since 1.1.4; the door answers 503)
 
 
 @runtime_checkable
@@ -208,8 +212,8 @@ def load(kind, name=None, **settings):
 GUARD_SECONDS = 10.0
 
 
-def _refused(adapter, why):
-    return Verdict(allowed=False, complete=False, filters=(), detail=f"{getattr(adapter, 'name', 'guardrail')}: {why}")
+def _refused(adapter, why, unavailable=False):
+    return Verdict(allowed=False, complete=False, filters=(), detail=why, unavailable=unavailable)
 
 
 async def guard(adapter, text, *, direction, team, rule_set=None, timeout=GUARD_SECONDS):
@@ -220,20 +224,31 @@ async def guard(adapter, text, *, direction, team, rule_set=None, timeout=GUARD_
     try:
         verdict = await asyncio.wait_for(adapter.check(text, direction=direction, team=team, rule_set=rule_set), timeout)
     except asyncio.TimeoutError:
-        return _refused(adapter, f"no answer in {timeout:g} s")
+        return _refused(adapter, f"the guardrail is unavailable: no answer in {timeout:g} s", True)
     except Exception as e:  # any raise refuses: no check, no call
-        return _refused(adapter, f"the check failed ({type(e).__name__})")
+        return _refused(adapter, f"the guardrail is unavailable: the check failed ({type(e).__name__})", True)
     if not isinstance(verdict, Verdict):
-        return _refused(adapter, "the answer is not a verdict")
+        return _refused(adapter, "the guardrail is unavailable: the answer is not a verdict", True)
     if not verdict.complete:
         return Verdict(allowed=False, complete=False, filters=verdict.filters, detail=verdict.detail or "the check was not complete")
     return verdict
 
 
 def refusal(adapter_name, verdict):
-    """The refusal's words: they say "blocked" and name the adapter and the filters (or why), never the caller's words."""
-    parts = list(verdict.filters) + ([verdict.detail] if not verdict.complete and verdict.detail else [])
+    """The refusal's words: they say "blocked" and name the adapter once, then the filters (or why), never the caller's
+    words: "Content blocked by model-armor (model-armor: sdp)". A detail that already starts with the adapter's name (an
+    adapter's own wording) is not named twice (1.1.3 said "(model-armor: model-armor: ...)")."""
+    detail = verdict.detail or ""
+    if detail.startswith(f"{adapter_name}: "):
+        detail = detail[len(adapter_name) + 2:]
+    parts = list(verdict.filters) + ([detail] if not verdict.complete and detail else [])
     return f"Content blocked by {adapter_name}" + (f" ({adapter_name}: {', '.join(parts)})" if parts else "")
+
+
+def refusal_status(verdict):
+    """The door's HTTP status for a refusal: 503 when the guardrail could not be asked (`guardrail_unavailable`; the call
+    is still refused), else 400 (blocked by a filter, or a check that did not count)."""
+    return 503 if getattr(verdict, "unavailable", False) else 400
 
 
 FAILED_WRITES = {"count": 0}

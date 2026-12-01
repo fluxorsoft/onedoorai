@@ -14,7 +14,11 @@ was skipped for a pass, and does not read embeddings input or a model's reasonin
 - refuses a request too long to be checked whole;
 - refuses when Model Armor did not run, or skipped, any filter (no full check, no call), for questions and for answers;
 - reads a model's reasoning with its answer;
-- names the guardrail and the filters that matched in its refusal, e.g. "(modelarmor: sdp, pi_and_jailbreak)".
+- names the guardrail and the filters that matched in its refusal, e.g. "(modelarmor: sdp, pi_and_jailbreak)";
+- when Model Armor cannot be asked (unreachable, an error, a timeout), refuses at once with 503 and the type
+  `guardrail_unavailable` ("Content blocked by Model Armor (modelarmor: guardrail_unavailable)"), on every path: questions,
+  answers, streamed answers. LiteLLM 1.110.3 answers 500 for these (and its apply_guardrail lets the call through), so a
+  caller could not tell an outage from a fault, and evaluators retried until their time ran out (since 1.1.4).
 
 The rest (the call to Model Armor, streamed answers held until checked, failing closed) is LiteLLM's. A streamed answer
 it refuses gets its usage record here (see async_post_call_streaming_iterator_hook).
@@ -48,6 +52,14 @@ _refusal = contextvars.ContextVar("armor_stream_refusal", default=None)
 
 
 ADAPTER = "modelarmor"  # how a refusal names this guardrail
+UNAVAILABLE = "guardrail_unavailable"  # the refusal's type, and its why, when the guardrail could not be asked
+
+
+def unavailable_detail(source):
+    """The refusal's body when Model Armor cannot be asked: the words the contract promises (`blocked`, the guardrail,
+    why), and the type that tells it apart from a match."""
+    words = "Response blocked by Model Armor" if source == "model_response" else "Content blocked by Model Armor"
+    return {"error": f"{words} ({ADAPTER}: {UNAVAILABLE})", "type": UNAVAILABLE}
 # Model Armor's filter results, by the key each result carries, and the name a refusal gives the filter
 FILTERS = {"raiFilterResult": "rai", "sdpFilterResult": "sdp", "piAndJailbreakFilterResult": "pi_and_jailbreak",
            "maliciousUriFilterResult": "malicious_uris", "csamFilterFilterResult": "csam",
@@ -88,6 +100,15 @@ NOTHING_TO_CHECK = {"sanitizationResult": {"filterMatchState": "NO_MATCH_FOUND",
 
 
 if ModelArmorGuardrail is not None:  # the LiteLLM guardrail, only where LiteLLM is
+    class GuardrailUnavailable(HTTPException):
+        """503: Model Armor could not be asked, so the call is refused (fail closed). `type` is what LiteLLM's proxy puts
+        in the error's `type` field (proxy_exception_from_http_exception reads it)."""
+        type = UNAVAILABLE
+
+        def __init__(self, source, why):
+            super().__init__(503, unavailable_detail(source))
+            self.why = why
+
     class FullArmor(ModelArmorGuardrail):
         @property
         def template_id(self):
@@ -107,6 +128,13 @@ if ModelArmorGuardrail is not None:  # the LiteLLM guardrail, only where LiteLLM
             token = _template.set(TEMPLATES.get(team_of(request_data)))
             try:
                 return await super().make_model_armor_request(*args, request_data=request_data, **kwargs)
+            except HTTPException:
+                raise
+            except Exception as e:  # unreachable, an error answer, a timeout: refused at once, and told apart from a match
+                if not isinstance(e, ModelArmorAPIError):  # LiteLLM logs its own "Model Armor API error" line for those
+                    print(json.dumps({"severity": "ERROR", "message": f"Model Armor API error ({type(e).__name__}): the "
+                                      f"guardrail is unavailable, the call is refused ({UNAVAILABLE})"}), flush=True)
+                raise GuardrailUnavailable(source, type(e).__name__) from None
             finally:
                 _template.reset(token)
 
@@ -200,12 +228,8 @@ if ModelArmorGuardrail is not None:  # the LiteLLM guardrail, only where LiteLLM
                 raise HTTPException(400, {"error": "there is no text to check"})
             if len(text) > MAX_TEXT:
                 raise HTTPException(400, {"error": f"the request has {len(text)} characters; at most {MAX_TEXT} can be checked"})
-            try:
-                answer = await self.make_model_armor_request(content=text, source="user_prompt", request_data=data)
-            except ModelArmorAPIError:
-                raise
-            except Exception as e:  # no check, no call
-                raise ModelArmorAPIError(f"Model Armor API error ({type(e).__name__})") from None
+            # no check, no call: make_model_armor_request refuses with GuardrailUnavailable (503) when it cannot ask
+            answer = await self.make_model_armor_request(content=text, source="user_prompt", request_data=data)
             if self._should_block_content(answer):
                 raise HTTPException(400, {"error": named("Content blocked by Model Armor", answer, incomplete(answer))})
             return data

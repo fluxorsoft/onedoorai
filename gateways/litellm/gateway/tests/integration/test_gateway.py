@@ -115,6 +115,21 @@ class GatewayTest(unittest.TestCase):
         self.refused(chat(say("system", "a" * 70_000), say("user", "b" * 70_000)), "can be checked")
         self.assertEqual(chat(say("user", "a" * 100_000))[0], 200)
 
+    def test_an_unavailable_guardrail_refuses_at_once_with_503(self):
+        # 1.1.4 (live test, 1 December 2026: LiteLLM answered 500, and evaluators retried until their time ran out)
+        cases = {"question": (("pretend", (say("user", "FAILWORD"),)), "Content blocked by Model Armor"),
+                 "answer": (("pretend-fail", (say("user", "x"),)), "blocked by Model Armor")}
+        for name, ((model, messages), words) in cases.items():
+            for stream in (False, True):
+                with self.subTest(f"{name} stream={stream}"):
+                    s, b = chat(*messages, model=model, stream=stream)
+                    self.assertEqual(s, 503, b)
+                    self.assertIn(words, b)
+                    self.assertIn("(modelarmor: guardrail_unavailable)", b)
+                    self.assertNotIn("an answer with", b)
+        s, b = chat(say("user", "FAILWORD"))
+        self.assertEqual(json.loads(b)["error"]["type"], "guardrail_unavailable")
+
     def test_embeddings_input_is_checked(self):
         self.refused(post({"model": "pretend-embed", "input": BAD}, "/v1/embeddings"))
         self.refused(post({"model": "pretend-embed", "input": ["x", BAD]}, "/v1/embeddings"))

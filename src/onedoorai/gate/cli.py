@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -25,11 +26,31 @@ def _write_summaries(results, folder):
             path.write_text(json.dumps(r["summary"], indent=2) + "\n", encoding="utf-8")
 
 
+VERSION = re.compile(r"^[0-9][0-9A-Za-z.+-]{0,40}$")
+
+
+def door_litellm_version(door, timeout=10):
+    """The LiteLLM version the door runs, from its /health/readiness (an inference door serves it without a key; LiteLLM
+    names its version there), or None. Never fails the gate."""
+    import urllib.request
+
+    base = (door or "").rstrip("/")
+    base = base[:-3] if base.endswith("/v1") else base
+    if not base.startswith(("http://", "https://")):
+        return None
+    try:
+        with urllib.request.urlopen(base + "/health/readiness", timeout=timeout) as r:
+            value = json.loads(r.read(65536) or b"{}").get("litellm_version")
+    except Exception:
+        return None
+    return value if isinstance(value, str) and VERSION.match(value) else None
+
+
 def _split(value):
     return [n.strip() for n in value.split(",") if n.strip()] if value else None
 
 
-def main(argv=None, *, store=None, keys=None, eval_fn=None, read_fn=None):
+def main(argv=None, *, store=None, keys=None, eval_fn=None, read_fn=None, version_fn=door_litellm_version):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["pr"]:
         return pr_main(argv[1:])
@@ -102,7 +123,8 @@ def main(argv=None, *, store=None, keys=None, eval_fn=None, read_fn=None):
     guardrail = {"adapter": ((settings.catalogue.get("adapters") or {}).get("guardrail") or "model-armor"),
                  "rule_set": settings.eval_team_file.get("safety")}
     gate = Gate(settings, door=a.door, keys=keys, store=store, run_id=a.run_id, model_info=a.door_model_info,
-                max_connections=a.max_connections, commit=a.commit, guardrail=guardrail, eval_fn=eval_fn, read_fn=read_fn)
+                max_connections=a.max_connections, commit=a.commit, guardrail=guardrail, eval_fn=eval_fn, read_fn=read_fn,
+                litellm_version=version_fn(a.door))
     gate.key_problems = problems
     results, code = gate.run(todo)
     if a.summaries:

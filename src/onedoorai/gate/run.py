@@ -15,6 +15,13 @@ that is no scorer but a metric of exactly one scorer (the scorecard's attacks_st
 
 The provenance (evaluation_type, trigger, run_id, previous_summary) is also given to Inspect as the eval's own metadata
 (key "onedoorai") and tags, so the .eval log carries it: no second history.
+
+A door whose guardrail cannot be asked refuses every call with 503 `guardrail_unavailable` (since 1.1.4). The gate never
+retries such a call (Inspect would, until the task's time ran out) and records the run as an error naming it: an outage
+is never a model quality failure, and never a pass.
+
+The evidence names the LiteLLM version the door runs, as the door's own /health/readiness says (onedoorai.gate.cli),
+else LITELLM_VERSION, else null.
 """
 import datetime
 import hashlib
@@ -27,6 +34,7 @@ from ..inspect.ids import HEADER, correlation_id
 
 PASS, BELOW, BROKEN = 0, 1, 2
 REQUIRED_HOOK = "onedoorai/onedoorai_correlation"
+UNAVAILABLE = "guardrail_unavailable"  # the door's 503 when its guardrail cannot be asked (CONTRACT section 2)
 _ORDER = ("error", "cancelled", "incomplete")  # the worst problem with a run names the outcome
 
 
@@ -107,6 +115,17 @@ def tagged(log):
     return True
 
 
+def guardrail_unavailable(e):
+    """True when an exception, or one behind it, is the door's 503 guardrail_unavailable refusal."""
+    seen = set()
+    while e is not None and id(e) not in seen:
+        seen.add(id(e))
+        if getattr(e, "status_code", None) == 503 and UNAVAILABLE in f"{getattr(e, 'body', '')} {e}":
+            return True
+        e = e.__cause__ or e.__context__
+    return False
+
+
 def run_status(log):
     """None when the run finished with every sample, else error | cancelled | incomplete."""
     if log.status == "cancelled":
@@ -142,8 +161,10 @@ class Gate:
     """One gate run. keys: {"candidate"|"retest"|"judge": value}; store: an EvidenceStore; door: the base URL with /v1."""
 
     def __init__(self, settings, *, door, keys, store, run_id=None, model_info=False, max_connections=4, commit=None,
-                 guardrail=None, eval_fn=None, read_fn=None, say=print):
+                 guardrail=None, eval_fn=None, read_fn=None, say=print, litellm_version=None):
         self.settings, self.door, self.keys, self.store = settings, (door or "").rstrip("/"), keys, store
+        self.litellm_version = litellm_version or os.environ.get("LITELLM_VERSION") or None
+        self.unavailable = False  # the door answered guardrail_unavailable during the subject being run
         self.run_id = run_id or run_id_for(settings)
         self.model_info, self.max_connections, self.commit = model_info, max_connections, commit
         self.guardrail = guardrail or {"adapter": "model-armor", "rule_set": None}
@@ -177,6 +198,27 @@ class Gate:
             self.say(json.dumps(line), flush=True)
         return results, code
 
+    def fail_fast(self, model):
+        """The model, whose calls the door refuses with guardrail_unavailable are not retried: Inspect retries every 5xx
+        until the task's time runs out, and an unavailable guardrail answers the same way every time."""
+        api = getattr(model, "api", None)
+        retry = getattr(api, "should_retry", None)
+        if retry is None:
+            return model
+        api.onedoorai_gate = self  # Inspect may hand back a model it made before: the gate running now is told
+        if getattr(retry, "onedoorai_fail_fast", False):
+            return model
+
+        def should_retry(ex):
+            if guardrail_unavailable(ex):
+                api.onedoorai_gate.unavailable = True
+                return False
+            return retry(ex)
+
+        should_retry.onedoorai_fail_fast = True
+        api.should_retry = should_retry
+        return model
+
     def provenance(self, subject):
         return {"evaluation_type": subject.evaluation_type, "trigger": subject.trigger, "run_id": self.run_id,
                 "previous_summary": subject.previous_summary, "subject": subject.name, "suite_digest": subject.digest}
@@ -187,6 +229,7 @@ class Gate:
         unpriced = set()  # a role whose calls Inspect could not price (no catalogue price): its cost is unknown, not 0
         judge = {"alias": None, "model": None}
         status, why = None, None
+        self.unavailable = False
         try:
             if subject.reasons:
                 raise GateError("; ".join(subject.reasons))
@@ -197,10 +240,10 @@ class Gate:
                     why_not = getattr(self, "key_problems", {}).get(role)
                     raise GateError(f"no {role} key: the eval team's '{role}' eval key is needed" + (f" ({why_not})" if why_not else ""))
             inspect_eval, read_log, get_model = self._inspect()
-            candidate = get_model(f"litellm-proxy/{subject.door_alias}", base_url=self.door, api_key=self.keys[subject.role],
-                                  model_info=self.model_info)
-            grader = get_model(f"litellm-proxy/{judge_door}", base_url=self.door, api_key=self.keys["judge"],
-                               model_info=self.model_info)
+            candidate = self.fail_fast(get_model(f"litellm-proxy/{subject.door_alias}", base_url=self.door,
+                                                 api_key=self.keys[subject.role], model_info=self.model_info))
+            grader = self.fail_fast(get_model(f"litellm-proxy/{judge_door}", base_url=self.door, api_key=self.keys["judge"],
+                                              model_info=self.model_info))
             log_dir = self.store.log_dir(subject.store_alias, self.run_id)
             problems, below = [], False
             for entry in subject.entries:
@@ -238,6 +281,9 @@ class Gate:
                         problems.append(("error", str(e)))
                     below |= not all(c["pass"] for c in row["checks"])
                 runs.append(row)
+            if self.unavailable:  # whatever the scores say (the scorecard counts refusals): no verdict from an outage
+                problems.insert(0, ("error", f"the door's guardrail was unavailable (503 {UNAVAILABLE}): its calls were "
+                                             "refused, so this run gives no verdict; re-run it when the guardrail answers"))
             if problems:
                 status = next(s for s in _ORDER if any(p == s for p, _ in problems))
                 why = "; ".join(w for _, w in problems)
@@ -267,7 +313,7 @@ class Gate:
             "format": 1, "uri": base + "evidence.json", "subject": subject.name, "alias": subject.door_alias, "model": subject.model,
             "provider_model": subject.provider_model, "door": self.door,
             "settings_digest": self.settings.fingerprint(), "suite_digest": subject.digest, "commit": self.commit,
-            "gateway_version": __version__, "litellm_version": os.environ.get("LITELLM_VERSION"),
+            "gateway_version": __version__, "litellm_version": self.litellm_version,
             "inspect_version": inspect_version, "guardrail": self.guardrail, "judge": judge,
             "keys": {"model": f"{team}_{subject.role}", "judge": f"{team}_judge"},  # names, never values
             **self.provenance(subject), "when": when, "status": status, "failure_category": failure,

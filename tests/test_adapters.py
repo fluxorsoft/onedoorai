@@ -193,6 +193,27 @@ class FailClosedTest(unittest.TestCase):
         self.assertNotIn("4111", msg)
         self.assertIn("the check failed", core.refusal("pretend", run(core.guard(Pretend("raise"), "x", direction="request", team="t"))))
 
+    def test_the_adapter_is_named_once(self):
+        # 1.1.3 said "Content blocked by model-armor (model-armor: model-armor: the check failed (HttpError))"
+        msg = core.refusal("pretend", run(core.guard(Pretend("raise"), "x", direction="request", team="t")))
+        self.assertEqual(msg, "Content blocked by pretend (pretend: the guardrail is unavailable: the check failed (ConnectionError))")
+        self.assertEqual(msg.count("pretend:"), 1)
+        own = core.Verdict(allowed=False, complete=False, detail="pretend: a filter was not run")  # an adapter's own words
+        self.assertEqual(core.refusal("pretend", own), "Content blocked by pretend (pretend: a filter was not run)")
+
+    def test_unavailable_is_told_apart_from_blocked(self):
+        for b in ("raise", "odd"):
+            v = run(core.guard(Pretend(b), "x", direction="request", team="t"))
+            self.assertEqual((v.allowed, v.unavailable, core.refusal_status(v)), (False, True, 503))
+            self.assertIn("blocked", core.refusal("pretend", v))  # still a refusal, in the words the contract promises
+        slow = run(core.guard(Pretend("slow"), "x", direction="request", team="t", timeout=0.2))
+        self.assertEqual((slow.unavailable, core.refusal_status(slow)), (True, 503))
+        for b in ("match", "incomplete"):
+            v = run(core.guard(Pretend(b), "x", direction="request", team="t"))
+            self.assertEqual((v.unavailable, core.refusal_status(v)), (False, 400))
+        long = run(core.guard(Pretend("ok"), "x" * 51, direction="request", team="t"))
+        self.assertEqual((long.unavailable, core.refusal_status(long)), (False, 400))
+
     def test_a_cost_sink_never_fails_a_call(self):
         class Broken:
             name = "broken"

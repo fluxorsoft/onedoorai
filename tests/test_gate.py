@@ -47,7 +47,11 @@ class Door(BaseHTTPRequestHandler):
     broken = False
     allowed = None             # {key: {model names}}: as LiteLLM's key model lists; None lets every key call every model
 
+    unavailable = False        # the door's guardrail cannot be asked: 503 guardrail_unavailable (1.1.4)
+
     def do_GET(self):
+        if self.path == "/health/readiness":  # LiteLLM names its version here
+            return self.answer(200, {"status": "healthy", "litellm_version": "1.110.3"})
         self.answer(404, {"error": "not found"})
 
     def do_POST(self):
@@ -57,6 +61,9 @@ class Door(BaseHTTPRequestHandler):
         Door.calls.append((model, key, self.headers.get("X-Task-Id")))
         if Door.allowed is not None and model not in Door.allowed.get(key, set()):
             return self.answer(401, {"error": {"message": f"key not allowed to access model {model}"}})
+        if Door.unavailable and model != "evals-judge":
+            return self.answer(503, {"error": {"message": "Content blocked by Model Armor (modelarmor: guardrail_unavailable)",
+                                               "type": "guardrail_unavailable", "param": None, "code": "503"}})
         if Door.broken and model != "evals-judge":
             return self.answer(400, {"error": {"message": "Content blocked by model-armor (model-armor: sdp)"}})
         text = Door.judge_says if model == "evals-judge" else "Paris"
@@ -197,6 +204,24 @@ class PlanTest(unittest.TestCase):
         self.assertNotIn("gemini-3.5-flash", [x.name for x in gplan.subjects(s, None, s)])  # e.g. after its evidence merged
         self.assertIn("gemini-3.5-flash", [x.name for x in gplan.subjects(s, ["stale"])])  # by name, it is re-tested
 
+    def test_past_its_deadline_a_subject_is_named_withdrawn(self):
+        # 1.1.4 (live test, 1 December 2026: the diff run past a deadline recorded a generic run error)
+        s = gplan.Settings.read(DATA.parent / "evals-pastdeadline")
+        self.assertEqual(s.deadline("gemini-3.5-flash").strftime("%Y-%m-%d"), "2000-01-15")  # evals.changed + 14 days
+        found = {x.name: x for x in gplan.subjects(s, ["stale"])}
+        for n in ("gemini-3.5-flash", "support/chat"):
+            self.assertEqual(len(found[n].reasons), 1, found[n].reasons)
+            self.assertTrue(found[n].reasons[0].startswith("withdrawn: deadline 2000-01-15 passed"), found[n].reasons)
+        # before the deadline: no reason, it is re-tested
+        late = datetime.datetime(2000, 1, 10, tzinfo=datetime.timezone.utc)
+        self.assertIsNone(s.withdrawn("gemini-3.5-flash", now=late))
+        # a rejected model: its grace period from the failed verdict's timestamp (2099-01-01 + 14 days), not yet past
+        r = gplan.Settings.read(DATA.parent / "evals-rejected")
+        self.assertEqual(r.deadline("gemini-3.5-flash").strftime("%Y-%m-%d"), "2099-01-15")
+        self.assertEqual([x.reasons for x in gplan.subjects(r, ["gemini-3.5-flash"])], [[]])
+        # approved: no deadline
+        self.assertIsNone(self.s.deadline("gemini-3.5-flash"))
+
     def test_a_subject_with_no_eval_alias_is_reported_with_its_reason(self):
         self.s.teams["evals"]["models"].pop("fast")
         [s] = gplan.subjects(self.s, ["support/chat"])
@@ -302,7 +327,7 @@ class DoorCase(unittest.TestCase):
 
         from onedoorai.adapters.evidence_store.gcs import CloudStorage
 
-        Door.calls, Door.judge_says, Door.broken, Door.allowed = [], "GRADE: C", False, None
+        Door.calls, Door.judge_says, Door.broken, Door.allowed, Door.unavailable = [], "GRADE: C", False, None, False
         self.gcs = PretendStorage()
         self.store = CloudStorage("your-evidence-bucket", http=self.gcs, token=lambda: "pretend-token")
         self.out = Path(tempfile.mkdtemp())
@@ -376,6 +401,29 @@ class GateRunTest(DoorCase):
         self.assertIn("did not finish", s["why"])
         import hashlib  # durable, and linked to its evidence by digest
         self.assertEqual(s["evidence_sha256"], hashlib.sha256(self.stored("evidence.json")).hexdigest())
+
+    def test_an_unavailable_guardrail_is_an_error_at_once_never_retried(self):
+        # 1.1.4 (live test, 1 December 2026: a door answering 500 for Model Armor kept the gate retrying for minutes)
+        import time
+
+        Door.unavailable = True
+        started = time.monotonic()
+        self.assertEqual(self.gate(settings_folder()), 2)
+        self.assertLess(time.monotonic() - started, 60)
+        _, s = self.summary()
+        self.assertEqual((s["status"], s["failure_category"]), ("error", None))
+        self.assertIn("guardrail was unavailable (503 guardrail_unavailable)", s["why"])
+        # per sample: the call and the HTTP client's own two quick retries at most, never Inspect's retries until timeout
+        self.assertLessEqual(len([c for c in Door.calls if c[0] == "evals-next"]), 9)
+
+    def test_the_evidence_names_the_litellm_version_the_door_runs(self):
+        self.assertEqual(self.gate(settings_folder()), 0)
+        self.assertEqual(json.loads(self.stored("evidence.json"))["litellm_version"], "1.110.3")
+        from onedoorai.gate.cli import door_litellm_version
+
+        self.assertEqual(door_litellm_version(self.door), "1.110.3")
+        self.assertIsNone(door_litellm_version("http://127.0.0.1:9/v1", timeout=2))  # nothing answers: null, no failure
+        self.assertIsNone(door_litellm_version(None))
 
     def test_tagging_off_is_an_error(self):
         from inspect_ai.log import read_eval_log
