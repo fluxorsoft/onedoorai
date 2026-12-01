@@ -30,8 +30,9 @@ VERSION = re.compile(r"^[0-9][0-9A-Za-z.+-]{0,40}$")
 
 
 def door_litellm_version(door, timeout=10):
-    """The LiteLLM version the door runs, from its /health/readiness (an inference door serves it without a key; LiteLLM
-    names its version there), or None. Never fails the gate."""
+    """The LiteLLM version the door runs, from its /health/readiness (an inference door serves it without a key), or
+    None. Never fails the gate. The door's filter names it in the X-LiteLLM-Version header (live test, 1 December 2026:
+    LiteLLM 1.110.3's public readiness answer has only status and db); a LiteLLM that names it in the body is read too."""
     import urllib.request
 
     base = (door or "").rstrip("/")
@@ -40,7 +41,9 @@ def door_litellm_version(door, timeout=10):
         return None
     try:
         with urllib.request.urlopen(base + "/health/readiness", timeout=timeout) as r:
-            value = json.loads(r.read(65536) or b"{}").get("litellm_version")
+            value = r.headers.get("x-litellm-version")
+            if not (isinstance(value, str) and VERSION.match(value)):
+                value = json.loads(r.read(65536) or b"{}").get("litellm_version")
     except Exception:
         return None
     return value if isinstance(value, str) and VERSION.match(value) else None

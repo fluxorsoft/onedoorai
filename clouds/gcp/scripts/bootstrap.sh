@@ -15,7 +15,7 @@ g services enable run.googleapis.com compute.googleapis.com sqladmin.googleapis.
   secretmanager.googleapis.com modelarmor.googleapis.com artifactregistry.googleapis.com dns.googleapis.com \
   certificatemanager.googleapis.com logging.googleapis.com monitoring.googleapis.com bigquery.googleapis.com \
   iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com cloudscheduler.googleapis.com \
-  networkconnectivity.googleapis.com cloudresourcemanager.googleapis.com serviceusage.googleapis.com
+  networkconnectivity.googleapis.com cloudresourcemanager.googleapis.com serviceusage.googleapis.com iap.googleapis.com
 g storage buckets describe "gs://$PROJECT-$NAME-tfstate" > /dev/null 2>&1 || {
   g storage buckets create "gs://$PROJECT-$NAME-tfstate" --location="$REGION" --uniform-bucket-level-access --public-access-prevention
   g storage buckets update "gs://$PROJECT-$NAME-tfstate" --versioning
@@ -82,7 +82,7 @@ g iam service-accounts add-iam-policy-binding "$deployer" --role=roles/iam.workl
 for r in run.admin compute.admin cloudsql.admin redis.admin secretmanager.admin modelarmor.admin artifactregistry.admin \
   dns.admin certificatemanager.owner logging.admin monitoring.editor bigquery.admin iam.serviceAccountAdmin \
   iam.serviceAccountUser resourcemanager.projectIamAdmin storage.admin serviceusage.serviceUsageAdmin cloudscheduler.admin \
-  servicedirectory.editor compute.networkAdmin; do
+  servicedirectory.editor compute.networkAdmin iap.admin; do  # iap.admin: who may open the dashboard (dashboard.members)
   bind "$PROJECT" "$r"
 done
 for p in $TEAM_PROJECTS; do

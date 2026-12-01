@@ -329,6 +329,8 @@ class Filter:
             headers.append((b"x-litellm-spend-logs-metadata", json.dumps({"task": extra["task"]}).encode()))
         if (scope["method"], scope["path"]) == MODEL_INFO:
             send = facts_only(send)
+        if (scope["method"], scope["path"]) == READINESS:
+            send = with_version(send)
 
         sent = False
 
@@ -347,6 +349,34 @@ class Filter:
                 TOLD.reset(token)
             except ValueError:  # reset from another context: nothing of this request's is left in it
                 pass
+
+
+READINESS = ("GET", "/health/readiness")
+
+
+def litellm_version():
+    """The LiteLLM version installed beside the filter, or None."""
+    try:
+        from importlib.metadata import version
+
+        return version("litellm")
+    except Exception:
+        return None
+
+
+def with_version(send):
+    """Adds X-LiteLLM-Version to the readiness answer. LiteLLM 1.110 names its version only in the detailed readiness
+    answer (an admin's), not in the public one; the eval gate records the door's version in its evidence (since 1.1.4).
+    LiteLLM already sends the same header with every model answer, so nothing new is told."""
+    value = litellm_version()
+
+    async def add(message):
+        if message["type"] == "http.response.start" and value:
+            headers = [(k, v) for k, v in message.get("headers") or [] if k.lower() != b"x-litellm-version"]
+            message = {**message, "headers": headers + [(b"x-litellm-version", value.encode())]}
+        await send(message)
+
+    return add
 
 
 def held(send, request_id):

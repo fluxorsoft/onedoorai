@@ -35,6 +35,34 @@ def call(body=None, path="/v1/chat/completions", method="POST", headers=(), quer
     return out[0]["status"], json.loads(out[1]["body"])
 
 
+class ReadinessVersionTest(unittest.TestCase):
+    """1.1.4: the readiness answer names LiteLLM's version in a header (its public body has only status and db)."""
+
+    def answer(self, path):
+        out = []
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(m):
+            out.append(m)
+
+        scope = {"type": "http", "method": "GET", "path": path, "query_string": b"", "headers": []}
+        asyncio.run(Filter(app)(scope, receive, send))
+        return dict(out[0]["headers"])
+
+    def test_readiness_carries_the_version_and_other_paths_do_not(self):
+        from unittest import mock
+
+        from onedoorai.litellm import guard
+
+        with mock.patch.object(guard, "litellm_version", return_value="1.110.3"):
+            self.assertEqual(self.answer("/health/readiness").get(b"x-litellm-version"), b"1.110.3")
+            self.assertNotIn(b"x-litellm-version", self.answer("/health/liveliness"))
+        with mock.patch.object(guard, "litellm_version", return_value=None):  # not known: no header
+            self.assertNotIn(b"x-litellm-version", self.answer("/health/readiness"))
+
+
 class GuardTest(unittest.TestCase):
     def test_a_normal_call_passes(self):
         status, seen = call()

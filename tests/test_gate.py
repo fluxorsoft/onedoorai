@@ -48,10 +48,13 @@ class Door(BaseHTTPRequestHandler):
     allowed = None             # {key: {model names}}: as LiteLLM's key model lists; None lets every key call every model
 
     unavailable = False        # the door's guardrail cannot be asked: 503 guardrail_unavailable (1.1.4)
+    version_in_body = False
 
     def do_GET(self):
-        if self.path == "/health/readiness":  # LiteLLM names its version here
-            return self.answer(200, {"status": "healthy", "litellm_version": "1.110.3"})
+        if self.path == "/health/readiness":  # as the door's filter answers: LiteLLM 1.110.3's body, the version header
+            if Door.version_in_body:  # a LiteLLM that names it in the public answer
+                return self.answer(200, {"status": "healthy", "db": "connected", "litellm_version": "1.110.4"})
+            return self.answer(200, {"status": "healthy", "db": "connected"}, {"X-LiteLLM-Version": "1.110.3"})
         self.answer(404, {"error": "not found"})
 
     def do_POST(self):
@@ -81,9 +84,11 @@ class Door(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def answer(self, code, value):
+    def answer(self, code, value, headers=None):
         data = json.dumps(value).encode()
         self.send_response(code)
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -423,6 +428,11 @@ class GateRunTest(DoorCase):
 
         self.assertEqual(door_litellm_version(self.door), "1.110.3")
         self.assertIsNone(door_litellm_version("http://127.0.0.1:9/v1", timeout=2))  # nothing answers: null, no failure
+        Door.version_in_body = True
+        try:
+            self.assertEqual(door_litellm_version(self.door), "1.110.4")
+        finally:
+            Door.version_in_body = False
         self.assertIsNone(door_litellm_version(None))
 
     def test_tagging_off_is_an_error(self):
