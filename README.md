@@ -114,7 +114,8 @@ except for the fixes below. LiteLLM stays at 1.110.3.
 - **Fixed: a guardrail adapter's refusal named the adapter twice** ("(model-armor: model-armor: ...)"); the word
   `blocked` and the filter names are unchanged.
 - **Fixed: the evidence's `litellm_version` was null.** The gate reads the version the door runs from its
-  `/health/readiness` (the door's filter adds an `X-LiteLLM-Version` header there; else `LITELLM_VERSION`).
+  `/health/readiness` (the door's filter adds an `X-LiteLLM-Version` header there and on `/v1/models`, which the Google edition's
+  load balancer serves; else `LITELLM_VERSION`).
 - **Fixed: a call refused at the key (403) had no task id in its usage record.** The record keeps `task`, `agent` and
   `acting_for` the request filter established.
 - **Fixed: a gate run past a model's deadline recorded a generic run error.** Its reason now says `withdrawn: deadline

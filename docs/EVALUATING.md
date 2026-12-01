@@ -213,8 +213,9 @@ recorded: an evidence JSON and a summary, committed through the bot PR. When the
 **The evidence** (`gs://<bucket>/evidence/<subject>/<run id>/`): the `.eval` logs, `evidence.json`, and
 `summary/<path in the settings>`. `evidence.json` (format 1) holds `uri`, `subject`, `alias`, `model`, `provider_model`,
 `door`, `settings_digest`, `suite_digest`, `commit`, `gateway_version`, `litellm_version` (the version the door runs,
-read from its `/health/readiness`: the door's filter names it in the `X-LiteLLM-Version` header, as
-LiteLLM's public readiness answer does not; else the runner's `LITELLM_VERSION`; else null), `inspect_version`,
+read from its `/health/readiness`, or its `/v1/models` where a load balancer serves only the inference paths
+(the Google edition): the door's filter names it in the `X-LiteLLM-Version` header, as LiteLLM's public readiness
+answer does not; else the runner's `LITELLM_VERSION`; else null), `inspect_version`,
 `guardrail` (`{adapter, rule_set}`), `judge` (`{alias, model}`), `keys` (names only), `evaluation_type`, `trigger`,
 `run_id`, `previous_summary`, `when`, `status`, `failure_category`, `why`, `tasks` (a part of the suites, or null),
 `cost_usd` and `tokens` (`{candidate, judge}`), and `runs` (`[{suite, task, eval_id, log, log_sha256, status, samples,
