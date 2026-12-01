@@ -163,7 +163,12 @@ jobs:
         if: contains(fromJSON('["apply", "checks"]'), inputs.action)
         run: |
           terraform -chdir=clouds/gcp/platform output -json teams | jq -r 'to_entries[] | "\(.key) \(.value.project) \(.value.region)"' | while read -r team project region; do
-            gcloud run jobs execute "$team-check" --project="$project" --region="$region" --wait < /dev/null
+            # only teams with an example app have a check job (live test 1.1.4: an eval team has none)
+            if gcloud run jobs describe "$team-check" --project="$project" --region="$region" --format=none < /dev/null 2> /dev/null; then
+              gcloud run jobs execute "$team-check" --project="$project" --region="$region" --wait < /dev/null
+            else
+              echo "team $team has no check job (no example app): skipped"
+            fi
           done
 
       - name: Cost reports
@@ -191,7 +196,12 @@ jobs:
           gcloud run jobs execute "$NAME-config" --project="$PROJECT" --region="$REGION" --update-env-vars=MODE=probe --wait
           gcloud run jobs execute "$NAME-config" --project="$PROJECT" --region="$REGION" --update-env-vars=MODE=apply --wait
           terraform -chdir=$P output -json teams | jq -r --arg r "$region" 'to_entries[] | select(.value.region == $r) | "\(.key) \(.value.project) \(.value.region)"' | while read -r team project where; do
-            gcloud run jobs execute "$team-check" --project="$project" --region="$where" --wait < /dev/null
+            # only teams with an example app have a check job (live test 1.1.4: an eval team has none)
+            if gcloud run jobs describe "$team-check" --project="$project" --region="$where" --format=none < /dev/null 2> /dev/null; then
+              gcloud run jobs execute "$team-check" --project="$project" --region="$where" --wait < /dev/null
+            else
+              echo "team $team has no check job (no example app): skipped"
+            fi
           done
           echo "region=$region" >> "$GITHUB_STEP_SUMMARY"
 
@@ -202,7 +212,12 @@ jobs:
           cp new.json $P/ci.auto.tfvars.json
           terraform -chdir=$P apply -no-color -auto-approve
           terraform -chdir=$P output -json teams | jq -r 'to_entries[] | "\(.key) \(.value.project) \(.value.region)"' | while read -r team project where; do
-            gcloud run jobs execute "$team-check" --project="$project" --region="$where" --wait < /dev/null
+            # only teams with an example app have a check job (live test 1.1.4: an eval team has none)
+            if gcloud run jobs describe "$team-check" --project="$project" --region="$where" --format=none < /dev/null 2> /dev/null; then
+              gcloud run jobs execute "$team-check" --project="$project" --region="$where" --wait < /dev/null
+            else
+              echo "team $team has no check job (no example app): skipped"
+            fi
           done
 
       - name: Destroy

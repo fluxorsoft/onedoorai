@@ -34,17 +34,24 @@ SCORECARD = "onedoorai/scorecard"
 
 # ---- read-only views of the adapters ------------------------------------------------------------------------------------
 class ReadOnlyStore:
-    """An evidence store as the dashboard may use it: list and get. Nothing else is reachable from the pages."""
-    __slots__ = ("_list", "_get", "name")
+    """An evidence store as the dashboard may use it: list and get, and uri (a name, worked out without touching the
+    store). Nothing else is reachable from the pages."""
+    __slots__ = ("_list", "_get", "_uri", "name")
 
     def __init__(self, store):
         self._list, self._get, self.name = store.list, store.get, getattr(store, "name", "?")
+        self._uri = getattr(store, "uri", None)
 
     def list(self, alias=None):
         return self._list(alias)
 
     def get(self, uri):
         return self._get(uri)
+
+    def uri(self, alias, run_id, file=""):
+        if self._uri is None:
+            raise AttributeError("this store does not name its files")
+        return self._uri(alias, run_id, file)
 
 
 class ReadOnlySink:
@@ -241,8 +248,23 @@ class Data:
             value = value if isinstance(value, dict) else None
         except Exception:
             value = None  # a run that stored no evidence.json (exit 2 before it): listed, with what the store has
+        for r in (value or {}).get("runs") or []:
+            if isinstance(r, dict) and isinstance(r.get("log"), str):
+                r["log"] = self._own_uri(ref, r["log"])
         with self._lock:
             return self._docs.put(uri, value)
+
+    def _own_uri(self, ref, uri):
+        """A run's log as this store names it: the file of that name in the run's own folder. The evidence names each log
+        by the address the gate wrote it to; a files store mounted elsewhere (the dashboard's container reads the
+        gate's folder at /srv/evidence) has another address for the same file (live test 1.1.4). Same for gcs."""
+        name = uri.rsplit("/", 1)[-1]
+        if not name or name in (".", "..") or not name.endswith(".eval"):
+            return uri
+        try:
+            return self.store.uri(ref.alias, ref.run_id, name)
+        except Exception:
+            return uri
 
     def evidence(self):
         """[(ref, evidence JSON or None)], newest first."""

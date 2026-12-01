@@ -13,6 +13,7 @@ header check; it is behind the same sign-in as the pages. A bundle carries Inspe
 import json
 import mimetypes
 import shutil
+import sys
 import threading
 from pathlib import Path
 
@@ -193,7 +194,9 @@ def create_app(data, auth, *, title="OneDoorAI dashboard", gbp_per_usd=None, vie
             raise HTTPException(404, "Inspect View is off: download the .eval file and open it with `inspect view`")
         try:
             root = bundles.path(alias, run_id)
-        except Exception:
+        except Exception as e:  # said in the log (the type only: no path or word of a sample)
+            print(json.dumps({"message": "dashboard: the Inspect View bundle could not be made", "severity": "ERROR",
+                              "alias": alias, "run_id": run_id, "error": type(e).__name__}), file=sys.stderr, flush=True)
             raise HTTPException(503, "the Inspect View bundle could not be made") from None
         if root is None:
             raise HTTPException(404, "no such run, or no .eval logs in it")

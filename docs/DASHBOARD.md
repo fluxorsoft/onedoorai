@@ -177,8 +177,8 @@ the download links only.
 
 ## Security
 
-- **Read-only.** Every route is a GET; the app reaches the evidence store through `list` and `get` and the cost sink
-  through `query` only, and holds no key. Tests prove both.
+- **Read-only.** Every route is a GET; the app reaches the evidence store through `list` and `get` (and `uri`, which
+  only works out a file's name) and the cost sink through `query` only, and holds no key. Tests prove both.
 - **Words.** Usage records hold none. `.eval` logs hold the suites' samples, which are synthetic or approved data by
   rule; a sample's input, target and answer are shown on the sample page only. Everything shown is escaped.
 - **Headers.** A content security policy (scripts from the dashboard only, no inline script; htmx is served by the

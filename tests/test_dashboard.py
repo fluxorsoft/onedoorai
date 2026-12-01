@@ -320,10 +320,10 @@ class PairBase:
         self.assertEqual(self.client.get(f"/view/{alias}/nope/").status_code, 404)
 
     def test_read_only(self):
-        # the app holds read-only views: list/get and query, nothing else
+        # the app holds read-only views: list/get (and uri, a name only) and query, nothing else
         self.assertIsInstance(self.data.store, ReadOnlyStore)
         self.assertIsInstance(self.data.sink, ReadOnlySink)
-        self.assertEqual({a for a in dir(self.data.store) if not a.startswith("_")}, {"list", "get", "name"})
+        self.assertEqual({a for a in dir(self.data.store) if not a.startswith("_")}, {"list", "get", "uri", "name"})
         self.assertEqual({a for a in dir(self.data.sink) if not a.startswith("_")}, {"query", "name", "limit"})
         for x in (self.data.store, self.data.sink):
             with self.assertRaises(AttributeError):
@@ -350,6 +350,37 @@ class FilesAndPostgresTest(PairBase, unittest.TestCase):
     @classmethod
     def make_sink(cls, rows):
         return fx.postgres(rows)
+
+
+@unittest.skipIf(TestClient is None, "the dashboard's libraries are not installed")
+class FilesStoreMountedElsewhereTest(unittest.TestCase):
+    """Live test 1.1.4: the gate wrote the evidence at one folder (the evidence names its logs there); the dashboard's
+    container reads the same files at another (/srv/evidence). Its logs are found in its own folder."""
+
+    def test_logs_are_read_from_the_dashboards_own_folder(self):
+        d = Path(tempfile.mkdtemp())
+        try:
+            settings = fx.settings(d)
+            made = fx.runs(fx.files_store(d / "gate"), count=2)
+            shutil.copytree(d / "gate" / "evidence", d / "mounted")
+            for p in (d / "gate").rglob("*"):
+                p.chmod(0o755 if p.is_dir() else 0o644)
+            shutil.rmtree(d / "gate")  # the gate's own folder is not there for the dashboard
+            data = Data(settings, store=fx.Files(root=d / "mounted"), sink=fx.postgres(fx.usage_rows(made)),
+                        adapters_dir=fx.ROOT / "adapters", now=NOW, cache_dir=d / "cache")
+            c = _client(create_app(data, auth_mod.make("none", host="127.0.0.1")))
+            run = c.get("/api/runs").json()["runs"][0]
+            task = run["tasks"][0]
+            self.assertTrue(task["log"].startswith((d / "mounted").resolve().as_uri()), task["log"])
+            self.assertIsNotNone(task.get("seconds"))  # read from the .eval header
+            self.assertEqual(c.get(f"/view/{run['alias']}/{run['run_id']}/").status_code, 200)
+        finally:
+            for p in d.rglob("*"):
+                try:
+                    p.chmod(0o755 if p.is_dir() else 0o644)
+                except OSError:
+                    pass
+            shutil.rmtree(d, ignore_errors=True)
 
 
 class CloudStorageAndBigQueryTest(PairBase, unittest.TestCase):
