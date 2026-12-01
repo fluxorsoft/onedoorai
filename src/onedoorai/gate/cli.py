@@ -32,21 +32,34 @@ VERSION = re.compile(r"^[0-9][0-9A-Za-z.+-]{0,40}$")
 def door_litellm_version(door, timeout=10):
     """The LiteLLM version the door runs, from its /health/readiness (an inference door serves it without a key), or
     None. Never fails the gate. The door's filter names it in the X-LiteLLM-Version header (live test, 1 December 2026:
-    LiteLLM 1.110.3's public readiness answer has only status and db); a LiteLLM that names it in the body is read too."""
+    LiteLLM 1.110.3's public readiness answer has only status and db); a LiteLLM that names it in the body is read too.
+    Where readiness is not reachable, the model list's answer carries the same header."""
     import urllib.request
 
     base = (door or "").rstrip("/")
     base = base[:-3] if base.endswith("/v1") else base
     if not base.startswith(("http://", "https://")):
         return None
-    try:
-        with urllib.request.urlopen(base + "/health/readiness", timeout=timeout) as r:
-            value = r.headers.get("x-litellm-version")
-            if not (isinstance(value, str) and VERSION.match(value)):
-                value = json.loads(r.read(65536) or b"{}").get("litellm_version")
-    except Exception:
-        return None
-    return value if isinstance(value, str) and VERSION.match(value) else None
+    import urllib.error
+
+    def ok(v):
+        return isinstance(v, str) and bool(VERSION.match(v))
+
+    # readiness first; then the model list, which a load balancer that serves only the inference paths lets through
+    # (the Google edition; live test 1.1.4): without a key it answers 401, with the header all the same
+    for path in ("/health/readiness", "/v1/models"):
+        try:
+            with urllib.request.urlopen(base + path, timeout=timeout) as r:
+                value = r.headers.get("x-litellm-version")
+                if not ok(value) and path == "/health/readiness":
+                    value = json.loads(r.read(65536) or b"{}").get("litellm_version")
+        except urllib.error.HTTPError as e:
+            value = e.headers.get("x-litellm-version") if e.headers else None
+        except Exception:
+            value = None
+        if ok(value):
+            return value
+    return None
 
 
 def _split(value):

@@ -329,7 +329,7 @@ class Filter:
             headers.append((b"x-litellm-spend-logs-metadata", json.dumps({"task": extra["task"]}).encode()))
         if (scope["method"], scope["path"]) == MODEL_INFO:
             send = facts_only(send)
-        if (scope["method"], scope["path"]) == READINESS:
+        if (scope["method"], scope["path"]) in VERSIONED:
             send = with_version(send)
 
         sent = False
@@ -352,6 +352,9 @@ class Filter:
 
 
 READINESS = ("GET", "/health/readiness")
+# the answers that name LiteLLM's version (X-LiteLLM-Version): readiness, and the model list, which is the path the Google
+# edition's load balancer lets through (it answers only the inference paths; live test 1.1.4)
+VERSIONED = {READINESS, ("GET", "/v1/models")}
 
 
 def litellm_version():
@@ -365,9 +368,10 @@ def litellm_version():
 
 
 def with_version(send):
-    """Adds X-LiteLLM-Version to the readiness answer. LiteLLM 1.110 names its version only in the detailed readiness
-    answer (an admin's), not in the public one; the eval gate records the door's version in its evidence (since 1.1.4).
-    LiteLLM already sends the same header with every model answer, so nothing new is told."""
+    """Adds X-LiteLLM-Version to the readiness and model-list answers (also a refusal without a key). LiteLLM 1.110 names
+    its version only in the detailed readiness answer (an admin's), not in the public one; the eval gate records the
+    door's version in its evidence (since 1.1.4). LiteLLM already sends the same header with every model answer, so
+    nothing new is told."""
     value = litellm_version()
 
     async def add(message):

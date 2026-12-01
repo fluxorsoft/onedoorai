@@ -58,6 +58,7 @@ class ReadinessVersionTest(unittest.TestCase):
 
         with mock.patch.object(guard, "litellm_version", return_value="1.110.3"):
             self.assertEqual(self.answer("/health/readiness").get(b"x-litellm-version"), b"1.110.3")
+            self.assertEqual(self.answer("/v1/models").get(b"x-litellm-version"), b"1.110.3")
             self.assertNotIn(b"x-litellm-version", self.answer("/health/liveliness"))
         with mock.patch.object(guard, "litellm_version", return_value=None):  # not known: no header
             self.assertNotIn(b"x-litellm-version", self.answer("/health/readiness"))

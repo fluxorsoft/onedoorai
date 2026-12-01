@@ -49,9 +49,14 @@ class Door(BaseHTTPRequestHandler):
 
     unavailable = False        # the door's guardrail cannot be asked: 503 guardrail_unavailable (1.1.4)
     version_in_body = False
+    readiness_blocked = False
 
     def do_GET(self):
+        if self.path == "/v1/models":  # the door's filter names the version here too, also on a refusal without a key
+            return self.answer(401, {"error": "no key"}, {"X-LiteLLM-Version": "1.110.3"})
         if self.path == "/health/readiness":  # as the door's filter answers: LiteLLM 1.110.3's body, the version header
+            if Door.readiness_blocked:  # the Google edition's load balancer serves only the inference paths
+                return self.answer(404, {"error": "fault filter abort"})
             if Door.version_in_body:  # a LiteLLM that names it in the public answer
                 return self.answer(200, {"status": "healthy", "db": "connected", "litellm_version": "1.110.4"})
             return self.answer(200, {"status": "healthy", "db": "connected"}, {"X-LiteLLM-Version": "1.110.3"})
@@ -433,6 +438,11 @@ class GateRunTest(DoorCase):
             self.assertEqual(door_litellm_version(self.door), "1.110.4")
         finally:
             Door.version_in_body = False
+        Door.readiness_blocked = True  # live test 1.1.4: the load balancer refuses readiness; the model list names it
+        try:
+            self.assertEqual(door_litellm_version(self.door), "1.110.3")
+        finally:
+            Door.readiness_blocked = False
         self.assertIsNone(door_litellm_version(None))
 
     def test_tagging_off_is_an_error(self):
