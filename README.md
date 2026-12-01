@@ -602,7 +602,7 @@ and on-premises callers, embeddings with a real model, and the drift schedule (i
 They are signed. Verify with cosign 3 or newer:
 
 ```bash
-cosign verify ghcr.io/fluxorsoft/onedoorai/gateway:1.1.2 \
+cosign verify ghcr.io/fluxorsoft/onedoorai/gateway:1.1.3 \
   --certificate-identity-regexp '^https://github.com/fluxorsoft/onedoorai/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

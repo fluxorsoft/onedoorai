@@ -16,9 +16,9 @@ permissions:
   id-token: write
 jobs:
   gateway:
-    uses: fluxorsoft/onedoorai/.github/workflows/deploy.yml@v1.1.2
+    uses: fluxorsoft/onedoorai/.github/workflows/deploy.yml@v1.1.3
     with:
       action: ${{ inputs.action || 'settings' }}
-      version: v1.1.2
+      version: v1.1.3
       environment: gateway # its reviewers approve every deploy; "" where your GitHub plan has none (see README)
     secrets: inherit
