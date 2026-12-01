@@ -232,6 +232,22 @@ def _stale(settings):
     return out
 
 
+def _decided(settings, kind, name):
+    """True when the subject's summaries already hold a verdict (passed or failed) for its configuration as it is now.
+    A diff run (after every merge, evidence included) does not test such a subject again: the verdict stands until the
+    configuration changes, so a failed candidate or a rejected model is never turned over by a lucky re-run on an
+    unrelated change, and merging the gate's own bot pull request does not start the gate again for it (live test,
+    1 December 2026). A re-test by name (`--aliases`, the workflow's input) still runs."""
+    if kind == "model":
+        model, found, digest = name, settings.summaries(evidence.summary_dir(name)), settings.digest(name)
+    else:
+        team, alias = name.split(":", 1)[0].split("/", 1)
+        model = (((settings.teams.get(team) or {}).get("models") or {}).get(alias) or {}).get("model")
+        found, digest = settings.summaries(evidence.summary_dir(team=team, alias=alias)), settings.digest(team=team, alias=alias)
+    return any(evidence.is_summary(v) and v.get("model") == model and v.get("suite_digest") == digest
+               and v.get("status") in evidence.VERDICTS for _, v, _ in found)
+
+
 def subjects(settings, names=None, base=None, tasks=None):
     """The subjects to test. names: see the module. With base (the settings before the change) and no names: every
     candidate, every model whose configuration changed (its digest differs), every team model with its own suite that is
@@ -262,7 +278,7 @@ def subjects(settings, names=None, base=None, tasks=None):
         old = base
         if old is not None and old.folder is None:  # the same task files: a changed one shows in the stale models below
             old.folder = settings.folder
-        wanted += [("model", m, None) for m in settings.candidates()]
+        wanted += [("model", m, None) for m in settings.candidates() if not _decided(settings, "model", m)]
         for m, e in (settings.catalogue.get("models") or {}).items():
             if not e.get("suites") or settings.status(m) == "retiring":
                 continue
@@ -279,7 +295,8 @@ def subjects(settings, names=None, base=None, tasks=None):
                 if o is None or o.get("model") != e.get("model") or not o.get("suite") or old.evals is None \
                         or old.digest(team=t, alias=a) != settings.digest(team=t, alias=a):
                     wanted.append(("alias", f"{t}/{a}", None))
-        wanted += _stale(settings)  # stale models are re-tested whatever changed
+        # stale models are re-tested whatever changed; a rejected one (its verdict for this configuration is failed) is not
+        wanted += [x for x in _stale(settings) if not _decided(settings, x[0], x[1])]
     out, seen = [], set()
     for kind, n, trig in wanted:
         if (kind, n) in seen:

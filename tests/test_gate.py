@@ -191,6 +191,12 @@ class PlanTest(unittest.TestCase):
             self.assertEqual((found[n].role, found[n].evaluation_type, found[n].trigger), ("retest", "retest", "judge_changed"))
         self.assertEqual([x.name for x in gplan.subjects(s, ["stale"])], ["gemini-3.5-flash", "support/chat"])
 
+    def test_a_diff_run_never_repeats_a_verdict_for_the_same_configuration(self):
+        s = gplan.Settings.read(DATA.parent / "evals-rejected")
+        self.assertEqual(s.model_state("gemini-3.5-flash"), "rejected")
+        self.assertNotIn("gemini-3.5-flash", [x.name for x in gplan.subjects(s, None, s)])  # e.g. after its evidence merged
+        self.assertIn("gemini-3.5-flash", [x.name for x in gplan.subjects(s, ["stale"])])  # by name, it is re-tested
+
     def test_a_subject_with_no_eval_alias_is_reported_with_its_reason(self):
         self.s.teams["evals"]["models"].pop("fast")
         [s] = gplan.subjects(self.s, ["support/chat"])
