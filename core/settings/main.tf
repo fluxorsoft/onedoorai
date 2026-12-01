@@ -190,9 +190,11 @@ locals {
   model_grace    = { for m, at in local.model_last_at : m => try(timeadd(at, "${local.stale_days * 24}h"), null) if local.model_last[m] == "failed" }
   team_grace     = { for k, at in local.team_last_at : k => try(timeadd(at, "${local.stale_days * 24}h"), null) if local.team_last[k] == "failed" }
   model_deadline = { for m, st in local.model_state : m => st == "rejected" ? (try(timecmp(local.model_until[m], local.model_grace[m]) > 0, false) ? local.model_until[m] : local.model_grace[m]) : coalesce(local.model_until[m], local.changed_deadline, "none") if contains(["stale", "rejected"], st) && local.needs_evidence[m] && local.model_passed[m] }
-  team_deadline  = { for k, st in local.team_state : k => st == "rejected" ? (try(timecmp(local.team_until[k], local.team_grace[k]) > 0, false) ? local.team_until[k] : local.team_grace[k]) : coalesce(local.team_until[k], local.changed_deadline, "none") if contains(["stale", "rejected"], st) && local.team_passed[k] }
-  model_past     = { for m, d in local.model_deadline : m => d != "none" && try(timecmp(plantimestamp(), d) > 0, true) }
-  team_past      = { for k, d in local.team_deadline : k => d != "none" && try(timecmp(plantimestamp(), d) > 0, true) }
+  # a team model's own suite that failed gets the same grace period, also when it never passed: the alias was serving
+  # before its suite was tested (founder, 1 December 2026)
+  team_deadline = { for k, st in local.team_state : k => st == "rejected" ? (try(timecmp(local.team_until[k], local.team_grace[k]) > 0, false) ? local.team_until[k] : local.team_grace[k]) : coalesce(local.team_until[k], local.changed_deadline, "none") if(st == "stale" && local.team_passed[k]) || st == "rejected" }
+  model_past    = { for m, d in local.model_deadline : m => d != "none" && try(timecmp(plantimestamp(), d) > 0, true) }
+  team_past     = { for k, d in local.team_deadline : k => d != "none" && try(timecmp(plantimestamp(), d) > 0, true) }
   # past its deadline, a model is no longer served: its team models leave the deployments, and the key step takes them off
   # the keys' model lists (output withdrawn); every other model deploys
   refused_models  = [for m, p in local.model_past : m if p]
@@ -287,7 +289,10 @@ locals {
     [for m, c in local.catalogue.models : "catalogue: model '${m}' says status: approved but names no suites it passed" if try(c.status, "") == "approved" && local.evals != null && length(local.model_suites[m]) == 0],
     [for m, c in local.catalogue.models : "catalogue: model '${m}' is approved without passing evidence for its evaluation configuration: settings/evidence/${m}/ needs a passed summary for suite digest ${coalesce(local.model_digest[m], "-")}" if local.needs_evidence[m] && (local.model_state[m] == "pending" || (local.model_state[m] == "rejected" && !local.model_passed[m]))],
     [for k, m in local.models : "${k}: a model's own suite needs the catalogue's evals block" if m.suite != null && local.evals == null],
-    [for k, st in local.team_state : "${k}: its own suite has no passing evidence for model '${local.models[k].model}': settings/evidence/teams/${k}/ needs a passed summary for suite digest ${local.alias_digest[k]}" if(st == "pending" || (st == "rejected" && !local.team_passed[k])) && local.evals != null],
+    # a team model's own suite: an alias that moves to another model needs a pass for its configuration after the move
+    # (only with base_dir, the pull request's base); an untested suite on an alias that keeps its model only warns
+    # (check untested_team_suites): it serves, the gate tests it after the merge (founder, 1 December 2026)
+    [for k, st in local.team_state : "${k}: moves from model '${try(local.base_models[k], "?")}' to '${local.models[k].model}': its own suite needs a passed summary for the configuration after the move (settings/evidence/teams/${k}/, suite digest ${local.alias_digest[k]}); test it with the gate on the new model first (<team>/<alias>:<model>)" if local.evals != null && st != "approved" && try(local.base_models[k], "") != "" && try(local.base_models[k], "") != local.models[k].model],
     # stale evidence: a deadline is needed (a date in the settings, so the plan is the same wherever it runs)
     local.evals != null && local.evals_changed != null && local.changed_deadline == null ? ["catalogue: evals.changed is a date, YYYY-MM-DD"] : [],
     local.evals != null && !try(local.stale_days >= 1 && floor(local.stale_days) == local.stale_days, false) ? ["catalogue: evals.stale_days is a whole number of days, 1 or more"] : [],
@@ -504,6 +509,14 @@ check "rejected_models" {
   assert {
     condition     = length(local.rejected_notes) == 0
     error_message = "MODELS THAT FAILED THEIR RE-TEST (move the teams on them to another model, or fix and re-test before the date): ${join("; ", local.rejected_notes)}"
+  }
+}
+
+# a team model's own suite with no verdict yet: it keeps serving, and the gate tests it after the merge
+check "untested_team_suites" {
+  assert {
+    condition     = length([for k, st in local.team_state : k if st == "pending" && local.evals != null]) == 0
+    error_message = "Team models whose own suite has no verdict yet (they serve as before; the eval gate tests them after this change is deployed, and its pull request adds the summary): ${join("; ", [for k, st in local.team_state : "${k} on '${local.models[k].model}'" if st == "pending" && local.evals != null])}"
   }
 }
 

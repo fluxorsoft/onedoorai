@@ -95,7 +95,7 @@ run "every_eval_rule_is_checked" {
   variables {
     dir = "./testdata/evals-broken"
   }
-  expect_failures = [output.teams, output.deployments]
+  expect_failures = [output.teams, output.deployments, check.untested_team_suites]
   assert {
     condition = alltrue([for w in [
       "'base' entry 1: names only string-match scorers",
@@ -109,7 +109,6 @@ run "every_eval_rule_is_checked" {
       "model 'bare' says status: approved but names no suites",
       "model 'never' is approved without passing evidence",
       "model 'stale' is stale (its evidence is not for its evaluation configuration as it is now) and has no deadline",
-      "orders/faq: its own suite has no passing evidence",
       "the candidate key calls candidates only: 'onstale' is on 'stale', which is not a candidate",
       "the retest key calls approved models only, not \"*candidates\"",
       "orders: the retest key calls approved models only: 'fast' is on 'cand', which is candidate",
@@ -124,6 +123,64 @@ run "every_eval_rule_is_checked" {
     ] : anytrue([for e in output.errors : strcontains(e, w)])])
     error_message = join("\n", output.errors)
   }
+  assert {
+    # founder, 1 December 2026: an untested team suite on an alias that keeps its model only warns
+    condition     = !anytrue([for e in output.errors : strcontains(e, "orders/faq")])
+    error_message = join("\n", output.errors)
+  }
+}
+
+# a team model's own suite (founder, 1 December 2026): untested on an alias that keeps its model, it warns and serves; an
+# alias that moves to another model needs a pass first; a failed suite is rejected and serves for its grace period
+run "an_untested_team_suite_warns_and_deploys" {
+  command = plan
+  variables {
+    dir = "./testdata/evals-teamuntested"
+  }
+  expect_failures = [check.retiring_models, check.untested_team_suites]
+  assert {
+    condition     = length(output.errors) == 0 && output.evals.team_models["support-chat"].state == "pending" && contains(keys(output.deployments), "support/chat/eu") && output.withdrawn == {}
+    error_message = jsonencode([output.errors, output.evals.team_models, keys(output.deployments)])
+  }
+}
+
+run "an_alias_moved_to_another_model_needs_a_pass_first" {
+  command = plan
+  variables {
+    dir      = "./testdata/evals-teammove"
+    base_dir = "./testdata/evals"
+  }
+  expect_failures = [output.teams, output.deployments, check.retiring_models, check.untested_team_suites]
+  assert {
+    condition     = length(output.errors) == 1 && strcontains(output.errors[0], "support/chat: moves from model 'gemini-3.5-flash' to 'gemini-3.6-flash': its own suite needs a passed summary")
+    error_message = join("\n", output.errors)
+  }
+}
+
+run "an_alias_moved_without_base_dir_only_warns" {
+  command = plan
+  variables {
+    dir = "./testdata/evals-teammove" # the deploy's own plan has no base: plan.yml, with the base, checks a move
+  }
+  expect_failures = [check.retiring_models, check.untested_team_suites]
+  assert {
+    condition     = length(output.errors) == 0
+    error_message = join("\n", output.errors)
+  }
+}
+
+run "a_failed_team_suite_is_rejected_and_serves_for_its_grace_period" {
+  command = plan
+  variables {
+    dir = "./testdata/evals-teamfailed" # it never passed: the alias served before its suite was tested
+  }
+  expect_failures = [check.retiring_models, check.rejected_models]
+  assert {
+    condition = (length(output.errors) == 0 && output.evals.team_models["support-chat"].state == "rejected"
+      && output.evals.team_models["support-chat"].deadline == "2099-01-15" && output.evals.team_models["support-chat"].served
+    && contains(keys(output.deployments), "support/chat/eu"))
+    error_message = jsonencode([output.errors, output.evals.team_models])
+  }
 }
 
 run "schema_3_fields_need_schema_3" {
@@ -131,7 +188,7 @@ run "schema_3_fields_need_schema_3" {
   variables {
     dir = "./testdata/evals-schema2"
   }
-  expect_failures = [output.teams, output.deployments]
+  expect_failures = [output.teams, output.deployments, check.untested_team_suites]
   assert {
     condition = alltrue([for w in ["evals needs schema: 3", "model 'good' sets status, which need schema: 3", "orders: eval_keys need schema: 3", "orders/chat: a model's own suite needs schema: 3"] :
     anytrue([for e in output.errors : strcontains(e, w)])])

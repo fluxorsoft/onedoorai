@@ -252,6 +252,15 @@ passed summary makes them approved again. No team may start using a stale or rej
 the pull request's base). The states are in the settings output `evals` (`state`, `deadline`, `served`), and the
 withdrawn models in the output `withdrawn`.
 
+**A team model's own suite** (`suite:` on a team model) follows the same states, with one difference: a suite with no
+verdict yet on an alias that keeps its model is only a warning (`untested_team_suites`). The alias serves as before; the
+change deploys, the gate tests the suite (the diff run picks up every new or changed team suite) and its pull request
+adds the summary. A failed suite is rejected and serves for its grace period, also when it never passed (the alias was
+serving before its suite was tested); past that it is withdrawn. An alias that **moves to another model** needs a passed
+summary for its configuration after the move first: test it with the gate on the new model (`<team>/<alias>:<model>`,
+as the retirement re-test does), then move it; the onboarding plan refuses the move otherwise (it compares the pull
+request with its base; the deploy's own plan, which has no base, only warns).
+
 ## The guardrail scorecard: `onedoorai/scorecard`
 
 Since 1.1.3, in `onedoorai[inspect]`. A small red-team set (fake data only: the published test card
