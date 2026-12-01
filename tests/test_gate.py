@@ -551,10 +551,7 @@ class LifecycleTest(DoorCase):
         self.commit_summary(folder)
         set_line(folder, "status: candidate", "status: approved")
         today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
-        set_line(folder, "  judge: judge
-", f'  judge: judge
-  changed: "{today}"
-')  # an earlier change today set it
+        set_line(folder, "  judge: judge\n", f'  judge: judge\n  changed: "{today}"\n')  # an earlier change today set it
         base = Path(tempfile.mkdtemp()) / "base"
         shutil.copytree(folder, base)
         set_line(folder, "includes: 1.0", "includes: 0.99")  # a second change today: the date is already today's
