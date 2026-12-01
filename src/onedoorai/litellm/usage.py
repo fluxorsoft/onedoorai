@@ -17,11 +17,20 @@ counts when its chunks carry them (usage_from "provider"), else counted offline 
 local tokenizer, after the refusal has gone (usage_from "tokenizer": an estimate); usage_known is false, with zeros, only
 when neither works. A call refused at the key (before LiteLLM set the call up, so its headers are not in the logging
 object) still has its task id: the request filter's values are read from the request's context (guard.TOLD).
+
+Since 1.1.4, off by default: COST_SINK=<a cost sink adapter other than bigquery> (for example postgres, with its
+COST_SINK_DSN or COST_SINK_DSN_FILE) also gives each record to that adapter. The line on stdout is written as before
+(it is what the BigQuery sink reads through Cloud Logging); the adapter is written on a background thread through
+onedoorai.core.adapters.write_cost, so a slow or absent database never holds up or fails a call, and its failures are
+counted and logged ("llm cost sink failed").
 """
 import asyncio
 import json
 import os
+import queue
 import re
+import sys
+import threading
 from collections import OrderedDict
 
 from litellm.integrations.custom_logger import CustomLogger
@@ -41,6 +50,71 @@ def told(kwargs):
         return {k: str(v) for k, v in (TOLD.get() or {}).items()}
     except Exception:
         return {}
+
+
+class OtherSink:
+    """The cost sink named by COST_SINK, written on its own thread from a bounded queue (10,000 records)."""
+
+    def __init__(self, sink, size=10000):
+        from ..core.adapters import write_cost
+
+        self.sink, self.write_cost = sink, write_cost
+        self.queue = queue.Queue(maxsize=size)
+        threading.Thread(target=self._run, name="onedoorai-cost-sink", daemon=True).start()
+
+    def _run(self):
+        while True:
+            record = self.queue.get()
+            self.write_cost(self.sink, record)
+            self.queue.task_done()
+
+    def put(self, record):
+        try:
+            self.queue.put_nowait(dict(record))
+        except queue.Full:  # the database is far behind: this record is not written there (stdout still has it)
+            from ..core.adapters import FAILED_WRITES
+
+            FAILED_WRITES["count"] += 1
+            print(json.dumps({"message": "llm cost sink failed", "severity": "ERROR", "sink": self.sink.name,
+                              "error": "QueueFull", "failures": FAILED_WRITES["count"]}), file=sys.stderr, flush=True)
+
+
+_OTHER = {"made": False, "sink": None}
+_OTHER_LOCK = threading.Lock()
+
+
+def other_sink():
+    """The OtherSink for COST_SINK, made once; None when COST_SINK is unset or bigquery (the stdout line is enough)."""
+    if _OTHER["made"]:
+        return _OTHER["sink"]
+    with _OTHER_LOCK:
+        if not _OTHER["made"]:
+            name = (os.environ.get("COST_SINK") or "").strip()
+            if name and name != "bigquery":
+                try:
+                    from ..core.adapters import load
+
+                    settings = {"dsn_file": os.environ["COST_SINK_DSN_FILE"]} if os.environ.get("COST_SINK_DSN_FILE") else {}
+                    _OTHER["sink"] = OtherSink(load("cost_sink", name, **settings))
+                except Exception as e:  # the calls go on; the records stay on stdout only
+                    print(json.dumps({"message": "llm cost sink failed", "severity": "ERROR", "sink": name,
+                                      "error": type(e).__name__, "why": "the cost sink could not be loaded"}),
+                          file=sys.stderr, flush=True)
+            _OTHER["made"] = True
+    return _OTHER["sink"]
+
+
+def emit(line):
+    """Writes one usage line on stdout, and gives its record to COST_SINK's adapter when one is set."""
+    print(json.dumps(line), flush=True)
+    record = line.get("llm_usage") if isinstance(line, dict) else None
+    if record is not None:
+        try:
+            sink = other_sink()
+            if sink is not None:
+                sink.put(record)
+        except Exception:  # never fails a call
+            pass
 
 
 # LiteLLM's names for an error, by HTTP status: what a whole call's record says (LiteLLM maps its exceptions this way).
@@ -213,7 +287,7 @@ class Usage(CustomLogger):
             line = {"severity": "INFO" if ok else "ERROR", "message": "llm usage", "llm_usage": record(kwargs, ok)}
         except Exception as e:  # a logging fault must not fail a call
             line = {"severity": "ERROR", "message": "llm usage record failed", "why": type(e).__name__}
-        print(json.dumps(line), flush=True)
+        emit(line)
 
     @staticmethod
     def remember(ids, call_id):
@@ -261,7 +335,7 @@ class Usage(CustomLogger):
             line = {"severity": "ERROR", "message": "llm usage", "llm_usage": failed_record(request_data, exception)}
         except Exception as e:
             line = {"severity": "ERROR", "message": "llm usage record failed", "why": type(e).__name__}
-        print(json.dumps(line), flush=True)
+        emit(line)
 
     def refused_stream(self, request_data, exception, chunks=(), seconds=None):
         """Writes the record of a streamed answer that the guardrail held and refused, once per call id.
@@ -302,7 +376,7 @@ class Usage(CustomLogger):
             out = {"severity": "ERROR", "message": "llm usage", "llm_usage": line}
         except Exception as e:  # a logging fault must not change the refusal
             out = {"severity": "ERROR", "message": "llm usage record failed", "why": type(e).__name__}
-        print(json.dumps(out), flush=True)
+        emit(out)
 
     @staticmethod
     def _count(request_data, chunks, line):
@@ -318,7 +392,7 @@ class Usage(CustomLogger):
             out = {"severity": "ERROR", "message": "llm usage", "llm_usage": line}
         except Exception as e:
             out = {"severity": "ERROR", "message": "llm usage record failed", "why": type(e).__name__}
-        print(json.dumps(out), flush=True)
+        emit(out)
 
 
 def registered():

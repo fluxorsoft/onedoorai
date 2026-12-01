@@ -41,9 +41,11 @@ google = "onedoorai.adapters.identity.google:GoogleIdentity"
 
 [project.entry-points."onedoorai.cost_sink"]
 bigquery = "onedoorai.adapters.cost_sink.bigquery:BigQuery"
+postgres = "onedoorai.adapters.cost_sink.postgres:Postgres"
 
 [project.entry-points."onedoorai.evidence_store"]
 gcs = "onedoorai.adapters.evidence_store.gcs:CloudStorage"
+files = "onedoorai.adapters.evidence_store.files:Files"
 
 [project.scripts]
 onedoorai = "onedoorai.cli:main"

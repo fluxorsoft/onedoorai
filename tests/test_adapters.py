@@ -6,7 +6,10 @@ cryptography (as in the gateway image) and are skipped without them.
 import asyncio
 import io
 import json
+import os
 import re
+import shutil
+import tempfile
 import sys
 import threading
 import tomllib
@@ -18,6 +21,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from onedoorai.adapters import _google  # noqa: E402
 from onedoorai.adapters.cost_sink.bigquery import BigQuery  # noqa: E402
+from onedoorai.adapters.cost_sink.postgres import Postgres  # noqa: E402
+from onedoorai.adapters.evidence_store.files import Files  # noqa: E402
 from onedoorai.adapters.evidence_store.gcs import CloudStorage  # noqa: E402
 from onedoorai.adapters.guardrail.model_armor import ModelArmor  # noqa: E402
 from onedoorai.adapters.model_provider.vertex import Vertex  # noqa: E402
@@ -393,6 +398,222 @@ class GoogleIdentityTest(unittest.TestCase):
             with self.subTest(name):
                 with self.assertRaises(core.Unauthenticated):
                     self.identity.verify(t, aud)
+
+
+# ---- the open edition's adapters (since 1.1.4) ---------------------------------------------------------------------------
+class FilesTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.store = Files(root=self.dir / "evidence")
+
+    def tearDown(self):
+        for p in self.dir.rglob("*"):
+            try:
+                p.chmod(0o644)
+            except OSError:
+                pass
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_put_list_get(self):
+        ref = self.store.put("evals-next", "20261215T100000Z-abc", {"evidence.json": b"{}", "a.eval": b"zip",
+                                                                     "summary/evidence/m/20261215T100000Z.json": b"{}"})
+        self.assertTrue(ref.uri.startswith("file://") and ref.uri.endswith("/evals-next/20261215T100000Z-abc/"), ref.uri)
+        self.assertEqual([(r.alias, r.run_id) for r in self.store.list()], [("evals-next", "20261215T100000Z-abc")])
+        self.assertEqual([r.run_id for r in self.store.list("evals-next")], ["20261215T100000Z-abc"])
+        self.assertEqual(self.store.get(ref.uri + "a.eval"), b"zip")
+        self.assertEqual(self.store.get(self.store.uri("evals-next", "20261215T100000Z-abc", "summary/evidence/m/20261215T100000Z.json")), b"{}")
+        self.assertEqual(list(self.store.list("nothing-here")), [])
+
+    def test_evidence_is_never_overwritten(self):
+        self.store.put("a", "r1", {"evidence.json": b"first"})
+        with self.assertRaises(core.EvidenceExists):
+            self.store.put("a", "r1", {"evidence.json": b"second"})
+        self.assertEqual(self.store.get(self.store.uri("a", "r1", "evidence.json")), b"first")
+        stored = self.dir / "evidence" / "a" / "r1" / "evidence.json"
+        if os.name != "nt":
+            self.assertEqual(stored.stat().st_mode & 0o777, 0o444)
+        self.assertEqual([p.name for p in stored.parent.iterdir()], ["evidence.json"])  # no temporary file left
+
+    def test_without_links_the_name_is_still_created_exclusively(self):
+        real = os.link
+
+        def no_links(*a, **k):
+            raise PermissionError("no links here")
+
+        os.link = no_links
+        try:
+            self.store.put("a", "r1", {"x.eval": b"one"})
+            with self.assertRaises(core.EvidenceExists):
+                self.store.put("a", "r1", {"x.eval": b"two"})
+        finally:
+            os.link = real
+        self.assertEqual(self.store.get(self.store.uri("a", "r1", "x.eval")), b"one")
+
+    def test_nothing_outside_the_folder_is_read_or_written(self):
+        (self.dir / "secret.txt").write_text("no")
+        for bad in ("../x", "a/b", "..", "", ".hidden"):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                self.store.put(bad, "r1", {"evidence.json": b"{}"})
+        with self.assertRaises(ValueError):
+            self.store.put("a", "r1", {"../../secret.txt": b"x"})
+        with self.assertRaises(ValueError):
+            self.store.get((self.dir / "secret.txt").as_uri())
+        with self.assertRaises(ValueError):
+            self.store.get("gs://your-evidence-bucket/evidence/a/r1/evidence.json")
+        self.assertEqual((self.dir / "secret.txt").read_text(), "no")
+
+    def test_logs_are_written_in_a_staging_folder_first(self):
+        d = self.store.log_dir("a", "r1")
+        self.assertTrue(os.path.isdir(d))
+        self.assertFalse(Path(d).resolve().is_relative_to(self.store.root))
+
+    def test_the_gate_names_the_folder_as_its_bucket(self):
+        store = core.load("evidence_store", "files", bucket=str(self.dir / "e2"))
+        self.assertEqual(store.root, (self.dir / "e2").resolve())
+
+
+class PretendPostgres:
+    """A connection that records each statement and answers SELECTs from what it was given."""
+
+    def __init__(self, rows=()):
+        self.statements, self.rows, self.closed = [], list(rows), False
+
+    def cursor(self):
+        conn = self
+
+        class Cursor:
+            def execute(self, sql, params=()):
+                conn.statements.append((sql, params))
+
+            def fetchall(self):
+                return conn.rows
+
+        return Cursor()
+
+    def close(self):
+        self.closed = True
+
+
+class PostgresTest(unittest.TestCase):
+    def test_write_is_one_row_with_the_whole_record_and_its_columns(self):
+        conn = PretendPostgres()
+        sink = Postgres(dsn="postgresql://example", connect=lambda dsn, t: conn)
+        record = {"task": "e1.s1", "team": "evals", "key": "evals_candidate", "name": "next", "model": "vertex_ai/x",
+                  "ok": False, "cost_usd": 0.25, "input_tokens": 10, "output_tokens": "7", "filters": ["sdp"]}
+        sink.write(record)
+        [(sql, params)] = conn.statements
+        self.assertTrue(sql.startswith("INSERT INTO llm_usage (task, team, key, name, model, ok, cost_usd"), sql)
+        self.assertEqual(params[:9], ("e1.s1", "evals", "evals_candidate", "next", "vertex_ai/x", False, 0.25, 10, 7))
+        self.assertEqual(json.loads(params[9]), record)
+        self.assertNotIn("e1.s1", sql)  # values are parameters
+
+    def test_query_filters_are_parameters_and_a_prefix_is_escaped(self):
+        import datetime
+
+        at = datetime.datetime(2026, 12, 1, 10, 0, tzinfo=datetime.timezone.utc)
+        conn = PretendPostgres(rows=[({"task": "e_1.s1", "cost_usd": 0.1}, at)])
+        sink = Postgres(dsn="postgresql://example", connect=lambda dsn, t: conn, limit=50)
+        rows = list(sink.query(team="evals'; DROP", task_prefix="e_1%", since="2026-12-01T00:00:00Z"))
+        self.assertEqual(rows, [{"task": "e_1.s1", "cost_usd": 0.1, "_at": "2026-12-01T10:00:00+00:00"}])
+        sql, params = conn.statements[0]
+        self.assertNotIn("DROP", sql)
+        self.assertEqual(params, ("evals'; DROP", "e\\_1\\%%", "2026-12-01T00:00:00Z"))
+        self.assertIn("task LIKE %s ESCAPE", sql)
+        self.assertTrue(sql.endswith("ORDER BY at, id LIMIT 50"), sql)
+        list(sink.query())
+        self.assertNotIn("WHERE", conn.statements[1][0])
+
+    def test_a_dropped_connection_is_opened_again_once(self):
+        made = []
+
+        class Dropped(PretendPostgres):
+            def cursor(self):
+                raise OSError("connection lost")
+
+        def connect(dsn, t):
+            made.append(dsn)
+            return Dropped() if len(made) == 1 else PretendPostgres()
+
+        sink = Postgres(dsn="postgresql://example", connect=connect)
+        sink.write({"task": None, "ok": True})
+        self.assertEqual(len(made), 2)
+
+    def test_the_connection_string_is_a_reference_never_a_setting_value(self):
+        d = Path(tempfile.mkdtemp())
+        try:
+            (d / "dsn").write_text("postgresql://from-file\n")
+            self.assertEqual(Postgres(dsn_file=str(d / "dsn")).dsn(), "postgresql://from-file")
+            os.environ["ONEDOORAI_TEST_DSN_X"] = "postgresql://from-env"
+            self.assertEqual(Postgres(dsn_env="ONEDOORAI_TEST_DSN_X").dsn(), "postgresql://from-env")
+            with self.assertRaises(ValueError):
+                Postgres(dsn_env="ONEDOORAI_TEST_DSN_NONE").dsn()
+            with self.assertRaises(ValueError):
+                Postgres(table="llm_usage; DROP TABLE x")
+        finally:
+            os.environ.pop("ONEDOORAI_TEST_DSN_X", None)
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_a_failing_database_never_fails_a_call(self):
+        def connect(dsn, t):
+            raise OSError("no database")
+
+        before = core.FAILED_WRITES["count"]
+        self.assertFalse(core.write_cost(Postgres(dsn="postgresql://example", connect=connect), {"ok": True}))
+        self.assertEqual(core.FAILED_WRITES["count"], before + 1)
+
+
+@unittest.skipUnless(os.environ.get("ONEDOORAI_TEST_PG"), "ONEDOORAI_TEST_PG (a PostgreSQL to test against) is not set")
+class RealPostgresTest(unittest.TestCase):
+    """Against a real PostgreSQL (CI: a postgres:16 service container): the table, writes, the reader, the task index."""
+
+    def setUp(self):
+        import uuid
+
+        self.table = "t_" + uuid.uuid4().hex[:12]
+        self.sink = Postgres(dsn=os.environ["ONEDOORAI_TEST_PG"], table=self.table)
+        self.sink.create()
+
+    def tearDown(self):
+        self.sink._cursor_run(f"DROP TABLE IF EXISTS {self.table}")
+
+    def test_write_then_query_by_team_task_prefix_and_time(self):
+        for i in range(30):
+            self.sink.write({"task": f"evalid_{i % 3}.sample{i}", "team": "evals" if i % 2 else "orders", "ok": True,
+                             "cost_usd": 0.001 * i, "input_tokens": i, "output_tokens": 1, "usage_known": True})
+        rows = list(self.sink.query(team="evals"))
+        self.assertEqual(len(rows), 15)
+        self.assertTrue(all(r["team"] == "evals" and r["_at"] for r in rows))
+        # "_" in the prefix is a character, not a wildcard: evalid_1 never matches evalidX1
+        self.sink.write({"task": "evalidX1.sampleZ", "team": "evals", "ok": True})
+        got = list(self.sink.query(task_prefix="evalid_1."))
+        self.assertEqual(len(got), 10)
+        self.assertTrue(all(r["task"].startswith("evalid_1.") for r in got))
+        self.assertEqual(list(self.sink.query(since="2999-01-01T00:00:00Z")), [])
+
+    def test_the_task_query_uses_the_task_index(self):
+        for i in range(2000):
+            self.sink.write({"task": f"e{i:05d}.s", "team": "evals", "ok": True})
+        self.sink._cursor_run(f"ANALYZE {self.table}")
+        plan = self.sink._cursor_run(f"EXPLAIN SELECT record FROM {self.table} WHERE task LIKE %s ESCAPE '\\'",
+                                     ("e00042.%",), fetch=True)
+        text = " ".join(r[0] for r in plan)
+        self.assertIn(f"{self.table}_task", text, text)
+
+
+class BigQueryTimeAndCapTest(unittest.TestCase):
+    def test_the_time_comes_back_and_the_byte_cap_is_sent_when_set(self):
+        calls = []
+
+        def http(method, url, body=None, headers=None, **kw):
+            calls.append(body)
+            return 200, json.dumps({"jobComplete": True, "rows": [{"f": [{"v": json.dumps({"task": "e1.s1"})},
+                                                                         {"v": "2026-12-01T10:00:00.000000Z"}]}]}).encode()
+
+        rows = list(BigQuery("your-project-id.llm_usage", http=http, token=token, max_bytes=10 ** 9).query())
+        self.assertEqual(rows, [{"task": "e1.s1", "_at": "2026-12-01T10:00:00.000000Z"}])
+        self.assertEqual(calls[0]["maximumBytesBilled"], "1000000000")
+        list(BigQuery("your-project-id.llm_usage", http=http, token=token).query())
+        self.assertNotIn("maximumBytesBilled", calls[1])  # unset by default: as in 1.1.3
 
 
 if __name__ == "__main__":

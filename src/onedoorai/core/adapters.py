@@ -7,6 +7,8 @@
   cost_sink        onedoorai.cost_sink            bigquery        onedoorai.adapters.cost_sink.bigquery:BigQuery
   evidence_store   onedoorai.evidence_store       gcs             onedoorai.adapters.evidence_store.gcs:CloudStorage
 
+Also installed (since 1.1.4), for the open edition: cost_sink `postgres` (onedoorai[postgres]) and evidence_store `files`.
+
 Another package adds an adapter by naming its class under one of these groups in its own pyproject.toml; the core never
 names a package. The settings choose one adapter per kind (catalogue `adapters:`, schema 3; each kind defaults to the
 Google Cloud adapter, which is what 1.1 does), and the settings rules refuse a name this release does not install.
@@ -153,8 +155,10 @@ BUILT_IN = {
     "model_provider": {"vertex": "onedoorai.adapters.model_provider.vertex:Vertex"},
     "guardrail": {"model-armor": "onedoorai.adapters.guardrail.model_armor:ModelArmor"},
     "identity": {"google": "onedoorai.adapters.identity.google:GoogleIdentity"},
-    "cost_sink": {"bigquery": "onedoorai.adapters.cost_sink.bigquery:BigQuery"},
-    "evidence_store": {"gcs": "onedoorai.adapters.evidence_store.gcs:CloudStorage"},
+    "cost_sink": {"bigquery": "onedoorai.adapters.cost_sink.bigquery:BigQuery",
+                  "postgres": "onedoorai.adapters.cost_sink.postgres:Postgres"},
+    "evidence_store": {"gcs": "onedoorai.adapters.evidence_store.gcs:CloudStorage",
+                       "files": "onedoorai.adapters.evidence_store.files:Files"},
 }
 
 

@@ -33,8 +33,8 @@ locals {
     model_provider = ["vertex"]
     guardrail      = ["model-armor"]
     identity       = ["google"]
-    cost_sink      = ["bigquery"]
-    evidence_store = ["gcs"]
+    cost_sink      = ["bigquery", "postgres"]
+    evidence_store = ["files", "gcs"]
   }
   default_adapters = { model_provider = "vertex", guardrail = "model-armor", identity = "google", cost_sink = "bigquery", evidence_store = "gcs" }
   adapters_given   = try(local.catalogue.adapters, {})

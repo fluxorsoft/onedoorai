@@ -271,5 +271,88 @@ class NamesTest(unittest.TestCase):
         self.assertIsNone(usage.record({"standard_logging_object": {}}, True)["filters"])
 
 
+class Kept:
+    """A cost sink adapter for the test: keeps what it is given, or fails."""
+    name = "kept"
+    rows, fail = [], False
+
+    def __init__(self, **settings):
+        Kept.settings = settings
+
+    def write(self, record):
+        if Kept.fail:
+            raise OSError("no database")
+        Kept.rows.append(record)
+
+    def query(self, *, team=None, task_prefix=None, since=None):
+        return iter(Kept.rows)
+
+
+class OtherSinkTest(unittest.TestCase):
+    """COST_SINK (1.1.4, off by default): the record also goes to that adapter, on a background thread; stdout as before."""
+
+    def setUp(self):
+        from onedoorai.core import adapters as core
+
+        self.core = core
+        core.BUILT_IN["cost_sink"]["kept"] = __name__ + ":Kept" if __name__ != "__main__" else "__main__:Kept"
+        usage._OTHER.update(made=False, sink=None)
+        Kept.rows, Kept.fail = [], False
+
+    def tearDown(self):
+        self.core.BUILT_IN["cost_sink"].pop("kept", None)
+        os.environ.pop("COST_SINK", None)
+        usage._OTHER.update(made=False, sink=None)
+
+    def emit(self, record):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            usage.emit({"severity": "INFO", "message": "llm usage", "llm_usage": record})
+        return out.getvalue()
+
+    def wait(self):
+        sink = usage._OTHER["sink"]
+        if sink is not None:
+            sink.queue.join()
+
+    def test_off_by_default_only_stdout(self):
+        os.environ.pop("COST_SINK", None)
+        line = self.emit({"task": "e1.s1", "ok": True})
+        self.assertEqual(json.loads(line)["llm_usage"]["task"], "e1.s1")
+        self.assertIsNone(usage.other_sink())
+        os.environ["COST_SINK"] = "bigquery"  # the stdout line is the BigQuery sink's input: nothing more
+        usage._OTHER.update(made=False, sink=None)
+        self.emit({"task": "e1.s2", "ok": True})
+        self.assertIsNone(usage.other_sink())
+        self.assertEqual(Kept.rows, [])
+
+    def test_with_cost_sink_the_record_also_goes_to_the_adapter(self):
+        os.environ["COST_SINK"] = "kept"
+        line = self.emit({"task": "e1.s1", "ok": True, "cost_usd": 0.1})
+        self.wait()
+        self.assertEqual(json.loads(line)["llm_usage"]["task"], "e1.s1")  # stdout unchanged
+        self.assertEqual(Kept.rows, [{"task": "e1.s1", "ok": True, "cost_usd": 0.1}])
+
+    def test_a_failing_sink_never_fails_the_call_and_is_counted(self):
+        os.environ["COST_SINK"] = "kept"
+        Kept.fail = True
+        before = self.core.FAILED_WRITES["count"]
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.emit({"task": "e1.s1", "ok": True})
+            self.wait()
+        self.assertEqual(self.core.FAILED_WRITES["count"], before + 1)
+        self.assertIn("llm cost sink failed", err.getvalue())
+
+    def test_a_sink_that_cannot_be_loaded_leaves_stdout_working(self):
+        os.environ["COST_SINK"] = "no-such-sink"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            line = self.emit({"task": "e1.s1", "ok": True})
+        self.assertIn("e1.s1", line)
+        self.assertIn("could not be loaded", err.getvalue())
+        self.assertIsNone(usage.other_sink())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
