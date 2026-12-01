@@ -95,6 +95,8 @@ jobs:
           if [ -f org/settings/platform.json ]; then PLATFORM_TFVARS="$(cat org/settings/platform.json)"; fi
           # the eval gate (eval_gate) needs a runner image with onedoorai[inspect]
           if jq -e '.eval_gate != null' <<< "$PLATFORM_TFVARS" > /dev/null; then echo "RUNNER_GATE=on" >> "$GITHUB_ENV"; fi
+          # the dashboard (dashboard): its image carries the settings and their history, so it is built with them
+          if jq -e '.dashboard != null' <<< "$PLATFORM_TFVARS" > /dev/null; then echo "DASHBOARD=on" >> "$GITHUB_ENV"; fi
           gcloud auth configure-docker "$REPO_LOCATION-docker.pkg.dev" --quiet
           none="none@sha256:$(printf '0%.0s' $(seq 64))"
           jq --arg p "$PROJECT" --arg d "../../../$SETTINGS_DIR" --arg n "$none" \
@@ -110,6 +112,7 @@ jobs:
           export REPO="$REPO_LOCATION-docker.pkg.dev/$PROJECT/$NAME"
           if [ "${{ inputs.action }}" = settings ]; then # the gateways and apps stay as they are
             KEEP="$(terraform -chdir=clouds/gcp/platform output -json images)" && export KEEP ONLY=runner
+            if [ "${DASHBOARD:-off}" = on ]; then export ONLY="runner dashboard"; fi # it shows the settings: rebuilt with them
           fi
           images="$(scripts/images.sh)"
           echo "$images" | jq . | tee -a "$GITHUB_STEP_SUMMARY"

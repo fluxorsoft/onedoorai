@@ -44,11 +44,11 @@ jobs:
           /tmp/w/bin/onedoorai --version
           /tmp/w/bin/python -c "from importlib.metadata import entry_points as e; from onedoorai.core.adapters import BUILT_IN as b, KINDS as k; assert {x: {p.name: p.value for p in e(group=g)} for x, g in k.items()} == b"
           ! /tmp/w/bin/onedoorai admin 2> err.txt && grep -q "address is needed" err.txt
-      - name: The Inspect plug-in, the eval gate and the evaluation lifecycle, the scorecard, the re-test, the onboarding template (a pretend door)
+      - name: The Inspect plug-in, the eval gate and the evaluation lifecycle, the scorecard, the re-test, the onboarding template (a pretend door), the dashboard
         run: |
-          python3 -m venv /tmp/i && /tmp/i/bin/pip install -q "$(ls dist/onedoorai-*.whl)[inspect]" openai==3.60.0 pyyaml==6.0.2
+          python3 -m venv /tmp/i && /tmp/i/bin/pip install -q "$(ls dist/onedoorai-*.whl)[inspect,dashboard]" openai==3.60.0 pyyaml==6.0.2             jinja2==3.1.6 google-auth==2.40.3 cryptography==50.0.2
           /tmp/i/bin/python -c "from importlib.metadata import entry_points as e; assert [x.value for x in e(group='inspect_ai') if x.name == 'onedoorai'] == ['onedoorai.inspect._registry']"
-          /tmp/i/bin/python -m unittest -v tests.test_inspect tests.test_evidence tests.test_gate tests.test_scorecard tests.test_retest tests.test_onboarding 2>&1 | tee inspect.txt
+          /tmp/i/bin/python -m unittest -v tests.test_inspect tests.test_evidence tests.test_gate tests.test_scorecard tests.test_retest tests.test_onboarding tests.test_dashboard 2>&1 | tee inspect.txt
           grep -q "^OK" inspect.txt && ! grep -q "skipped" inspect.txt
       - name: Python and shell are well formed
         run: |
@@ -142,6 +142,16 @@ jobs:
           grep -q "the door's address is needed" gate-run.txt
           docker build -q -t runner:plain -f gateways/litellm/runner/Dockerfile . > /dev/null
           docker run --rm -e MODE=gate runner:plain | grep -q "this runner image has no eval gate"
+      - name: The dashboard image builds, refuses to start without a sign-in, and answers on loopback
+        run: |
+          docker build -q -t dashboard:test -f dashboard/Dockerfile . > /dev/null
+          ! docker run --rm dashboard:test --check 2> dash-err.txt
+          grep -q "only on a loopback address" dash-err.txt
+          docker run -d --name dash -e DASHBOARD_HOST=127.0.0.1 dashboard:test
+          for i in $(seq 1 30); do docker exec dash python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/healthz')" 2> /dev/null && break; sleep 2; done
+          docker exec dash python -c "import urllib.request as u; b = u.urlopen('http://127.0.0.1:8080/').read().decode(); assert 'Catalogue' in b and 'gemini' in b, b[:300]"
+          docker exec dash python -c "import urllib.request as u; r = u.urlopen('http://127.0.0.1:8080/api/adapters'); assert r.headers['X-Frame-Options'] == 'DENY'"
+          docker rm -f dash > /dev/null
       - name: What the gateway said
         if: failure()
         run: docker logs gateway | tail -60; docker logs developer | tail -60

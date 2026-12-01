@@ -75,6 +75,20 @@ resource "google_compute_url_map" "this" {
     path_matcher = "inference"
   }
   dynamic "host_rule" {
+    for_each = local.dash_on ? [local.dash_domain] : []
+    content {
+      hosts        = [host_rule.value]
+      path_matcher = "dashboard"
+    }
+  }
+  dynamic "path_matcher" {
+    for_each = local.dash_on ? [1] : []
+    content {
+      name            = "dashboard"
+      default_service = google_compute_backend_service.dashboard[0].id # every path: the dashboard is a whole site
+    }
+  }
+  dynamic "host_rule" {
     for_each = local.door_on ? [local.door_domain] : []
     content {
       hosts        = [host_rule.value]
@@ -218,7 +232,7 @@ resource "tls_private_key" "front" {
 resource "tls_cert_request" "front" {
   count           = local.private_ca ? 1 : 0
   private_key_pem = tls_private_key.front[0].private_key_pem
-  dns_names       = local.door_on ? [var.domain, local.door_domain] : [var.domain]
+  dns_names       = concat([var.domain], local.door_on ? [local.door_domain] : [], local.dash_on ? [local.dash_domain] : [])
   subject {
     common_name = var.domain
   }
@@ -236,7 +250,7 @@ resource "tls_locally_signed_cert" "front" {
 resource "google_certificate_manager_certificate" "trial" {
   count = local.private_ca ? 1 : 0
   # a certificate's names cannot change in place: with the developers' door it is another certificate, made first
-  name  = local.door_on ? "${var.name}-trial-dev" : "${var.name}-trial"
+  name  = "${var.name}-trial${local.door_on ? "-dev" : ""}${local.dash_on ? "-dash" : ""}"
   scope = "ALL_REGIONS"
   self_managed {
     pem_certificate = tls_locally_signed_cert.front[0].cert_pem

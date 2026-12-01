@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Verifies LiteLLM's signature, builds the three images, pushes them and prints them by digest (JSON).
+# DASHBOARD=on (the platform's dashboard switch, or a release) also builds the dashboard, with the settings and their Git
+# history baked in.
 #   REPO=europe-docker.pkg.dev/<project>/<name> SETTINGS_DIR=settings/example scripts/images.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -20,11 +22,18 @@ build() {
     gateway) docker build -q --build-arg "LITELLM_IMAGE=$base" -t "$REPO/gateway:$tag" -f gateways/litellm/gateway/Dockerfile . ;;
     runner) docker build -q --build-arg "SETTINGS_DIR=$SETTINGS_DIR" "${gate[@]}" -t "$REPO/runner:$tag" -f gateways/litellm/runner/Dockerfile . ;;
     app) docker build -q -t "$REPO/app:$tag" apps ;;
+    dashboard)
+      mkdir -p .dashboard
+      PYTHONPATH=src python3 -m onedoorai dashboard history --settings "$SETTINGS_DIR" --out .dashboard/history.json >&2 ||
+        cp dashboard/no-history.json .dashboard/history.json
+      docker build -q --build-arg "SETTINGS_DIR=$SETTINGS_DIR" --build-arg HISTORY=.dashboard/history.json         -t "$REPO/dashboard:$tag" -f dashboard/Dockerfile . ;;
   esac
 }
 out="${KEEP:-}" # images to keep as they are (JSON)
 [ -n "$out" ] || out="{}"
-for i in ${ONLY:-gateway runner app}; do
+all="gateway runner app"
+[ "${DASHBOARD:-off}" = on ] && all="$all dashboard"
+for i in ${ONLY:-$all}; do
   build "$i" >&2
   docker push -q "$REPO/$i:$tag" >&2
   out="$(jq -c --arg k "$i" --arg v "$(docker inspect --format '{{index .RepoDigests 0}}' "$REPO/$i:$tag")" '.[$k] = $v' <<< "$out")"

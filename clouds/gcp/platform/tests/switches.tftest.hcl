@@ -43,6 +43,13 @@ run "every_switch_on" {
       europe-west2 = "projects/k/locations/europe-west2/keyRings/r/cryptoKeys/c"
       europe-west1 = "projects/k/locations/europe-west1/keyRings/r/cryptoKeys/c"
     }
+    dashboard = { members = ["user:someone@example.com"] }
+    images = {
+      gateway   = "x@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      runner    = "x@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      app       = "x@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      dashboard = "d@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    }
     vpc_sc = { policy = "accessPolicies/1", identities = ["serviceAccount:deployer@example-project.iam.gserviceaccount.com"] }
   }
 }
@@ -83,4 +90,60 @@ run "eval_gate_on" {
     condition     = strcontains(google_logging_metric.this["gate_errors"].filter, "eval gate run failed") && !strcontains(google_logging_metric.this["config_failed"].filter, "eval gate") && google_monitoring_alert_policy.counter["gate_errors"].conditions[0].condition_threshold[0].threshold_value == 0
     error_message = "the eval gate's failures have their own alert, apart from the settings run's"
   }
+}
+
+# The dashboard: one service in the primary region behind IAP, its own identity with read rights only, no secrets.
+run "dashboard_on" {
+  command = plan
+  variables {
+    settings_dir = "../../../core/settings/testdata/adapters"
+    eval_gate    = { days = 30 }
+    dashboard    = { members = ["group:risk@example.com"] }
+    images = {
+      gateway   = "x@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      runner    = "x@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      app       = "x@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      dashboard = "d@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    }
+  }
+  assert {
+    condition     = length(google_cloud_run_v2_service.dashboard) == 1 && google_cloud_run_v2_service.dashboard[0].location == "europe-west2" && google_cloud_run_v2_service.dashboard[0].ingress == "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+    error_message = "one dashboard, in the primary region, reached only through the load balancer"
+  }
+  assert {
+    condition     = google_compute_backend_service.dashboard[0].iap[0].enabled && length(google_iap_web_backend_service_iam_member.dashboard) == 1
+    error_message = "IAP signs people in, and only the members given may pass"
+  }
+  assert {
+    condition     = google_storage_bucket_iam_member.dashboard_evidence[0].role == "roles/storage.objectViewer" && google_bigquery_dataset_iam_member.dashboard_usage[0].role == "roles/bigquery.dataViewer" && google_project_iam_member.dashboard_jobs[0].role == "roles/bigquery.jobUser"
+    error_message = "the dashboard may read the evidence and the usage, nothing more"
+  }
+  assert {
+    condition     = alltrue([for c in google_cloud_run_v2_service.dashboard[0].template[0].containers : length([for e in c.env : e if length(e.value_source) > 0]) == 0])
+    error_message = "the dashboard holds no secret"
+  }
+  assert {
+    condition     = google_certificate_manager_certificate.trial[0].name == "llmgw-trial-dash"
+    error_message = "the trial certificate also names the dashboard"
+  }
+}
+
+run "dashboard_off_adds_nothing" {
+  command = plan
+  variables {
+    settings_dir = "../../../onboarding/settings"
+  }
+  assert {
+    condition     = length(google_cloud_run_v2_service.dashboard) == 0 && length(google_compute_backend_service.dashboard) == 0 && length(google_service_account.dashboard) == 0 && google_certificate_manager_certificate.trial[0].name == "llmgw-trial" && output.dashboard_address == null
+    error_message = "with the switch off, the platform is as in 1.1.3"
+  }
+}
+
+run "dashboard_needs_its_image" {
+  command = plan
+  variables {
+    settings_dir = "../../../onboarding/settings"
+    dashboard    = {}
+  }
+  expect_failures = [google_cloud_run_v2_service.dashboard]
 }

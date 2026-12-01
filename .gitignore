@@ -10,3 +10,4 @@ settings/live/
 *.tfvars.json
 spikes/
 .vscode/
+.dashboard/

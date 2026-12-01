@@ -1,4 +1,4 @@
-# On a v* tag: the three images to GHCR, signed (keyless), and the onedoorai package to PyPI (trusted publishing,
+# On a v* tag: the four images (gateway, runner, app, dashboard) to GHCR, signed (keyless), and the onedoorai package to PyPI (trusted publishing,
 # from the pypi environment: no token). Needs no cloud access.
 name: publish
 on:
@@ -20,7 +20,7 @@ jobs:
         run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
       - name: Verify, build, push
         run: |
-          REPO="ghcr.io/${GITHUB_REPOSITORY,,}" scripts/images.sh > images.json
+          REPO="ghcr.io/${GITHUB_REPOSITORY,,}" DASHBOARD=on scripts/images.sh > images.json
           jq . images.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The gateway image holds no Enterprise parts
         run: |
@@ -30,7 +30,7 @@ jobs:
       - name: Tag and sign
         run: |
           version="${GITHUB_REF_NAME#v}"
-          for i in gateway runner app; do
+          for i in gateway runner app dashboard; do
             ref="$(jq -r ".$i" images.json)"
             docker buildx imagetools create -t "${ref%@*}:$version" "$ref"
             cosign sign --yes "$ref"

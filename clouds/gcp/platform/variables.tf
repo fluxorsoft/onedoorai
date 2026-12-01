@@ -160,10 +160,10 @@ variable "canary" {
 }
 
 variable "images" {
-  type        = object({ gateway = string, runner = string, app = string })
-  description = "Images by digest, as scripts/images.sh prints them"
+  type        = object({ gateway = string, runner = string, app = string, dashboard = optional(string) })
+  description = "Images by digest, as scripts/images.sh prints them (dashboard: only with the dashboard switch)"
   validation {
-    condition     = alltrue([for i in values(var.images) : can(regex("@sha256:[0-9a-f]{64}$", i))])
+    condition     = alltrue([for i in values(var.images) : i == null || can(regex("@sha256:[0-9a-f]{64}$", coalesce(i, "-")))])
     error_message = "Every image must be given by digest (...@sha256:...)."
   }
 }
@@ -244,5 +244,22 @@ variable "eval_gate" {
   validation {
     condition     = var.eval_gate == null || !try(var.eval_gate.lock, false)
     error_message = "eval_gate.lock is not set by a deploy: locking the evidence bucket is its own step, after choosing the retention period (clouds/gcp/scripts/lock_evidence.sh, docs/OPERATIONS.md)."
+  }
+}
+
+variable "dashboard" {
+  type = object({
+    domain    = optional(string)           # default: dashboard.<domain>
+    members   = optional(list(string), []) # who may sign in through IAP (user:, group:, domain:); all see every page
+    memory    = optional(string, "2Gi")
+    maximum   = optional(number, 2)           # instances; none run when nobody is looking (minimum 0)
+    max_bytes = optional(number, 10737418240) # the most one usage query may bill (BigQuery refuses a bigger one)
+    days      = optional(number, 90)          # how far back usage records are read
+  })
+  default     = null
+  description = "The read-only dashboard on Cloud Run in the primary region, behind the internal load balancer and Identity-Aware Proxy. Needs images.dashboard"
+  validation {
+    condition     = var.dashboard == null || try(var.dashboard.max_bytes >= 10485760 && var.dashboard.days >= 1, false)
+    error_message = "dashboard.max_bytes is at least 10485760 (BigQuery bills 10 MB a table at least) and dashboard.days at least 1."
   }
 }
