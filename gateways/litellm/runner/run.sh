@@ -5,18 +5,25 @@ fail() {
   echo "{\"severity\":\"ERROR\",\"message\":\"config run failed\",\"mode\":\"${MODE:-plan}\",\"why\":\"$1\"}"
   exit 1
 }
+# the eval gate's own line (since 1.1.4): a gate run that does not pass is not a settings failure, so it never says
+# "config run failed". outcome: failed (a score below its threshold: a result, in the summary and the bot PR) or error
+# (no verdict: the gate's own alert)
+gate_fail() {
+  echo "{\"severity\":\"ERROR\",\"message\":\"eval gate run failed\",\"mode\":\"gate\",\"outcome\":\"$1\",\"why\":\"$2\"}"
+  exit 1
+}
 if [ "${MODE:-plan}" = gate ]; then
   # the eval gate (eval_gate): no admin service and no Terraform; the eval keys are read from Secret Manager by this job's
   # own identity. PYTHONPATH is emptied so the installed package is used: Inspect names the plug-in's hook after it.
-  PYTHONPATH= python -c "import inspect_ai, onedoorai.gate" 2>/dev/null || fail "this runner image has no eval gate (build it with GATE=on)"
+  PYTHONPATH= python -c "import inspect_ai, onedoorai.gate" 2>/dev/null || gate_fail error "this runner image has no eval gate (build it with GATE=on)"
   if [ -n "${LLM_CA_PEM:-}" ]; then # a private certificate authority for the door
     cat /etc/ssl/certs/ca-certificates.crt > /tmp/ca.pem && printf '%s\n' "$LLM_CA_PEM" >> /tmp/ca.pem && export SSL_CERT_FILE=/tmp/ca.pem
   fi
   PYTHONPATH= python -m onedoorai gate --settings "${GATE_SETTINGS:-/repo/settings/current}" --keys secret-manager
   code=$?
   [ "$code" = 0 ] && exit 0
-  [ "$code" = 1 ] && fail "the eval gate: failed, a score is below its threshold"
-  fail "the eval gate: an error, an incomplete or cancelled run, or evidence not stored (see the llm eval gate lines)"
+  [ "$code" = 1 ] && gate_fail failed "the eval gate: failed, a score is below its threshold"
+  gate_fail error "the eval gate: an error, an incomplete or cancelled run, or evidence not stored (see the llm eval gate lines)"
 fi
 cat > /tmp/terraformrc <<EOF
 provider_installation {

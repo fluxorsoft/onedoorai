@@ -99,8 +99,9 @@ Off by default; since 1.1.3. With `"eval_gate": {"days": 365}` in the platform s
   hold the suites' prompts and answers: use synthetic or approved data, and give readers the same care as kept words.
   The deploy's own identity manages the bucket; the retention policy is what stops any identity deleting an object
   before its time. Give the eval team read access at most.
-- **The alert.** With `eval_gate`, an alert to `alert_email` when a run's evidence could not be stored (the job's
-  `llm eval gate` line says `evidence_stored: false`; that line also carries the run's summary, its only copy).
+- **The alerts.** With `eval_gate`, an alert to `alert_email` when a run's evidence could not be stored (the job's
+  `llm eval gate` line says `evidence_stored: false`; that line also carries the run's summary, its only copy), and one
+  when a gate run ends without a verdict (`eval gate run failed` with `outcome: error`). A failed score raises no alert.
 - **The bot PR.** The workflow copies the run's summaries from the bucket and opens a PR adding them, every outcome (its
   own token; the repository must allow GitHub Actions to open pull requests). Approving a candidate is the next PR,
   `status: approved`.
@@ -113,7 +114,10 @@ Off by default; since 1.1.3. With `"eval_gate": {"days": 365}` in the platform s
   needs the same rights there as in any team project), also when it is the gateway project itself.
 - **Runs.** `gcloud run jobs execute <name>-config --task-timeout=3600s --update-env-vars="^@^MODE=gate@GATE_ALIASES=candidates@GATE_RUN_ID=<id>"`
   (`GATE_TASKS` for a part of the suites). The job's log has one line per subject, `llm eval gate`, with the status, the
-  evaluation type, the trigger and the evidence's address; any outcome but passed fails the job (`config run failed`).
+  evaluation type, the trigger and the evidence's address; any outcome but passed fails the job with the gate's own line,
+  `eval gate run failed`, whose `outcome` is `failed` (a score below its threshold: a result, in the summary and the bot
+  PR) or `error` (no verdict: an error, an incomplete or cancelled run, or evidence not stored). A gate run never says
+  `config run failed`, so the settings run's alert is not raised by an evaluation.
 
 ### Locking the evidence bucket: its own step
 

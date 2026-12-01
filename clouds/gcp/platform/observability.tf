@@ -44,6 +44,9 @@ locals {
     }, local.gate_on ? {
     # the eval gate could not store a run's evidence (eval_gate): the job's log line is then the only copy of its summary
     evidence_unstored = "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"${var.name}-config\" AND jsonPayload.message=\"llm eval gate\" AND jsonPayload.evidence_stored=false"
+    # a gate run with no verdict (an error, an incomplete or cancelled run): its own line, never "config run failed"; a
+    # failed score is a result (its summary and the bot PR), not an alert
+    gate_errors = "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"${var.name}-config\" AND jsonPayload.message=\"eval gate run failed\" AND jsonPayload.outcome=\"error\""
   } : {})
   alerts = merge({
     model_failures = { title = "models are failing in a location", above = 1 }
@@ -53,6 +56,7 @@ locals {
     config_failed  = { title = "the LiteLLM settings run failed, or found changes made by hand", above = 0 }
     }, local.gate_on ? {
     evidence_unstored = { title = "the eval gate could not store a run's evidence", above = 0 }
+    gate_errors       = { title = "an eval gate run ended without a verdict (an error, an incomplete or cancelled run)", above = 0 }
   } : {})
   channels = var.alert_email == "" ? [] : [google_monitoring_notification_channel.email[0].id]
 }
@@ -82,7 +86,7 @@ resource "google_monitoring_alert_policy" "counter" {
   conditions {
     display_name = each.value.title
     condition_threshold {
-      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.this[each.key].name}\" AND resource.type=\"${contains(["config_failed", "evidence_unstored"], each.key) ? "cloud_run_job" : "cloud_run_revision"}\""
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.this[each.key].name}\" AND resource.type=\"${contains(["config_failed", "evidence_unstored", "gate_errors"], each.key) ? "cloud_run_job" : "cloud_run_revision"}\""
       comparison      = "COMPARISON_GT"
       threshold_value = each.value.above
       duration        = "0s"

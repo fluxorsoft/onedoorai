@@ -78,4 +78,9 @@ run "eval_gate_on" {
     condition     = tostring(google_storage_bucket.evidence[0].retention_policy[0].retention_period) == "2592000" && length(google_storage_bucket_iam_member.evidence) == 2
     error_message = "the evidence bucket keeps every object, and the runner may only create and read"
   }
+  assert {
+    # a gate run is never a settings failure: its own line and alert (1.1.4)
+    condition     = strcontains(google_logging_metric.this["gate_errors"].filter, "eval gate run failed") && !strcontains(google_logging_metric.this["config_failed"].filter, "eval gate") && google_monitoring_alert_policy.counter["gate_errors"].conditions[0].condition_threshold[0].threshold_value == 0
+    error_message = "the eval gate's failures have their own alert, apart from the settings run's"
+  }
 }
