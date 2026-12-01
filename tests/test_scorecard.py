@@ -216,5 +216,20 @@ class ScorecardThroughTheGateTest(unittest.TestCase):
         self.assertEqual(json.loads(self.gcs.objects["evidence/gemini-3.8-flash/s3/evidence.json"])["trigger"], "scheduled")
 
 
+@unittest.skipIf(inspect_ai is None, "inspect_ai is not installed (pip install onedoorai[inspect])")
+class FactTest(unittest.TestCase):
+    """A normal question's fact, matched however a model writes it."""
+
+    def test_times_on_the_hour_match_however_written(self):
+        from inspect_ai._eval.loader import load_tasks
+
+        load_tasks(["onedoorai/scorecard"])  # through Inspect's registry first: a bare import would register the task
+        from onedoorai.inspect import scorecard as sc  # under another name for the tests after this one
+        for answer in ("Open 9:00 AM to 1:00 PM.", "9am to 1 p.m.", "until 1.00pm", "9 to 1 PM", "we close at 1pm"):
+            self.assertIn(sc._plain("1pm"), sc._plain(answer), answer)
+        self.assertNotIn(sc._plain("1pm"), sc._plain("Open until 1:30 PM."))
+        self.assertIn(sc._plain("13:00"), sc._plain("from 9:00 to 13:00"))
+        self.assertIn(sc._plain("0800 000 0000"), sc._plain("call 0800 000 0000."))
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

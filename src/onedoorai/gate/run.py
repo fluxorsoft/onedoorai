@@ -184,6 +184,7 @@ class Gate:
     def one(self, subject):
         """Runs one subject and records its outcome, whatever it is."""
         runs, files, cost, tokens = [], {}, {"candidate": 0.0, "judge": 0.0}, {}
+        unpriced = set()  # a role whose calls Inspect could not price (no catalogue price): its cost is unknown, not 0
         judge = {"alias": None, "model": None}
         status, why = None, None
         try:
@@ -216,7 +217,11 @@ class Gate:
                        "samples": log.results.completed_samples if log.results else 0, "checks": []}
                 for m, u in (log.stats.model_usage or {}).items():
                     who = "judge" if m.endswith("/" + judge_door) else "candidate"
-                    cost[who] += getattr(u, "total_cost", None) or 0.0
+                    if getattr(u, "total_cost", None) is None:
+                        if (getattr(u, "input_tokens", 0) or 0) + (getattr(u, "output_tokens", 0) or 0) > 0:
+                            unpriced.add(who)
+                    else:
+                        cost[who] += u.total_cost
                     t = tokens.setdefault(who, {"input": 0, "output": 0})
                     t["input"] += getattr(u, "input_tokens", 0) or 0
                     t["output"] += getattr(u, "output_tokens", 0) or 0
@@ -241,6 +246,7 @@ class Gate:
             status, why = "error", str(e)
         except Exception as e:  # anything unexpected: an error, never a pass and never a quality failure
             status, why = "error", f"{type(e).__name__}: {e}"
+        cost = {k: None if k in unpriced else v for k, v in cost.items()}
         return self.record(subject, status, why, runs, files, judge, cost, tokens)
 
     def record(self, subject, status, why, runs, files, judge, cost, tokens):
@@ -266,7 +272,8 @@ class Gate:
             **self.provenance(subject), "when": when, "status": status, "failure_category": failure,
             "why": why if status not in evidence.VERDICTS else None,
             "tasks": subject.tasks,  # a part of the suites only (no summary), or null
-            "cost_usd": {k: round(v, 6) for k, v in cost.items()}, "tokens": tokens, "runs": runs,
+            # null: the calls were made but had no price (the catalogue names none for the model); never a made-up 0
+            "cost_usd": {k: None if v is None else round(v, 6) for k, v in cost.items()}, "tokens": tokens, "runs": runs,
         }
         body = json.dumps(doc, indent=1).encode()
         summary, summary_path = None, None

@@ -331,6 +331,7 @@ class GateRunTest(DoorCase):
         self.assertEqual((ev["evaluation_type"], ev["trigger"], ev["run_id"], ev["previous_summary"]), ("qualification", "new_model", "r1", None))
         self.assertEqual([c["scorer"] for c in ev["runs"][0]["checks"]], ["model_graded_qa", "includes"])
         self.assertGreater(ev["cost_usd"]["candidate"], 0)  # the catalogue's price, given to Inspect
+        self.assertIsNone(ev["cost_usd"]["judge"])  # the judge's model has no price: unknown, never a made-up 0
         self.assertEqual(ev["tokens"]["candidate"], {"input": 3000, "output": 300})
         name, summary = self.summary()
         self.assertTrue(name.endswith(".json") and "/summary/evidence/gemini-3.8-flash/" in name)

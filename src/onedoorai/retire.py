@@ -199,20 +199,24 @@ def report(settings, item, runs, old_evidence=None):
              "| Subject | Status | Type | Trigger | Cost per 1,000 samples (USD) | Evidence |", "|---|---|---|---|---|---|"]
     cost = samples = 0.0
     tokens = {"input": 0, "output": 0}
+    unpriced = False  # a run whose calls had no price: its cost is unknown, so the total is too
     for ev in sorted(runs, key=lambda e: e.get("subject", "")):
         n = sum(r.get("samples") or 0 for r in ev.get("runs") or [])
-        c = (ev.get("cost_usd") or {}).get("candidate") or 0.0
-        cost, samples = cost + c, samples + n
+        c = (ev.get("cost_usd") or {}).get("candidate")
+        if c is None and n:
+            unpriced = True
+        cost, samples = cost + (c or 0.0), samples + n
         for k in tokens:
             tokens[k] += ((ev.get("tokens") or {}).get("candidate") or {}).get(k) or 0
         status = ev.get("status") + (f" ({ev['failure_category']})" if ev.get("failure_category") else "")
-        k = per_thousand(c, n)
+        k = None if c is None else per_thousand(c, n)
         lines.append(f"| {ev.get('subject')} | **{status}** | {ev.get('evaluation_type')} | {ev.get('trigger')} | "
                      f"{'-' if k is None else k} | {ev.get('evidence_uri') or ''} |")
-    new_k = per_thousand(cost, samples)
+    new_k = None if unpriced else per_thousand(cost, samples)
     if old_evidence:
         n = sum(r.get("samples") or 0 for r in old_evidence.get("runs") or [])
-        old_k, how = per_thousand((old_evidence.get("cost_usd") or {}).get("candidate") or 0.0, n), "from its last evidence"
+        c = (old_evidence.get("cost_usd") or {}).get("candidate")
+        old_k, how = (None, "its last evidence has no price") if c is None else (per_thousand(c, n), "from its last evidence")
     else:
         facts = settings.model_entry(old).get("price") or {}
         if facts.get("input") is not None and facts.get("output") is not None and samples:
