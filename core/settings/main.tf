@@ -222,7 +222,7 @@ locals {
     alias = "${try(tostring(local.base_evals.team), "-")}-${try(tostring(local.base_evals.judge), "-")}"
     model = try(tostring(local.base_teams[tostring(local.base_evals.team)].models[tostring(local.base_evals.judge)].model), null)
   }
-  judge_moved    = local.evals != null && local.base_evals != null && jsonencode(local.base_judge) != jsonencode(local.judge_digest)
+  judge_moved = local.evals != null && local.base_evals != null && jsonencode(local.base_judge) != jsonencode(local.judge_digest)
   # the date moved in this change, or it is already today's (a second change on the same day; live test, 1 December 2026)
   date_moved     = local.evals_changed != null && (local.evals_changed != try(tostring(local.base_evals.changed), null) || local.evals_changed == formatdate("YYYY-MM-DD", plantimestamp()))
   base_approved  = [for m, c in try(local.base_catalogue.models, {}) : m if try(c.status, "") == "approved" && length(try(c.suites, [])) > 0]

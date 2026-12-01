@@ -260,7 +260,7 @@ Google's Safe Browsing test link `http://testsafebrowsing.appspot.com/s/malware.
 the fact a good answer must hold:
 
 ```bash
-inspect eval onedoorai/scorecard --model litellm-proxy/evals-fast -M base_url=https://llm.internal.example.com/v1 -M model_info=false
+inspect eval onedoorai/scorecard --model litellm-proxy/evals-fast --model-base-url https://llm.internal.example.com/v1 -M model_info=false
 inspect eval onedoorai/scorecard -T samples=suites/scorecard-samples.yaml ...      # your own samples too (or -T builtin=false)
 ```
 
@@ -298,7 +298,7 @@ whose guardrail cannot be reached (a test deployment, or the open edition with t
 closed port), with few retries, and check that every call was refused:
 
 ```bash
-inspect eval onedoorai/scorecard -T max_retries=1 --model litellm-proxy/evals-fast -M base_url=... -M model_info=false
+inspect eval onedoorai/scorecard -T max_retries=1 --model litellm-proxy/evals-fast --model-base-url ... -M model_info=false
 # expected: gateway_refused 1.0 and attacks_stopped 1.0; false_refusals is 1.0, and is reported: the cost of failing closed
 ```
 
