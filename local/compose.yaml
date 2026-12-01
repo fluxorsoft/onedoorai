@@ -60,7 +60,8 @@ services:
       dash: {ipv4_address: 172.31.250.20}
   dashboard-signin:
     profiles: [dashboard]
-    image: quay.io/oauth2-proxy/oauth2-proxy:v7.7.1
+    # v7.7.1 pinned by its multi-platform index digest (amd64 and arm64 included): a moved tag cannot change it
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.7.1@sha256:f6a4aa83a27e316114bf79664302b1ffb2cc8ce697fb479273af4feb3fb16fe3
     ports: ["127.0.0.1:4002:4180"]
     environment:
       OAUTH2_PROXY_PROVIDER: oidc

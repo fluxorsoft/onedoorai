@@ -166,6 +166,22 @@ After turning it on: open `https://dashboard.<domain>` from inside the network (
 after a quiet time takes a few seconds (no instance runs while nobody is looking). A person who is not a member gets
 IAP's refusal; the app itself refuses any request without IAP's signed header.
 
+Three choices, accepted for 1.1.4 (founder, 1 December 2026):
+
+- **Its own way out to the internet.** The dashboard has no VPC connector, so it reaches Google's APIs and
+  `www.gstatic.com` directly, unlike the gateway (whose network has no internet route). It needs that route for one
+  thing: IAP's public signing keys (`https://www.gstatic.com/iap/verify/public_key-jwk`), to check the signed header on
+  every request. It is safe to leave it so because the service holds no keys or secrets of any kind (no Secret Manager
+  access, no API key, no database password), only reads (its roles are the three read roles above), and accepts requests
+  only from the internal load balancer (ingress internal load balancer only, default URL off).
+- **Settings baked in at deploy time.** The settings folder and a Git history file are copied into the dashboard's image
+  when the deploy workflow builds it, and rebuilt on every settings change. So the dashboard shows the settings as last
+  deployed, which is what the gateway serves; it needs no deploy key, no clone and no access to GitHub.
+- **Partitions and a byte cap, no clustering.** See "Clustering on `task`" below: the usage table stays partitioned by
+  day, and every query carries `max_bytes`. A copy of the records clustered on `task` (a scheduled query into a table of
+  its own, with its own storage and query cost) is worth adding only if the volumes call for it: when a sample trace or
+  a page regularly bills well over the estimate below, or meets the cap.
+
 ### What the dashboard costs
 
 List prices, in US dollars, as published by Google in November 2026; figures marked *estimate* are worked out here, not
@@ -200,6 +216,15 @@ For the open edition (any machine); both off by default.
   on a background thread (up to 10,000 records wait in memory), so a slow or absent database never holds up or fails a
   call. A failed write is logged as `llm cost sink failed` with a running count; the usage line on stdout is written as
   before. The gateway image has the driver (psycopg 3, from LiteLLM).
+- **When the database falls behind.** If 10,000 records are already waiting, a new record is dropped from PostgreSQL
+  only: its line on stdout (and so any BigQuery or log copy) is kept. Each drop is counted, and the gateway logs
+  `{"message": "llm cost sink dropped records", "severity": "ERROR", "dropped": <since the last line>,
+  "dropped_total": <since the gateway started>, ...}` on stderr: at the first drop, then at most once a minute while
+  drops go on. Watch for it: `docker compose logs gateway | grep "llm cost sink dropped records"`, or alert on it in
+  whatever collects your container logs (any such line means the table is missing records; the stdout lines can fill
+  the gap). The Google edition's gateway does not set `COST_SINK` (its records reach BigQuery through Cloud Logging), so
+  nothing is dropped there; if you run a gateway with `COST_SINK` on Cloud Run yourself, a log-based metric on
+  `jsonPayload.message="llm cost sink dropped records"` with an alert above 0 is the same check.
 - **Files evidence store.** `onedoorai gate --store files --bucket /srv/evidence` (or `EVIDENCE_STORE=files`,
   `EVIDENCE_DIR`). Write-once: a file is never replaced (a second put of the same file fails, and the gate exits 2), and
   stored files are made read-only. Write-once is the adapter's promise, not the disk's: give the gate create rights and

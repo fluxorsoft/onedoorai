@@ -271,6 +271,15 @@ class PairBase:
         self.assertAlmostEqual(flash["gateway_per_1000"], 1.8)
         self.assertIn("£", self.get("/quality").text)
 
+    def test_quality_per_pound_names_the_teams_on_a_catalogue_model_never_catalogue(self):
+        rows = {r["subject"]: r for r in self.get("/api/quality-per-pound").json()["rows"]}
+        flash, chat = rows["gemini-3.5-flash"], rows["support/chat"]
+        self.assertNotEqual(flash["team"], "catalogue")
+        self.assertNotIn("evals", flash["teams"])  # the eval team's own aliases are not a team on the model
+        self.assertEqual(flash["team"], ", ".join(flash["teams"]) if flash["teams"] else "all teams")
+        self.assertEqual((chat["team"], chat["teams"]), ("support", ["support"]))
+        self.assertNotIn(">catalogue<", self.get("/quality").text)
+
     def test_retirement_watch(self):
         r = self.get("/api/retirements").json()
         self.assertEqual([(m["model"], m["days_left"]) for m in r["models"]], [("gemini-2.5-flash", 21), ("gemini-3.1-flash-lite", 84)])

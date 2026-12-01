@@ -185,8 +185,18 @@ the download links only.
   dashboard), `X-Frame-Options: DENY`, `nosniff`, no referrer, no caching of pages. Inspect View pages keep Inspect's
   own policy.
 - **Logs.** Access lines name the path; never a token or a header's value.
-- **Egress (Google Cloud).** The service has no VPC connector: it reaches Cloud Storage, BigQuery and Google's IAP keys
-  (www.gstatic.com) directly. It can read only what its service account may.
+- **Egress (Google Cloud), accepted.** The service has no VPC connector: it reaches Cloud Storage, BigQuery and Google's
+  IAP keys (www.gstatic.com) directly. Why: the app checks IAP's signed header on every request against IAP's public
+  keys, which are fetched from www.gstatic.com, and the platform's network has no internet route. Why that is safe: the
+  service holds no keys or secrets of any kind (no Secret Manager access, no API key, no database password), it only
+  reads (`storage.objectViewer`, `bigquery.dataViewer`, `bigquery.jobUser`), and it takes requests only from the
+  internal load balancer. It can read only what its service account may.
+- **Settings baked in, accepted.** On Google Cloud the settings and their Git history are copied into the image at
+  deploy time, so the service needs no deploy key, clone or GitHub access; it shows the settings as last deployed (what
+  the gateway serves), and every settings change rebuilds it.
+- **Usage queries, accepted.** The usage table is partitioned by day and every query carries the byte cap
+  (`max_bytes`); it is not clustered on `task` (the log sink's table cannot be). A copy clustered on `task` is for
+  later, only if volumes need it ([OPERATIONS](OPERATIONS.md#the-dashboard-dashboard)).
 
 ## What it costs
 

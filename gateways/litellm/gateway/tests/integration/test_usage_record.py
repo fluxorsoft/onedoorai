@@ -344,6 +344,43 @@ class OtherSinkTest(unittest.TestCase):
         self.assertEqual(self.core.FAILED_WRITES["count"], before + 1)
         self.assertIn("llm cost sink failed", err.getvalue())
 
+    def test_a_full_queue_drops_only_the_sinks_copy_counts_it_and_says_so_once_a_minute(self):
+        import threading
+
+        held = threading.Event()
+
+        class Slow(Kept):
+            def write(self, record):
+                held.wait(10)  # the database is far behind
+                Kept.rows.append(record)
+
+        usage.DROPPED.update(count=0, logged=0, at=0.0)
+        sink = usage.OtherSink(Slow(), size=1)
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err):
+                for n in range(5):  # one taken by the writer, one queued: the rest have no room
+                    sink.put({"task": f"e1.s{n}"})
+                    if n == 0:
+                        for _ in range(100):  # until the writer holds the first record
+                            if sink.queue.empty():
+                                break
+                            threading.Event().wait(0.01)
+        finally:
+            held.set()
+            sink.queue.join()
+        lines = [json.loads(x) for x in err.getvalue().splitlines() if "dropped records" in x]
+        self.assertEqual(usage.DROPPED["count"], 3)
+        self.assertEqual(len(lines), 1)  # the first drop at once; the next two within the minute only counted
+        self.assertEqual((lines[0]["dropped"], lines[0]["dropped_total"], lines[0]["error"], lines[0]["queue"]),
+                         (1, 1, "QueueFull", 1))
+        self.assertEqual(len(Kept.rows), 2)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):  # a minute later: one line with the drops since the last line
+            sink.dropped(now=usage.DROPPED["at"] + usage.DROPPED_EVERY + 1)
+        line = json.loads(err.getvalue())
+        self.assertEqual((line["message"], line["dropped"], line["dropped_total"]), ("llm cost sink dropped records", 3, 4))
+
     def test_a_sink_that_cannot_be_loaded_leaves_stdout_working(self):
         os.environ["COST_SINK"] = "no-such-sink"
         err = io.StringIO()

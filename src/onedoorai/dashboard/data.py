@@ -472,6 +472,10 @@ class Data:
                     b["unknown"] += 1
                 else:
                     b["cost"] += float(row.get("cost_usd") or 0)
+        on_model = {}  # catalogue model -> the teams with an alias on it (the eval team's own aliases left out)
+        for m in (self.catalogue()["models"] if s is not None else []):
+            names = sorted({u.split("/", 1)[0] for u in m["teams"]} - {s.eval_team})
+            on_model[m["model"]] = names
         rows = []
         for subject, (ref, doc) in sorted(newest.items()):
             row = self._run_rows(ref, doc, with_headers=False)
@@ -488,8 +492,12 @@ class Data:
                     for k in gw:
                         gw[k] += b[k]
                     gw_clouds |= b["clouds"]
-            team = subject.split("/", 1)[0] if "/" in subject else "catalogue"
-            rows.append({"subject": subject, "team": team, "model": doc.get("model"), "status": doc.get("status"),
+            if "/" in subject:  # a team's own suite: that team
+                team, teams = subject.split("/", 1)[0], [subject.split("/", 1)[0]]
+            else:  # a catalogue model's verdict holds for every team on it: the teams using it, else all teams
+                teams = on_model.get(subject, [])
+                team = ", ".join(teams) if teams else "all teams"
+            rows.append({"subject": subject, "team": team, "teams": teams, "model": doc.get("model"), "status": doc.get("status"),
                          "cloud": row["cloud"], "gateway_clouds": sorted(gw_clouds),
                          "when": doc.get("when"), "scorer": scorer, "value": value, "samples": row["samples"],
                          "cost_usd": row["cost_usd"], "cost_per_1000": row["cost_per_1000"],

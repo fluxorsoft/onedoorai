@@ -22,7 +22,9 @@ Since 1.1.4, off by default: COST_SINK=<a cost sink adapter other than bigquery>
 COST_SINK_DSN or COST_SINK_DSN_FILE) also gives each record to that adapter. The line on stdout is written as before
 (it is what the BigQuery sink reads through Cloud Logging); the adapter is written on a background thread through
 onedoorai.core.adapters.write_cost, so a slow or absent database never holds up or fails a call, and its failures are
-counted and logged ("llm cost sink failed").
+counted and logged ("llm cost sink failed"). When the queue is full a record is dropped from that sink only (stdout
+keeps it), counted, and logged as "llm cost sink dropped records" (at once, then at most once a minute, with the running
+total).
 """
 import asyncio
 import json
@@ -52,14 +54,22 @@ def told(kwargs):
         return {}
 
 
+# Records the cost sink's queue had no room for: not written to that sink (stdout, and so the BigQuery copy, still has
+# each one). Counted for the life of the process and logged as "llm cost sink dropped records": the first drop at once,
+# then at most one line a minute while drops go on, each with the drops since the last line and the running total.
+DROPPED = {"count": 0, "logged": 0, "at": 0.0}
+DROPPED_EVERY = 60.0  # seconds between two "dropped" lines
+
+
 class OtherSink:
     """The cost sink named by COST_SINK, written on its own thread from a bounded queue (10,000 records)."""
 
     def __init__(self, sink, size=10000):
         from ..core.adapters import write_cost
 
-        self.sink, self.write_cost = sink, write_cost
+        self.sink, self.write_cost, self.size = sink, write_cost, size
         self.queue = queue.Queue(maxsize=size)
+        self.lock = threading.Lock()
         threading.Thread(target=self._run, name="onedoorai-cost-sink", daemon=True).start()
 
     def _run(self):
@@ -72,11 +82,22 @@ class OtherSink:
         try:
             self.queue.put_nowait(dict(record))
         except queue.Full:  # the database is far behind: this record is not written there (stdout still has it)
-            from ..core.adapters import FAILED_WRITES
+            self.dropped()
 
-            FAILED_WRITES["count"] += 1
-            print(json.dumps({"message": "llm cost sink failed", "severity": "ERROR", "sink": self.sink.name,
-                              "error": "QueueFull", "failures": FAILED_WRITES["count"]}), file=sys.stderr, flush=True)
+    def dropped(self, now=None):
+        import time
+
+        now = time.monotonic() if now is None else now
+        with self.lock:
+            DROPPED["count"] += 1
+            if DROPPED["logged"] and now - DROPPED["at"] < DROPPED_EVERY:
+                return
+            since = DROPPED["count"] - DROPPED["logged"]
+            DROPPED["logged"], DROPPED["at"] = DROPPED["count"], now
+        print(json.dumps({"message": "llm cost sink dropped records", "severity": "ERROR", "sink": self.sink.name,
+                          "error": "QueueFull", "dropped": since, "dropped_total": DROPPED["count"],
+                          "queue": self.size, "why": "the cost sink is behind: these records are on stdout only"}),
+              file=sys.stderr, flush=True)
 
 
 _OTHER = {"made": False, "sink": None}

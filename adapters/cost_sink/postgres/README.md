@@ -9,7 +9,9 @@ PostgreSQL: one row per usage record (the whole record as `jsonb`, and the colum
   `src/onedoorai/adapters/cost_sink/postgres.sql`.
 - The gateway writes to it only when `COST_SINK=postgres` is set (off by default), with the connection string in
   `COST_SINK_DSN` or a file named by `COST_SINK_DSN_FILE`; on a background thread, so the database never holds up or
-  fails a call. The usage line on stdout is written as before.
+  fails a call. The usage line on stdout is written as before. If 10,000 records are already waiting, a record is
+  dropped from PostgreSQL only (stdout keeps it), counted, and logged as `llm cost sink dropped records` with
+  `dropped_total` (at once, then at most once a minute): alert on that line.
 - Conformance tests: `tests/test_adapters.py` with a pretend connection on every change, and against a real PostgreSQL
   16 in CI (`ONEDOORAI_TEST_PG`).
 - Level: [level.yaml](level.yaml). Community until a live run's results are recorded with `scripts/levels.py record`.
