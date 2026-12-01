@@ -298,7 +298,10 @@ class PairBase:
     def test_adapters_and_their_levels(self):
         a = self.get("/api/adapters").json()
         names = {(r["kind"], r["name"]): r["level"] for r in a["rows"]}
-        self.assertEqual(names[("cost_sink", "postgres")], "community")
+        import yaml  # the page shows what the level file says (scripts/levels.py writes it from live results)
+
+        level = yaml.safe_load((fx.ROOT / "adapters" / "cost_sink" / "postgres" / "level.yaml").read_text())["level"]
+        self.assertEqual(names[("cost_sink", "postgres")], level)
         self.assertIn("files", a["installed"]["evidence_store"])
 
     def test_the_eval_file_and_inspect_view(self):
