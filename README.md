@@ -68,8 +68,26 @@ Community: conformance tests with pretend services only. The table is written by
 
 ## New in 1.1.4
 
-Fixes, and one switch that is off by default: a 1.1.3 deployment upgraded with the same settings behaves as before,
+Fixes, and additions that are off by default: a 1.1.3 deployment upgraded with the same settings behaves as before,
 except for the fixes below. LiteLLM stays at 1.110.3.
+
+- **The dashboard** ([DASHBOARD](docs/DASHBOARD.md)): a read-only web view of the catalogue (every team model, its
+  status, evidence state, latest verdict, owner and region), every eval run with its scores, cost, duration and its
+  `.eval` logs in Inspect View, the approvals and their pull requests from the settings' history in Git, the guardrail
+  scorecard per team with its trend, quality per pound, the retirement watch, one sample joined to its calls through the
+  door, and the adapters' levels; with a JSON API. It writes nothing. Sign-in at the front door only: Identity-Aware
+  Proxy on Google Cloud (platform setting `dashboard`, off by default: Cloud Run in the primary region, behind the
+  internal load balancer, a read-only service account), an OIDC proxy elsewhere (`docker compose --profile dashboard`),
+  or none on your own machine (loopback only). New image `ghcr.io/fluxorsoft/onedoorai/dashboard`, signed like the
+  others ([what it costs](docs/OPERATIONS.md#what-the-dashboard-costs)).
+- **A PostgreSQL cost sink and a files evidence store**, for the open edition: adapters `postgres` and `files`
+  (Community level until tested live). `COST_SINK=postgres` (off by default) makes the gateway also write each usage
+  record to PostgreSQL, on a background thread, so the database never holds up or fails a call
+  ([how](docs/OPERATIONS.md#the-postgresql-cost-sink-and-the-files-evidence-store)).
+- **The BigQuery reader** gives each record its time, and takes an optional cap on the bytes a query may bill (the
+  dashboard sets it); unset, it reads as in 1.1.3.
+- **The bootstrap can remove the old repository's binding** when the identity provider moves to another repository:
+  `REMOVE_OLD_BINDING=1` (off by default: the binding is kept, inert, and the run prints the command that removes it).
 
 - **Keys follow the team file** (`keys_follow_team: true` in the catalogue, off by default, any settings schema): the
   key step keeps every existing team, person and agent key's model list in step with the team file on every deploy. A
@@ -659,6 +677,7 @@ and on-premises callers, embeddings with a real model, and the drift schedule (i
 | `ghcr.io/fluxorsoft/onedoorai/gateway` | the gateway and the admin service |
 | `ghcr.io/fluxorsoft/onedoorai/runner` | applies the settings; add yours: `FROM` it, `COPY settings /repo/settings/current` |
 | `ghcr.io/fluxorsoft/onedoorai/app` | the example apps and the checks |
+| `ghcr.io/fluxorsoft/onedoorai/dashboard` | the read-only dashboard (since 1.1.4); mount your settings at `/srv/settings` ([DASHBOARD](docs/DASHBOARD.md)) |
 
 They are signed. Verify with cosign 3 or newer:
 
@@ -670,6 +689,8 @@ cosign verify ghcr.io/fluxorsoft/onedoorai/gateway:1.1.3 \
 
 The Python parts are on PyPI as [onedoorai](https://pypi.org/project/onedoorai/) (`pip install onedoorai`;
 `onedoorai[litellm]` for the parts that run inside a LiteLLM proxy): `onedoorai admin`, `key`, `spend`, `rotate`, `models`.
+Since 1.1.4: `onedoorai[dashboard]` (`onedoorai dashboard`), `onedoorai[postgres]` (the PostgreSQL cost sink),
+`onedoorai[gcp]` (the Google identity adapter's libraries).
 
 Cloud Run cannot pull from GHCR directly: copy them by digest to
 your Artifact Registry, or let the workflow build its own.

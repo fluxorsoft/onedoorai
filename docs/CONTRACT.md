@@ -112,6 +112,11 @@ One line per call, `message: "llm usage"`, field `llm_usage`. Never the question
 
 A reader of version 1 ignores the newer fields.
 
+Where the records go (since 1.1.4): the line on stdout, as always (Cloud Logging copies it to BigQuery on the Google
+Cloud edition); and, where the deployment sets `COST_SINK` to another cost sink (`postgres`), also that sink, with the
+same fields. The record itself is unchanged. A cost sink's reader (`query`, as the gate and the dashboard use it) gives
+each record back with `_at`, the time it was written; `_at` is the reader's, not a field of the record.
+
 A call refused at the key (`401`, `403`: before LiteLLM sets the call up) keeps its `task`, `agent` and `acting_for` in
 its record (since 1.1.4): the request filter's values are read from the request itself.
 
@@ -237,3 +242,12 @@ LiteLLM, which lists only the calling key's models, and answers with each model'
 could hold a project or a place). Without a key the answer is `401`; a query string (`?litellm_model_id=`) is refused;
 any other error is the status with `model facts are not available`. `/model/info`, `/key/info` and `/team/info` stay
 closed.
+
+## 10. The dashboard's API
+
+Since 1.1.4, where the dashboard runs ([DASHBOARD](DASHBOARD.md)): JSON over `GET` only, behind the same sign-in as its
+pages, at `/api/catalogue`, `/api/models/<name>`, `/api/runs`, `/api/runs/<eval id>`, `/api/approvals`,
+`/api/guardrails`, `/api/guardrails/<team>`, `/api/quality-per-pound`, `/api/retirements`,
+`/api/samples/<eval id>/<sample uuid>`, `/api/evidence/<store folder>`, `/api/adapters`, and `/healthz` without sign-in.
+Nothing can be written through it. Answers may gain fields; a reader ignores the ones it does not know. The evidence it
+shows is the evidence JSON and the summaries as stored (section 8), unchanged.

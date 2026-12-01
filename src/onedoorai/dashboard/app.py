@@ -171,14 +171,14 @@ def create_app(data, auth, *, title="OneDoorAI dashboard", gbp_per_usd=None, vie
     def adapters_page(request: Request):
         return page(request, "adapters.html", a=data.adapters())
 
-    @app.get("/static/{name}")
+    @app.api_route("/static/{name}", methods=["GET", "HEAD"])
     def static(name: str):
         path = HERE / "static" / name
         if "/" in name or "\\" in name or name.startswith(".") or not path.is_file():
             raise HTTPException(404)
         return FileResponse(path, media_type=mimetypes.guess_type(name)[0] or "application/octet-stream")
 
-    @app.get("/view/{alias}/{run_id}/{rest:path}")
+    @app.api_route("/view/{alias}/{run_id}/{rest:path}", methods=["GET", "HEAD"])
     def inspect_view(alias: str, run_id: str, rest: str = ""):
         if not view:
             raise HTTPException(404, "Inspect View is off: download the .eval file and open it with `inspect view`")
@@ -193,7 +193,7 @@ def create_app(data, auth, *, title="OneDoorAI dashboard", gbp_per_usd=None, vie
             raise HTTPException(404)
         return FileResponse(target, media_type=mimetypes.guess_type(target.name)[0] or "application/octet-stream")
 
-    @app.get("/logs/{alias}/{run_id}/{name}")
+    @app.api_route("/logs/{alias}/{run_id}/{name}", methods=["GET", "HEAD"])
     def eval_file(alias: str, run_id: str, name: str):
         """The .eval file itself, to open with `inspect view` (read from the store; the store is not changed)."""
         refs = {(r.alias, r.run_id): r for r in data.refs()}

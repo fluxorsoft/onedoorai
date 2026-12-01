@@ -30,7 +30,8 @@ walks through it.
 1.1.4 it replaces the identity provider's condition and says what it trusted and what it trusts now, always exactly one
 repository with its environment (or its `main` branch), never wider; before, an existing provider kept its old
 condition, so the new repository's deploys were refused. The deployer's binding for the old repository stays, inert (the
-provider refuses that repository's tokens); remove it when you wish.
+provider refuses that repository's tokens), and the run prints the command that removes it; with `REMOVE_OLD_BINDING=1`
+the same run removes it (a binding that is not there is reported, and the bootstrap goes on).
 
 ## Upgrading LiteLLM: the lane
 
@@ -152,6 +153,57 @@ What Cloud Storage guarantees once the policy is locked (Google's Bucket Lock do
 removed and its period cannot be reduced, though it can be increased; no object can be deleted or replaced before it has
 been kept for the period; the bucket cannot be deleted until every object in it has met the period; the lock cannot be
 undone. Nothing more is claimed here.
+
+## The dashboard (`dashboard`)
+
+The read-only dashboard ([DASHBOARD](DASHBOARD.md)): Cloud Run in the primary region only, behind the internal load
+balancer with Identity-Aware Proxy, at `https://dashboard.<domain>` inside the network. Turn it on with
+`"dashboard": {"members": ["group:..."]}`; the deploy workflow then builds its image with the settings and their Git
+history (and rebuilds it on every settings change). Its service account reads the evidence bucket and the usage dataset
+and nothing else. With the switch off the platform plans exactly as in 1.1.3.
+
+After turning it on: open `https://dashboard.<domain>` from inside the network (a member of `members`); the first page
+after a quiet time takes a few seconds (no instance runs while nobody is looking). A person who is not a member gets
+IAP's refusal; the app itself refuses any request without IAP's signed header.
+
+### What the dashboard costs
+
+List prices, in US dollars, as published by Google in November 2026; figures marked *estimate* are worked out here, not
+quoted.
+
+| Item | Governance | Security | Cost |
+|---|---|---|---|
+| Cloud Run service, minimum 0 instances, request-based billing | one service, read-only, in the primary region | its own service account: `storage.objectViewer` on the evidence bucket, `bigquery.dataViewer` on the usage dataset, `bigquery.jobUser`; no key | Tier 1 list prices: $0.000024 per vCPU-second, $0.0000025 per GiB-second, $0.40 per million requests; free each month per billing account: 180,000 vCPU-seconds, 360,000 GiB-seconds, 2 million requests. London (europe-west2) is a Tier 2 region with higher rates. *Estimate:* 2,000 page views a month at about 0.5 s on 1 vCPU and 2 GiB is about 1,000 vCPU-seconds and 2,000 GiB-seconds: inside the free tier; without it, under $0.10 a month |
+| Identity-Aware Proxy | who may see it is `members`, in the platform's settings (a reviewed pull request) | every request signed in at the load balancer, and the signed header checked again by the app | no charge for IAP on Google Cloud resources |
+| Load balancer | | | the existing internal load balancer: a backend service and a host rule, no new forwarding rule; *estimate:* data processed is a few MB a month. A private DNS zone: Cloud DNS's per-zone monthly price (*estimate:* $0.20) |
+| BigQuery queries (usage records) | the dataset is read, never written | `max_bytes` (default 10 GiB) is sent with every query: BigQuery refuses a query that would bill more, and bills nothing for it | on-demand $6.25 per TiB scanned; the first 1 TiB each month is free; at least 10 MB is billed for each table a query reads. The table is partitioned by day, so a page reads only `days` (90) days. *Estimate:* a usage record is about 0.5 KB, so 1 million records in the window are about 0.5 GB: about $0.003 a page that reads them all, and 2,000 such pages a month stay inside the free TiB. The cap bounds any one query at $0.06 (10 GiB). A sample trace reads two days |
+| Cloud Storage reads (evidence) | write-once evidence, only read | objectViewer only | Class B operations and no egress inside the region; evidence JSON and `.eval` headers are kept in memory once read (they never change). *Estimate:* well under $0.01 a month |
+| The image in Artifact Registry | built from the settings at deploy time | signed like the other images (cosign, on release) | *estimate:* about 0.6 GB at $0.10 per GB a month: about $0.06 a month |
+
+Clustering on `task`: the usage table is made by the log sink, and BigQuery clusters only on top-level columns, so
+`jsonPayload.llm_usage.task` cannot be a clustering column. Partitions by day and the byte cap bound the cost instead;
+the sample trace reads two days.
+
+PostgreSQL (the open edition's cost sink): the `postgres` container in Compose costs nothing beyond its machine. If you
+choose Cloud SQL for PostgreSQL, *estimate:* the smallest shared-core instance in London is about £25 a month with its
+disk (the README's trial row for the gateway's own database), more for a dedicated core; the usage table grows by about
+0.5 KB a call.
+
+## The PostgreSQL cost sink and the files evidence store
+
+For the open edition (any machine); both off by default.
+
+- **PostgreSQL cost sink.** Make the table, its indexes (one on `task`, for the sample trace) and two roles with
+  [postgres.sql](../src/onedoorai/adapters/cost_sink/postgres.sql) (`psql -v writer_password=... -v reader_password=...
+  -f postgres.sql`): the gateway's role may INSERT only, the dashboard's SELECT only. Then set `COST_SINK=postgres` and
+  `COST_SINK_DSN` (or `COST_SINK_DSN_FILE`, a mounted secret) on the gateway: each usage record also goes to the table,
+  on a background thread (up to 10,000 records wait in memory), so a slow or absent database never holds up or fails a
+  call. A failed write is logged as `llm cost sink failed` with a running count; the usage line on stdout is written as
+  before. The gateway image has the driver (psycopg 3, from LiteLLM).
+- **Files evidence store.** `onedoorai gate --store files --bucket /srv/evidence` (or `EVIDENCE_STORE=files`,
+  `EVIDENCE_DIR`). Write-once: a file is never replaced (a second put of the same file fails, and the gate exits 2), and
+  stored files are made read-only. Write-once is the adapter's promise, not the disk's: give the gate create rights and
+  the dashboard read rights only, and back the folder up.
 
 ## Old spend records (`spend_log_days`)
 

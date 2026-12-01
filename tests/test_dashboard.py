@@ -207,6 +207,7 @@ class PairBase:
         self.assertEqual(len(listing), 1)
         ranged = self.client.get(f"/view/{alias}/{run_id}/logs/{name}", headers={"Range": "bytes=0-1"})
         self.assertEqual((ranged.status_code, ranged.content), (206, b"PK"))
+        self.assertEqual(self.client.head(f"/view/{alias}/{run_id}/logs/{name}").status_code, 200)  # the viewer asks sizes
         self.assertEqual(self.client.get(f"/view/{alias}/{run_id}/../../../etc/passwd").status_code, 404)
         self.assertEqual(self.client.get(f"/view/{alias}/nope/").status_code, 404)
 
