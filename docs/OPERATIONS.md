@@ -26,6 +26,12 @@ Keeping settings inside this repository, as 1.0.0 did, still works. Governed eva
 an example to copy (`onboarding/examples/evals/`); [evaluating](EVALUATING.md#end-to-end-from-candidate-to-approval-re-test-and-scorecard)
 walks through it.
 
+**A moved repository.** Run `bootstrap.sh` again with the new `GITHUB_REPO` (or another `GITHUB_ENVIRONMENT`): since
+1.1.4 it replaces the identity provider's condition and says what it trusted and what it trusts now, always exactly one
+repository with its environment (or its `main` branch), never wider; before, an existing provider kept its old
+condition, so the new repository's deploys were refused. The deployer's binding for the old repository stays, inert (the
+provider refuses that repository's tokens); remove it when you wish.
+
 ## Upgrading LiteLLM: the lane
 
 Put a new digest in [gateways/litellm/LITELLM_IMAGE](../gateways/litellm/LITELLM_IMAGE) and run the deploy workflow with
@@ -131,8 +137,10 @@ settings, and Terraform leaves the bucket's lock as it finds it. Locking is a se
    PROJECT=your-project-id NAME=llmgw DAYS=365 CONFIRM=lock-your-project-id-llmgw-evidence clouds/gcp/scripts/lock_evidence.sh
    ```
 
-   It refuses under GitHub Actions or another CI, unless `DAYS` equals the bucket's current period, and without the
-   confirmation (`tests/test_lock_evidence.py` checks each refusal with a pretend gcloud).
+   It refuses under GitHub Actions or another CI, without a terminal (gcloud asks its own confirmation before it locks,
+   and answers no without one, even with `--quiet`: so run it in an interactive shell, not piped or scheduled), unless
+   `DAYS` equals the bucket's current period, and without the confirmation; each refusal comes before anything is read
+   or changed (`tests/test_lock_evidence.py` checks each one with a pretend gcloud and a pseudo-terminal).
 
 Why a script and not a Terraform apply of its own: the Google provider has no separate lock resource; the lock is an
 attribute (`retention_policy.is_locked`) of the same bucket the platform's Terraform creates and manages. A second

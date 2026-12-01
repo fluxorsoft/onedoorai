@@ -37,6 +37,7 @@ them.
 | 403 | a model the team may not use | | check the model name |
 | 422 | the budget is spent | `budget` | stop |
 | 429 | too fast, or an agent's task has made its `calls_per_task` | `calls_per_task` for the latter | wait and retry; or start a new task |
+| 503 | the safety check could not be asked (the guardrail is unreachable, failing or too slow): the call is refused, never let through (since 1.1.4; 1.1.3 answered 500) | `blocked`, then the guardrail and `guardrail_unavailable` (section 3); the error's `type` is `guardrail_unavailable` | wait and retry later; an evaluator should not retry it at once |
 | 5xx | the door or a model is failing | | wait and retry |
 
 The gateway may say more, but it always says at least these words, so that checks and apps can rely on them. A refused tool call
@@ -55,7 +56,14 @@ words `blocked by`; never the words that matched:
 Content blocked by Model Armor (modelarmor: sdp, pi_and_jailbreak)
 Response blocked by Model Armor (modelarmor: rai.dangerous)
 Content blocked by Model Armor (modelarmor: a filter was not run)
+Content blocked by Model Armor (modelarmor: guardrail_unavailable)
 ```
+
+The last is the refusal when the guardrail could not be asked at all (unreachable, an error, no answer in time): it is
+answered at once with `503` and the error type `guardrail_unavailable`, on questions, answers and streamed answers
+alike, so it is told apart from a match (`400`) without parsing words; the call is still refused. A guardrail
+adapter's own refusal names the adapter once (`Content blocked by model-armor (model-armor: ...)`; 1.1.3 named it twice
+when the check failed).
 
 Model Armor's filters are named `rai` (with its category, as `rai.dangerous`, `rai.harassment`, ...), `sdp`,
 `pi_and_jailbreak`, `malicious_uris`, `csam` and `virus_scan`. An evaluation can count refusals by filter from these
@@ -99,9 +107,13 @@ One line per call, `message: "llm usage"`, field `llm_usage`. Never the question
 | `project`, `location` | 1 | where the model ran and was billed |
 | `input_tokens`, `output_tokens`, `cost_usd`, `seconds` | 1 | what it took |
 | `error`, `error_code` | 1 | why it failed |
-| `filters` | 2 (1.1.3) | for a guardrail's refusal: what the refusal named (the matched filters, such as `sdp` or `rai.dangerous`, or why the check did not count); otherwise null. Never the words |
+| `filters` | 2 (1.1.3) | for a guardrail's refusal: what the refusal named (the matched filters, such as `sdp` or `rai.dangerous`, or why the check did not count); otherwise null, and null for `guardrail_unavailable` (no filter ran). Never the words |
+| `usage_known`, `usage_from` | 2 (1.1.4) | only on the record of a streamed answer the guardrail refused: whether its tokens and cost are known, and from where: `provider` (the answer's own counts) or `tokenizer` (counted from the held answer with LiteLLM's local tokenizer, after the refusal went: an estimate); `usage_known: false` with zeros when neither could count them |
 
 A reader of version 1 ignores the newer fields.
+
+A call refused at the key (`401`, `403`: before LiteLLM sets the call up) keeps its `task`, `agent` and `acting_for` in
+its record (since 1.1.4): the request filter's values are read from the request itself.
 
 A failed call has one record (`ok: false`), whole or streamed, including a call the provider refused (a 429 when it is
 over its limit). A refusal by the safety check is recorded as before, and so is a streamed answer the safety check held and

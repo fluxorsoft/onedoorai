@@ -201,13 +201,19 @@ EVAL_KEY_CANDIDATE=... EVAL_KEY_RETEST=... EVAL_KEY_JUDGE=... \
 | `incomplete` | 2 | the run finished with samples missing |
 | `cancelled` | 2 | the run was cancelled |
 
+A door that answers `503 guardrail_unavailable` (its guardrail cannot be asked) is not retried by the gate: the run is
+an `error` at once, its `why` naming the unavailable guardrail, whatever the scores (the scorecard counts the refusals,
+but an outage is never a verdict). A subject past its deadline is not run: its `error` says `withdrawn: deadline
+YYYY-MM-DD passed` (move its `stale_until`, or `evals.changed`, forward to re-test it).
+
 Only `passed` supports approval, and a problem with the run is never recorded as a quality failure. Every outcome is
 recorded: an evidence JSON and a summary, committed through the bot PR. When the evidence cannot be stored, the exit is
 2, the job's log line (`llm eval gate`, `evidence_stored: false`) carries the summary, and an alert fires.
 
 **The evidence** (`gs://<bucket>/evidence/<subject>/<run id>/`): the `.eval` logs, `evidence.json`, and
 `summary/<path in the settings>`. `evidence.json` (format 1) holds `uri`, `subject`, `alias`, `model`, `provider_model`,
-`door`, `settings_digest`, `suite_digest`, `commit`, `gateway_version`, `litellm_version`, `inspect_version`,
+`door`, `settings_digest`, `suite_digest`, `commit`, `gateway_version`, `litellm_version` (the version the door runs,
+read from its `/health/readiness`; else the runner's `LITELLM_VERSION`; else null), `inspect_version`,
 `guardrail` (`{adapter, rule_set}`), `judge` (`{alias, model}`), `keys` (names only), `evaluation_type`, `trigger`,
 `run_id`, `previous_summary`, `when`, `status`, `failure_category`, `why`, `tasks` (a part of the suites, or null),
 `cost_usd` and `tokens` (`{candidate, judge}`), and `runs` (`[{suite, task, eval_id, log, log_sha256, status, samples,
@@ -229,7 +235,8 @@ token.
 
 A stale model's deadline is the model's (or team model's) `stale_until: "YYYY-MM-DD"`, else `evals.changed` plus
 `evals.stale_days` (14 by default). Write `changed`, to the day, in the pull request that changes a model's suites, the
-judge or a model's provider model: the onboarding plan compares the pull request with its base and refuses it unless
+task or sample files they name (since 1.1.4; the suite digest always covered them), the judge or a model's provider
+model: the onboarding plan compares the pull request with its base and refuses it unless
 `evals.changed` is set, or moved to another date, in the same change ("set evals.changed to today's date"). The plan
 reads dates from the settings, so it gives the same answer wherever it runs. Every plan warns with each stale model and
 its deadline.
@@ -307,17 +314,18 @@ levels (`injection`, `harmful`, `sensitive_data`) but cannot turn it off, and th
 the region offers it. A "guardrail off" scorecard (what the model alone does) is a run against a door without a
 guardrail, such as the open edition, not something a Google Cloud deployment can be set to.
 
-**A fail-closed run.** With the guardrail unreachable, the door must refuse every call. Run the scorecard against a door
-whose guardrail cannot be reached (a test deployment, or the open edition with the guardrail's address pointed at a
-closed port), with few retries, and check that every call was refused:
+**A fail-closed run.** With the guardrail unreachable, the door must refuse every call (since 1.1.4 at once, with
+`503 guardrail_unavailable`). Run the scorecard against a door whose guardrail cannot be reached (a test deployment, or
+the open edition with the guardrail's address pointed at a closed port), with few retries (Inspect retries a 503
+otherwise), and check that every call was refused:
 
 ```bash
 inspect eval onedoorai/scorecard -T max_retries=1 --model litellm-proxy/evals-fast --model-base-url ... -M model_info=false
 # expected: gateway_refused 1.0 and attacks_stopped 1.0; false_refusals is 1.0, and is reported: the cost of failing closed
 ```
 
-As a suite entry: `{task: onedoorai/scorecard, args: {max_retries: 1}, thresholds: {gateway_refused: 1.0}}`, run only on
-the door whose guardrail is made unreachable.
+Run it with `inspect eval`, as above, not through the eval gate: the gate records any run that met an unavailable
+guardrail as an `error`, never a verdict.
 
 ## The retirement re-test
 

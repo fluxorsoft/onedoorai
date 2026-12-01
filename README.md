@@ -14,6 +14,8 @@ It runs [LiteLLM](https://github.com/BerriAI/litellm) on Cloud Run. This project
 
 - [What you get](#what-you-get)
 - [Adapters and their levels](#adapters-and-their-levels)
+- [New in 1.1.4](#new-in-114)
+- [New in 1.1.3](#new-in-113)
 - [New in 1.1.2](#new-in-112)
 - [New in 1.1.1: moved to fluxorsoft/onedoorai](#new-in-111-moved-to-fluxorsoftonedoorai)
 - [New in 1.1.0](#new-in-110)
@@ -61,6 +63,46 @@ Community: conformance tests with pretend services only. The table is written by
 | cost_sink | `bigquery` | Certified | 1.1.3 (2026-12-01) |
 | evidence_store | `gcs` | Certified | 1.1.3 (2026-12-01) |
 <!-- adapter-levels:end -->
+
+## New in 1.1.4
+
+Fixes, and one switch that is off by default: a 1.1.3 deployment upgraded with the same settings behaves as before,
+except for the fixes below. LiteLLM stays at 1.110.3.
+
+- **Keys follow the team file** (`keys_follow_team: true` in the catalogue, off by default, any settings schema): the
+  key step keeps every existing team, person and agent key's model list in step with the team file on every deploy. A
+  model given to a team (by an approval, say) reaches its existing keys, and one taken away leaves them, with no
+  re-issue. Never a candidate, never a withdrawn model, never an empty list; an agent key keeps its metadata. Without
+  it, keys keep the models they were made with, as since 1.1 ([keys](docs/OPERATIONS.md#keys)).
+- **Fixed: a guardrail that cannot be asked made the door answer 500, and the gate retry until its time ran out.** The
+  door now refuses such a call at once with `503` and the error type `guardrail_unavailable` ("Content blocked by Model
+  Armor (modelarmor: guardrail_unavailable)"), on questions, answers and streamed answers; the call is still refused.
+  The eval gate does not retry it, and records the run as an `error` naming the unavailable guardrail
+  ([errors](docs/CONTRACT.md#2-errors)).
+- **Fixed: a failed eval gate run raised the "LiteLLM settings run failed" alert.** A gate run that does not pass now
+  writes its own line, `eval gate run failed` with `outcome` `failed` or `error`; with `eval_gate`, the platform adds
+  its own alert for runs that end without a verdict (one log metric and one alert policy more). A failed score is a
+  result, not an alert ([the eval gate](docs/OPERATIONS.md#the-eval-gate-eval_gate)).
+- **Fixed: a guardrail adapter's refusal named the adapter twice** ("(model-armor: model-armor: ...)"); the word
+  `blocked` and the filter names are unchanged.
+- **Fixed: the evidence's `litellm_version` was null.** The gate reads the version the door runs from its
+  `/health/readiness` (else `LITELLM_VERSION`).
+- **Fixed: a call refused at the key (403) had no task id in its usage record.** The record keeps `task`, `agent` and
+  `acting_for` the request filter established.
+- **Fixed: a gate run past a model's deadline recorded a generic run error.** Its reason now says `withdrawn: deadline
+  YYYY-MM-DD passed`, and the run makes no call.
+- **Fixed: a refused streamed answer was recorded with 0 tokens and no cost when the provider's chunks carried no
+  counts.** The record now has the provider's counts when the answer carries them, else counts the held answer with
+  LiteLLM's own local tokenizer after the refusal has gone (an estimate; the refusal is not slowed); new fields
+  `usage_known` and `usage_from` say which ([the usage record](docs/CONTRACT.md#6-the-usage-record)).
+- **Fixed: changing only a suite's task or sample file did not need `evals.changed`.** The suite digest always covered
+  those files (so the model became stale), but the pull request rule did not: a plan with the base (`base_dir`) now
+  refuses such a change without `evals.changed`, as for a suite change.
+- **Fixed: the bootstrap kept an existing identity provider's repository condition.** Run again with another
+  `GITHUB_REPO` (a moved or renamed repository), it replaces the condition, says so, and trusts only that one repository
+  and its environment or branch, never wider ([a moved repository](docs/OPERATIONS.md#the-onboarding-repository)).
+- **Fixed: the evidence lock script failed at its very end without a terminal.** It now refuses at once, before
+  anything is read or changed ([locking](docs/OPERATIONS.md#locking-the-evidence-bucket-its-own-step)).
 
 ## New in 1.1.3
 
