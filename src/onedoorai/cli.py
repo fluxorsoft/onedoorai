@@ -22,6 +22,8 @@ def main(argv=None):
     sub.add_parser("keys", help="make, keep and delete team keys (run by the runner)", add_help=False)
     sub.add_parser("gate", help="run the catalogue's eval suites through the door; evidence, summaries (onedoorai[inspect])",
                    add_help=False)
+    sub.add_parser("dashboard", help="the read-only dashboard (onedoorai[dashboard]); 'dashboard history' writes the "
+                   "settings' Git history as a file", add_help=False)
     sub.add_parser("retest", help="the retirement re-test of a model's replacement (replaced_by): plan, propose, report",
                    add_help=False)
     if argv is None:
@@ -53,6 +55,9 @@ def main(argv=None):
     if argv[:1] == ["retest"]:
         from .retire import main as retest
         return retest(argv[1:])
+    if argv[:1] == ["dashboard"]:
+        from .dashboard.cli import main as dashboard
+        return dashboard(argv[1:])
     if argv[:1] == ["gate"]:
         from .gate.cli import main as gate
         return gate(argv[1:])

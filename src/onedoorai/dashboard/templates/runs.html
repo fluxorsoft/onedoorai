@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Eval runs · {{ title }}{% endblock %}
+{% block body %}
+<h1>Eval runs</h1>
+<p class="note">Every gate run in the evidence store, newest first: its tasks, scores against their thresholds, samples, cost (Inspect's, from the catalogue's prices) and duration (from the .eval log).</p>
+<form class="filter" method="get" action="/runs">
+<label>Subject <input name="subject" value="{{ subject }}"></label>
+<label>Status <select name="status"><option value="">any</option>{% for s in ["passed", "failed", "error", "incomplete", "cancelled"] %}<option{% if status == s %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
+<button>Show</button></form>
+<div id="runs">{% include "runs_rows.html" %}</div>
+{% endblock %}

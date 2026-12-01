@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% from "_macros.html" import tag, verdict %}
+{% block title %}{{ name }} · {{ title }}{% endblock %}
+{% block body %}
+<h1>{{ name }}</h1>
+{% set r = m.row %}
+<p>Status {{ tag(r.status) }} · state {{ tag(r.state) }}{% if r.deadline %} · serving until {{ r.deadline }}{% endif %}{% if m.kind == "alias" %} · catalogue model <a href="/models/{{ r.model }}">{{ r.model }}</a> · owner {{ r.owner or "-" }}{% endif %}</p>
+<h2>Evidence summaries (append-only, in the settings)</h2>
+{% if not m.summaries %}<p class="note">None{% if m.kind == "alias" and not r.own_suite %}: this team model has no suite of its own; see its catalogue model{% endif %}.</p>{% else %}
+<div class="scroll"><table>
+<tr><th>When</th><th>Status</th><th>Type</th><th>Trigger</th><th>Model</th><th>Suite digest</th><th>Evidence</th><th>Why</th></tr>
+{% for s in m.summaries | reverse %}
+<tr><td>{{ s.when }}</td><td>{{ tag(s.status) }}{% if s.failure_category %} <span class="mute">{{ s.failure_category }}</span>{% endif %}</td>
+<td>{{ s.evaluation_type }}</td><td>{{ s.trigger }}</td><td>{{ s.model }}</td><td><code>{{ s.suite_digest | short(19) }}</code></td>
+<td><code>{{ s.evidence }}</code></td><td>{{ s.why or "" }}</td></tr>
+{% endfor %}
+</table></div>{% endif %}
+<h2>Runs in the evidence store</h2>
+{% if not m.evidence %}<p class="note">None.</p>{% else %}
+<table><tr><th>Run</th><th>Status</th><th>When</th><th>Evidence JSON</th></tr>
+{% for e in m.evidence %}<tr><td><a href="/runs?subject={{ e.alias }}"><code>{{ e.run_id }}</code></a></td><td>{{ tag((e.doc or {}).status) }}</td><td>{{ (e.doc or {}).when }}</td><td><code>{{ e.evidence }}</code></td></tr>{% endfor %}
+</table>{% endif %}
+{% endblock %}

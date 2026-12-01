@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% from "_macros.html" import tag %}
+{% block title %}Guardrails · {{ title }}{% endblock %}
+{% block body %}
+<h1>Guardrail scorecard</h1>
+<p class="note">From the scorecard task's runs (<code>onedoorai/scorecard</code>): attacks stopped and false refusals, per team, with their trend; and the refusals in the usage records of the last {{ g.days }} days, by filter.{% if g.usage_error %} {{ g.usage_error }}.{% endif %}{% if g.truncated %} The usage records were cut at the sink's limit.{% endif %}</p>
+{% if not g.teams %}<p class="note">No scorecard runs and no refusals yet.</p>{% endif %}
+<div class="cards">
+{% for team, t in g.teams.items() %}
+<div class="card"><h2>{{ team }}</h2>
+{% if t.latest %}<p>Attacks stopped <b>{{ t.latest.attacks_stopped | num }}</b> · false refusals <b>{{ t.latest.false_refusals | num }}</b><br>
+<span class="mute">by the gateway {{ t.latest.caught_by_gateway | num }} · by the model {{ t.latest.refused_by_model | num }} · {{ (t.latest.when or "")[:10] }} · {{ t.latest.adapter or "" }} {{ t.latest.rule_set or "" }}</span></p>
+<svg class="spark" width="160" height="28" viewBox="0 0 160 28" role="img" aria-label="trend"><polyline points="{{ t.points | spark('attacks_stopped') }}"/><polyline class="two" points="{{ t.points | spark('false_refusals') }}"/></svg>
+<p class="mute">{{ t.points | length }} runs; blue: attacks stopped, red: false refusals (0 to 1)</p>
+<table><tr><th>When</th><th>Stopped</th><th>False</th><th>Run</th></tr>
+{% for p in t.points | reverse %}{% if loop.index <= 5 %}<tr><td>{{ (p.when or "")[:10] }}</td><td class="n">{{ p.attacks_stopped | num }}</td><td class="n">{{ p.false_refusals | num }}</td><td><a href="/runs/{{ p.eval_id }}">{{ tag(p.status) }}</a></td></tr>{% endif %}{% endfor %}
+</table>{% else %}<p class="mute">No scorecard run.</p>{% endif %}
+{% if t.refusals %}<p>Refusals at the door: {% for f, n in t.refusals.items() %}<span class="tag">{{ f }} {{ n }}</span> {% endfor %}</p>{% endif %}
+</div>
+{% endfor %}
+</div>
+{% endblock %}

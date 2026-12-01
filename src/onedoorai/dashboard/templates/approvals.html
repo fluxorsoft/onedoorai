@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% from "_macros.html" import tag, verdict %}
+{% block title %}Approvals · {{ title }}{% endblock %}
+{% block body %}
+<h1>Approvals</h1>
+<p class="note">Every approval is a merged pull request with an evidence summary in the settings: the approver is recorded in Git. This page reads the settings and their history; it approves nothing.</p>
+<h2>Waiting: candidates, and models whose evidence is stale, rejected or missing</h2>
+{% if not a.pending %}<p class="note">None.</p>{% else %}
+<div class="scroll"><table><tr><th>Model</th><th>Status</th><th>State</th><th>Latest verdict</th><th>Deadline</th><th>Suites</th></tr>
+{% for m in a.pending %}<tr><td><a href="/models/{{ m.model }}">{{ m.model }}</a></td><td>{{ tag(m.status) }}</td><td>{{ tag(m.state) }}</td><td>{{ verdict(m.latest) }}</td><td>{{ m.deadline or "" }}</td><td>{{ m.suites | join(", ") }}</td></tr>{% endfor %}
+</table></div>{% endif %}
+<h2>Approved on evidence</h2>
+{% if not a.approved %}<p class="note">No model needs evidence yet (a model needs it when it says <code>status: approved</code> and names suites).</p>{% else %}
+<div class="scroll"><table><tr><th>Model</th><th>The summary that approves it</th><th>When</th><th>Run</th><th>Evidence</th></tr>
+{% for m in a.approved %}<tr><td><a href="/models/{{ m.model }}">{{ m.model }}</a></td><td><code>{{ (m.evidence_summary or {}).path }}</code></td>
+<td>{{ (m.evidence_summary or {}).when }}</td><td><code>{{ (m.evidence_summary or {}).run_id }}</code></td><td><code>{{ (m.evidence_summary or {}).evidence }}</code></td></tr>{% endfor %}
+</table></div>{% endif %}
+<h2>History in Git</h2>
+{% if a.history_why %}<p class="note">{{ a.history_why }}</p>{% endif %}
+{% if a.events %}
+<div class="scroll"><table><tr><th>When</th><th>Change</th><th>Pull request</th><th>Commit</th><th>By</th></tr>
+{% for e in a.events %}<tr><td>{{ e.when[:19] }}</td>
+<td>{% if e.kind == "status" %}<a href="/models/{{ e.model }}">{{ e.model }}</a>: {{ tag(e.from) }} to {{ tag(e.to) }}
+{% elif e.kind == "model_added" %}<a href="/models/{{ e.model }}">{{ e.model }}</a> added as {{ tag(e.to) }}
+{% elif e.kind == "model_removed" %}{{ e.model }} removed
+{% elif e.kind == "team_model" %}{{ e.team }}/{{ e.alias }}: {{ e.from or "none" }} to {{ e.to or "none" }}
+{% else %}summary {{ tag(e.status) }} for {{ e.subject }} <code class="mute">{{ e.path }}</code>{% endif %}</td>
+<td>{% if e.pr %}#{{ e.pr }}{% endif %}</td><td><code>{{ e.sha[:10] }}</code><br><span class="mute">{{ e.message }}</span></td><td>{{ e.author }}</td></tr>{% endfor %}
+</table></div>{% elif not a.history_why %}<p class="note">No changes to statuses, team models or summaries in the history read.</p>{% endif %}
+{% endblock %}

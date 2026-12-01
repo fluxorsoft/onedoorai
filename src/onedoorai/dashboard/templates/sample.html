@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% from "_macros.html" import tag %}
+{% block title %}Sample {{ s.id }} · {{ title }}{% endblock %}
+{% block body %}
+<h1>Sample {{ s.id }} (epoch {{ s.epoch }})</h1>
+<p>Run <a href="/runs/{{ s.eval_id }}"><code>{{ s.eval_id }}</code></a> on {{ s.run.subject }} · task id <code>{{ s.task }}</code></p>
+<p class="note">Eval samples are synthetic or approved data by rule; their words are shown on this page only. The usage records never hold words.</p>
+<h2>Input</h2><pre class="words">{{ s.input }}</pre>
+<h2>Target</h2><pre class="words">{{ s.target }}</pre>
+<h2>Answer</h2><pre class="words">{{ s.answer }}</pre>
+<h2>Scores</h2>
+<table>{% for k, v in s.scores.items() %}<tr><th>{{ k }}</th><td>{{ v.value }}</td><td class="mute">{{ v.explanation or "" }}</td></tr>{% endfor %}</table>
+<h2>Its calls through the door</h2>
+<p>{{ s.model_calls }} model calls in the log · {{ s.calls | length }} usage records with this task id · cost {{ s.cost_usd | usd }} · {{ s.seconds }} s{% if s.refused %} · <span class="tag fail">{{ s.refused | length }} refused</span>{% endif %}{% if s.usage_error %} · {{ s.usage_error }}{% endif %}</p>
+<div class="scroll"><table><tr><th>When</th><th>Team</th><th>Key</th><th>Model</th><th>OK</th><th>Tokens in/out</th><th>Cost</th><th>Seconds</th><th>Guardrail</th></tr>
+{% for c in s.calls %}<tr><td>{{ (c._at or "")[:19] }}</td><td>{{ c.team }}</td><td><code>{{ c.key }}</code></td><td>{{ c.name }}<br><span class="mute">{{ c.model }}</span></td>
+<td>{{ tag("pass" if c.ok else "fail") }}</td><td class="n">{{ c.input_tokens }} / {{ c.output_tokens }}{% if c.usage_known == false %} <span class="mute">unknown</span>{% endif %}</td>
+<td class="n">{{ c.cost_usd | usd }}</td><td class="n">{{ c.seconds }}</td>
+<td>{% if c.filters %}blocked: {{ c.filters | join(", ") }}{% elif c.error_code == "503" %}unavailable{% elif c.error %}{{ c.error }} {{ c.error_code or "" }}{% else %}passed{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

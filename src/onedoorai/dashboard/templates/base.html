@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "allowScriptTags": false, "selfRequestsOnly": true}'>
+<title>{% block title %}{{ title }}{% endblock %}</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/htmx.min.js" defer></script>
+</head>
+<body>
+<header>
+  <span class="brand">{{ title }}</span>
+  <nav>{% for href, label in nav %}<a href="{{ href }}"{% if path == href or (href != "/" and path.startswith(href)) %} class="here"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+  <span class="who">{% if user %}signed in as {{ user }} · {% endif %}read-only · onedoorai {{ version }}</span>
+</header>
+<main>
+{% block body %}{% endblock %}
+</main>
+</body>
+</html>

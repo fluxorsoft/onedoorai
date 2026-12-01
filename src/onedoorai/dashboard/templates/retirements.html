@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% from "_macros.html" import tag, verdict %}
+{% block title %}Retirement watch · {{ title }}{% endblock %}
+{% block body %}
+<h1>Retirement watch</h1>
+<p class="note">Models within {{ r.window }} days of their review date, retiring, or with a replacement named (<code>replaced_by</code>); the replacement's state and the re-test verdicts of each team's own suite on it. The decision stays a reviewed pull request.</p>
+{% if not r.models %}<p class="note">None.</p>{% endif %}
+<div class="scroll"><table>
+<tr><th>Model</th><th>Status</th><th>Review by</th><th>Days left</th><th>Teams on it</th><th>Replacement</th><th>Its state</th><th>Its verdict</th><th>Team suites on the replacement</th></tr>
+{% for m in r.models %}<tr><td><a href="/models/{{ m.model }}">{{ m.model }}</a></td><td>{{ tag(m.status) }}</td><td>{{ m.review_by or "" }}</td>
+<td class="n">{{ m.days_left if m.days_left is not none else "" }}</td><td>{{ m.teams | join(", ") }}</td>
+<td>{% if m.replaced_by %}<a href="/models/{{ m.replaced_by }}">{{ m.replaced_by }}</a>{% else %}<span class="mute">none named</span>{% endif %}</td>
+<td>{{ tag((m.replacement or {}).state) }}</td><td>{{ verdict((m.replacement or {}).latest) }}</td>
+<td>{% for t in m.team_tests %}{{ t.team_model }} {{ verdict(t.latest) }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

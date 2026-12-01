@@ -1,0 +1,2 @@
+{% macro tag(v) %}{% if v %}<span class="tag {{ v }}">{{ v }}</span>{% else %}<span class="mute">-</span>{% endif %}{% endmacro %}
+{% macro verdict(s) %}{% if s %}{{ tag(s.status) }} <span class="mute">{{ (s.when or "")[:10] }}</span>{% else %}<span class="mute">none</span>{% endif %}{% endmacro %}

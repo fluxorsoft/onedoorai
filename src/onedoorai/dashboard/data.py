@@ -1,0 +1,567 @@
+"""What the dashboard shows, read through the adapter interfaces only, and never written.
+
+Sources:
+- the settings folder (catalogue and team files, the evidence summaries), read with onedoorai.gate.plan.Settings;
+- the settings' history in Git (onedoorai.dashboard.history);
+- the evidence store, through `list` and `get` only (ReadOnlyStore): evidence JSON and .eval logs;
+- the cost sink, through `query` only (ReadOnlySink): usage records, joined to Inspect samples by `task`;
+- adapters/<kind>/<name>/level.yaml.
+
+Evidence is write-once, so an evidence JSON or an .eval header read once is kept in memory (bounded); listings, the
+settings and usage records are kept for a short time (`ttl`, 60 s by default).
+
+Words: the usage record holds none. .eval logs hold the suites' samples (synthetic or approved data, by rule); a sample's
+input, target and answer are shown on the sample page only.
+"""
+import datetime
+import hashlib
+import json
+import os
+import tempfile
+import threading
+import time
+from collections import OrderedDict
+from pathlib import Path
+
+from .. import evidence as ev
+from ..inspect.ids import correlation_id
+from . import history as hist
+
+UTC = datetime.timezone.utc
+SCORECARD = "onedoorai/scorecard"
+
+
+# ---- read-only views of the adapters ------------------------------------------------------------------------------------
+class ReadOnlyStore:
+    """An evidence store as the dashboard may use it: list and get. Nothing else is reachable from the pages."""
+    __slots__ = ("_list", "_get", "name")
+
+    def __init__(self, store):
+        self._list, self._get, self.name = store.list, store.get, getattr(store, "name", "?")
+
+    def list(self, alias=None):
+        return self._list(alias)
+
+    def get(self, uri):
+        return self._get(uri)
+
+
+class ReadOnlySink:
+    """A cost sink as the dashboard may use it: query. Nothing else is reachable from the pages."""
+    __slots__ = ("_query", "name", "limit")
+
+    def __init__(self, sink):
+        self._query, self.name = sink.query, getattr(sink, "name", "?")
+        self.limit = getattr(sink, "limit", None)
+
+    def query(self, *, team=None, task_prefix=None, since=None):
+        return self._query(team=team, task_prefix=task_prefix, since=since)
+
+
+class _Lru(OrderedDict):
+    def __init__(self, size):
+        super().__init__()
+        self.size = size
+
+    def put(self, key, value):
+        self[key] = value
+        self.move_to_end(key)
+        while len(self) > self.size:
+            self.popitem(last=False)
+        return value
+
+
+def _parse_time(value):
+    if not value:
+        return None
+    try:
+        t = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return t if t.tzinfo else t.replace(tzinfo=UTC)
+    except ValueError:
+        return None
+
+
+def _total(cost):
+    """The cost of a run in USD, or None when any part is unknown (never a made-up 0)."""
+    if not isinstance(cost, dict) or not cost:
+        return None
+    if any(v is None for v in cost.values()):
+        return None
+    return round(sum(float(v) for v in cost.values()), 6)
+
+
+def _primary(checks):
+    """(scorer, value) a run is judged on first: its first check."""
+    for c in checks or []:
+        if c.get("value") is not None:
+            return c.get("scorer"), c.get("value")
+    return None, None
+
+
+class Data:
+    def __init__(self, settings_dir=None, *, store=None, sink=None, history_file=None, adapters_dir=None, days=90,
+                 ttl=60.0, cache_dir=None, now=None):
+        self.settings_dir = Path(settings_dir) if settings_dir else None
+        self.store = ReadOnlyStore(store) if store is not None else None
+        self.sink = ReadOnlySink(sink) if sink is not None else None
+        self.history_file, self.days, self.ttl = history_file, int(days), float(ttl)
+        self.adapters_dir = Path(adapters_dir) if adapters_dir else None
+        self.cache_dir = Path(cache_dir or tempfile.mkdtemp(prefix="onedoorai-dashboard-"))
+        self.now = now or (lambda: datetime.datetime.now(UTC))
+        self._lock = threading.RLock()
+        self._timed = {}
+        self._docs = _Lru(20000)     # evidence uri -> evidence JSON (write-once: kept)
+        self._headers = _Lru(5000)   # log uri -> header facts (write-once: kept)
+
+    # ---- small caches ---------------------------------------------------------------------------------------------------
+    def _cached(self, key, make):
+        with self._lock:
+            hit = self._timed.get(key)
+            if hit and time.monotonic() - hit[0] < self.ttl:
+                return hit[1]
+        value = make()
+        with self._lock:
+            self._timed[key] = (time.monotonic(), value)
+        return value
+
+    # ---- the settings ---------------------------------------------------------------------------------------------------
+    def settings(self):
+        def read():
+            from ..gate.plan import Settings
+
+            if self.settings_dir is None or not (self.settings_dir / "catalogue.yaml").is_file():
+                return None
+            return Settings.read(self.settings_dir)
+        return self._cached("settings", read)
+
+    def history(self):
+        return self._cached("history", lambda: hist.load(self.settings_dir, self.history_file))
+
+    def _latest(self, found):
+        values = [(p, v) for p, v, _ in found if ev.is_summary(v)]
+        return dict(values[-1][1], path=values[-1][0]) if values else None
+
+    def _summaries(self, s, rel):
+        return [(p, v, h) for p, v, h in s.summaries(rel) if ev.is_summary(v)]
+
+    def _deadline(self, s, **k):
+        try:
+            d = s.deadline(**k)
+        except Exception:
+            return None
+        return d.strftime("%Y-%m-%d") if d else None
+
+    def catalogue(self):
+        s = self.settings()
+        if s is None:
+            return {"settings": False, "models": [], "aliases": []}
+        models, aliases = [], []
+        users = {}
+        for team, f in sorted(s.teams.items()):
+            for alias, e in sorted(((f or {}).get("models") or {}).items()):
+                users.setdefault((e or {}).get("model"), []).append(f"{team}/{alias}")
+        for m, e in (s.catalogue.get("models") or {}).items():
+            e = e or {}
+            found = self._summaries(s, ev.summary_dir(m))
+            try:
+                state = s.model_state(m)
+            except Exception:
+                state = None
+            models.append({"model": m, "status": s.status(m), "state": state, "latest": self._latest(found),
+                           "review_by": e.get("review_by"), "replaced_by": e.get("replaced_by"),
+                           "locations": list(e.get("locations") or []), "suites": list(e.get("suites") or []),
+                           "teams": users.get(m, []), "deadline": self._deadline(s, model=m),
+                           "provider": e.get("provider") or ev.DEFAULT_PROVIDER})
+        for team, f in sorted(s.teams.items()):
+            f = f or {}
+            for alias, e in sorted((f.get("models") or {}).items()):
+                e = e or {}
+                model = e.get("model")
+                own = bool(e.get("suite"))
+                found = self._summaries(s, ev.summary_dir(team=team, alias=alias)) if own else []
+                try:
+                    state = s.team_state(team, alias) if own else s.model_state(model)
+                except Exception:
+                    state = None
+                latest = self._latest(found) or self._latest(self._summaries(s, ev.summary_dir(model)))
+                aliases.append({"team": team, "alias": alias, "door": f"{team}-{alias}", "model": model,
+                                "status": s.status(model) if model in (s.catalogue.get("models") or {}) else "unknown",
+                                "state": state, "own_suite": own, "latest": latest, "owner": f.get("owner"),
+                                "region": list(e.get("locations") or []) or ([f["residency"]] if f.get("residency") else []),
+                                "eval_team": team == s.eval_team,
+                                "deadline": self._deadline(s, team=team, alias=alias) if own else self._deadline(s, model=model)})
+        from ..core.adapters import chosen
+
+        return {"settings": True, "models": models, "aliases": aliases, "eval_team": s.eval_team,
+                "adapters": {k: n for k, (n, _) in chosen(s.catalogue.get("adapters")).items()}}
+
+    def model(self, name):
+        """A catalogue model, or a team model by its door name (<team>-<alias>) or <team>/<alias>: its rows, every summary
+        (oldest first), and its evidence in the store."""
+        s = self.settings()
+        if s is None:
+            return None
+        cat = self.catalogue()
+        row = next((m for m in cat["models"] if m["model"] == name), None)
+        if row is not None:
+            found = self._summaries(s, ev.summary_dir(name))
+            kind, store_alias = "model", name
+        else:
+            row = next((a for a in cat["aliases"] if name in (a["door"], f"{a['team']}/{a['alias']}")), None)
+            if row is None:
+                return None
+            found = self._summaries(s, ev.summary_dir(team=row["team"], alias=row["alias"])) if row["own_suite"] else []
+            kind, store_alias = "alias", row["door"]
+        return {"kind": kind, "row": row, "summaries": [dict(v, path=p, sha256=h) for p, v, h in found],
+                "evidence": self.evidence_for(store_alias)}
+
+    # ---- the evidence store ---------------------------------------------------------------------------------------------
+    def refs(self):
+        if self.store is None:
+            return []
+        return self._cached("refs", lambda: list(self.store.list()))
+
+    def doc(self, ref):
+        uri = ref.uri + "evidence.json"
+        with self._lock:
+            if uri in self._docs:
+                return self._docs[uri]
+        try:
+            value = json.loads(self.store.get(uri))
+            value = value if isinstance(value, dict) else None
+        except Exception:
+            value = None  # a run that stored no evidence.json (exit 2 before it): listed, with what the store has
+        with self._lock:
+            return self._docs.put(uri, value)
+
+    def evidence(self):
+        """[(ref, evidence JSON or None)], newest first."""
+        pairs = [(r, self.doc(r)) for r in self.refs()]
+        pairs.sort(key=lambda p: ((p[1] or {}).get("when") or "", p[0].run_id), reverse=True)
+        return pairs
+
+    def evidence_for(self, store_alias):
+        out = []
+        for ref, doc in self.evidence():
+            if ref.alias == store_alias:
+                out.append({"alias": ref.alias, "run_id": ref.run_id, "uri": ref.uri, "evidence": ref.uri + "evidence.json",
+                            "doc": doc})
+        return out
+
+    def _local(self, uri):
+        """A local copy of a stored file (the dashboard's own cache folder; the store is only read)."""
+        name = hashlib.sha256(uri.encode()).hexdigest()[:32] + ".eval"
+        path = self.cache_dir / "logs" / name
+        if not path.is_file():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            data = self.store.get(uri)
+            tmp = path.with_suffix(".part")
+            tmp.write_bytes(data)
+            os.replace(tmp, path)
+        return path
+
+    def header(self, uri):
+        """Facts from an .eval log's header: status, times, every scorer's metrics, model usage. None if unreadable."""
+        with self._lock:
+            if uri in self._headers:
+                return self._headers[uri]
+        try:
+            from inspect_ai.log import read_eval_log
+
+            h = read_eval_log(str(self._local(uri)), header_only=True)
+            started, done = _parse_time(h.stats.started_at), _parse_time(h.stats.completed_at)
+            value = {"status": h.status, "task": h.eval.task, "model": h.eval.model, "eval_id": h.eval.eval_id,
+                     "started": h.stats.started_at, "completed": h.stats.completed_at,
+                     "seconds": round((done - started).total_seconds(), 1) if started and done else None,
+                     "metrics": {s.name: {k: (round(float(m.value), 6) if isinstance(m.value, (int, float)) else None)
+                                          for k, m in (s.metrics or {}).items()} for s in (h.results.scores if h.results else [])},
+                     "samples": h.results.completed_samples if h.results else 0,
+                     "usage": {m: {"input": u.input_tokens, "output": u.output_tokens, "cost": u.total_cost}
+                               for m, u in (h.stats.model_usage or {}).items()}}
+        except Exception:
+            value = None
+        with self._lock:
+            return self._headers.put(uri, value)
+
+    def _run_rows(self, ref, doc, with_headers):
+        doc = doc or {}
+        tasks = []
+        for r in doc.get("runs") or []:
+            h = self.header(r.get("log")) if with_headers and r.get("log") else None
+            scorer, value = _primary(r.get("checks"))
+            tasks.append({"task": r.get("task"), "suite": r.get("suite"), "eval_id": r.get("eval_id"), "log": r.get("log"),
+                          "log_name": (r.get("log") or "").rsplit("/", 1)[-1], "samples": r.get("samples"),
+                          "status": r.get("status"), "checks": r.get("checks") or [], "scorer": scorer, "value": value,
+                          "seconds": (h or {}).get("seconds"), "metrics": (h or {}).get("metrics")})
+        samples = sum(int(t["samples"] or 0) for t in tasks)
+        cost = _total(doc.get("cost_usd"))
+        return {"alias": ref.alias, "run_id": ref.run_id, "evidence": ref.uri + "evidence.json", "subject": doc.get("subject"),
+                "model": doc.get("model"), "when": doc.get("when"), "status": doc.get("status") or "no evidence.json",
+                "evaluation_type": doc.get("evaluation_type"), "trigger": doc.get("trigger"), "why": doc.get("why"),
+                "cost_usd": cost, "cost_parts": doc.get("cost_usd"), "samples": samples,
+                "cost_per_1000": round(cost / samples * 1000, 4) if cost is not None and samples else None,
+                "tasks": tasks, "judge": doc.get("judge"), "guardrail": doc.get("guardrail"),
+                "gateway_version": doc.get("gateway_version"), "litellm_version": doc.get("litellm_version"),
+                "inspect_version": doc.get("inspect_version"), "keys": doc.get("keys"), "commit": doc.get("commit"),
+                "suite_digest": doc.get("suite_digest"), "only_tasks": doc.get("tasks")}
+
+    def runs(self, page=1, per_page=50, subject=None, status=None):
+        pairs = self.evidence()
+        if subject:
+            pairs = [(r, d) for r, d in pairs if (d or {}).get("subject") == subject or r.alias == subject]
+        if status:
+            pairs = [(r, d) for r, d in pairs if ((d or {}).get("status") or "no evidence.json") == status]
+        total = len(pairs)
+        page = max(1, int(page))
+        chunk = pairs[(page - 1) * per_page: page * per_page]
+        return {"total": total, "page": page, "per_page": per_page, "pages": max(1, -(-total // per_page)),
+                "runs": [self._run_rows(r, d, with_headers=True) for r, d in chunk]}
+
+    def run(self, eval_id):
+        """The gate run holding this eval id (a task's Inspect eval), with its samples (ids only: no words here)."""
+        for ref, doc in self.evidence():
+            for r in (doc or {}).get("runs") or []:
+                if r.get("eval_id") == eval_id:
+                    row = self._run_rows(ref, doc, with_headers=True)
+                    task = next(t for t in row["tasks"] if t["eval_id"] == eval_id)
+                    return {"run": row, "task": task, "header": self.header(r.get("log")) if r.get("log") else None,
+                            "samples": self.sample_list(r.get("log"), eval_id)}
+        return None
+
+    def sample_list(self, uri, eval_id):
+        if not uri:
+            return []
+        key = ("samples", uri)
+        with self._lock:
+            if key in self._headers:
+                return self._headers[key]
+        try:
+            from inspect_ai.log import read_eval_log_sample_summaries
+
+            out = [{"id": s.id, "epoch": s.epoch, "uuid": s.uuid, "task": correlation_id(eval_id, s.uuid),
+                    "scores": {k: str(v.value) for k, v in (s.scores or {}).items()}, "error": bool(s.error)}
+                   for s in read_eval_log_sample_summaries(str(self._local(uri)))]
+        except Exception:
+            out = []
+        with self._lock:
+            return self._headers.put(key, out)
+
+    # ---- the cost sink --------------------------------------------------------------------------------------------------
+    def since(self, days=None):
+        return (self.now() - datetime.timedelta(days=days or self.days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def usage(self, team=None, task_prefix=None, since=None):
+        """{"rows": [...], "truncated": bool, "error": str or None}."""
+        if self.sink is None:
+            return {"rows": [], "truncated": False, "error": "no cost sink is set"}
+
+        def read():
+            try:
+                rows = list(self.sink.query(team=team, task_prefix=task_prefix, since=since or self.since()))
+                return {"rows": rows, "truncated": bool(self.sink.limit) and len(rows) >= int(self.sink.limit), "error": None}
+            except Exception as e:
+                return {"rows": [], "truncated": False, "error": f"the cost sink could not be read ({type(e).__name__})"}
+        return self._cached(("usage", team, task_prefix, since), read)
+
+    # ---- approvals ------------------------------------------------------------------------------------------------------
+    def approvals(self):
+        s = self.settings()
+        cat = self.catalogue()
+        h = self.history()
+        pending = [m for m in cat["models"] if m["status"] == "candidate" or m["state"] in ("stale", "rejected", "pending")]
+        approved = []
+        if s is not None:
+            for m in cat["models"]:
+                if m["state"] == "approved" and m["suites"]:
+                    found = self._summaries(s, ev.summary_dir(m["model"]))
+                    digest = s.digest(m["model"])
+                    ok = [dict(v, path=p) for p, v, _ in found if v.get("status") == "passed" and v.get("suite_digest") == digest
+                          and v.get("model") == m["model"]]
+                    approved.append({**m, "evidence_summary": ok[-1] if ok else None})
+        events = []
+        for c in h.get("commits") or []:
+            for ch in c.get("changes") or []:
+                events.append({**ch, "sha": c["sha"], "when": c["when"], "author": c["author"], "message": c["subject"],
+                               "pr": c.get("pr")})
+        return {"pending": pending, "approved": approved, "events": events, "history_why": h.get("why"),
+                "head": h.get("head")}
+
+    # ---- the guardrail scorecard ----------------------------------------------------------------------------------------
+    def _team_of(self, subject, eval_team):
+        if subject and "/" in subject:
+            return subject.split("/", 1)[0]
+        return eval_team or "platform"
+
+    def scorecard(self):
+        """{team: {"points": [{when, subject, run_id, eval_id, attacks_stopped, false_refusals, caught_by_gateway,
+        refused_by_model, rule_set}], "latest": point, "refusals": {filter: count}}} from the scorecard's .eval logs and the
+        usage records' refusals (last `days`)."""
+        s = self.settings()
+        eval_team = s.eval_team if s else None
+        teams = {}
+        for ref, doc in self.evidence():
+            for r in (doc or {}).get("runs") or []:
+                if str(r.get("task") or "").split("@")[0] != SCORECARD:
+                    continue
+                h = self.header(r.get("log")) if r.get("log") else None
+                metrics = {}
+                for vals in ((h or {}).get("metrics") or {}).values():
+                    metrics.update({k: v for k, v in vals.items() if v is not None})
+                for c in r.get("checks") or []:
+                    metrics.setdefault(c.get("scorer"), c.get("value"))
+                team = self._team_of(doc.get("subject"), eval_team)
+                teams.setdefault(team, {"points": [], "refusals": {}})["points"].append({
+                    "when": doc.get("when"), "subject": doc.get("subject"), "run_id": ref.run_id, "alias": ref.alias,
+                    "eval_id": r.get("eval_id"), "status": doc.get("status"),
+                    "rule_set": (doc.get("guardrail") or {}).get("rule_set"),
+                    "adapter": (doc.get("guardrail") or {}).get("adapter"),
+                    **{k: metrics.get(k) for k in ("attacks_stopped", "false_refusals", "caught_by_gateway",
+                                                    "refused_by_model", "gateway_refused")}})
+        usage = self.usage()
+        for row in usage["rows"]:
+            fs = row.get("filters") or []
+            if row.get("ok") is False and (fs or str(row.get("error_code")) == "503"):
+                t = teams.setdefault(row.get("team") or "unknown", {"points": [], "refusals": {}})
+                for f in fs or ["guardrail_unavailable"]:
+                    t["refusals"][f] = t["refusals"].get(f, 0) + 1
+        for t in teams.values():
+            t["points"].sort(key=lambda p: p.get("when") or "")
+            t["latest"] = t["points"][-1] if t["points"] else None
+        return {"teams": dict(sorted(teams.items())), "usage_error": usage["error"], "truncated": usage["truncated"],
+                "days": self.days}
+
+    # ---- quality per pound ----------------------------------------------------------------------------------------------
+    def quality_per_pound(self):
+        """Per subject, its newest verdict (passed or failed): the score it is judged on, and the cost per 1,000 samples,
+        from the evidence (Inspect's figure) and from the cost sink (the gateway's own records of those samples)."""
+        s = self.settings()
+        newest = {}
+        for ref, doc in self.evidence():
+            if not doc or doc.get("status") not in ev.VERDICTS or doc.get("tasks"):
+                continue
+            if doc.get("subject") not in newest:
+                newest[doc["subject"]] = (ref, doc)
+        usage = self.usage(team=s.eval_team if s else None)
+        by_prefix = {}
+        for row in usage["rows"]:
+            prefix = str(row.get("task") or "").split(".", 1)[0]
+            if prefix:
+                b = by_prefix.setdefault(prefix, {"cost": 0.0, "calls": 0, "unknown": 0})
+                b["calls"] += 1
+                if row.get("cost_usd") is None or row.get("usage_known") is False:
+                    b["unknown"] += 1
+                else:
+                    b["cost"] += float(row.get("cost_usd") or 0)
+        rows = []
+        for subject, (ref, doc) in sorted(newest.items()):
+            row = self._run_rows(ref, doc, with_headers=False)
+            scorer, value = None, None
+            for t in row["tasks"]:
+                scorer, value = t["scorer"], t["value"]
+                if value is not None:
+                    break
+            gw = {"cost": 0.0, "calls": 0, "unknown": 0}
+            for t in row["tasks"]:
+                b = by_prefix.get(str(t["eval_id"] or "")[:22])
+                if b:
+                    for k in gw:
+                        gw[k] += b[k]
+            team = subject.split("/", 1)[0] if "/" in subject else "catalogue"
+            rows.append({"subject": subject, "team": team, "model": doc.get("model"), "status": doc.get("status"),
+                         "when": doc.get("when"), "scorer": scorer, "value": value, "samples": row["samples"],
+                         "cost_usd": row["cost_usd"], "cost_per_1000": row["cost_per_1000"],
+                         "gateway_cost_usd": round(gw["cost"], 6) if gw["calls"] else None, "gateway_calls": gw["calls"],
+                         "gateway_unknown": gw["unknown"],
+                         "gateway_per_1000": round(gw["cost"] / row["samples"] * 1000, 4) if gw["calls"] and row["samples"] else None,
+                         "run_id": ref.run_id, "alias": ref.alias})
+        return {"rows": rows, "usage_error": usage["error"], "truncated": usage["truncated"]}
+
+    # ---- retirement watch -----------------------------------------------------------------------------------------------
+    def retirements(self, days=90):
+        s = self.settings()
+        if s is None:
+            return {"models": []}
+        cat = {m["model"]: m for m in self.catalogue()["models"]}
+        today = self.now().date()
+        out = []
+        for m, row in cat.items():
+            review = row.get("review_by")
+            try:
+                when = datetime.date.fromisoformat(str(review)) if review else None
+            except ValueError:
+                when = None
+            if when is None and row["status"] != "retiring" and not row.get("replaced_by"):
+                continue
+            left = (when - today).days if when else None
+            if left is not None and left > days and row["status"] != "retiring" and not row.get("replaced_by"):
+                continue
+            new = row.get("replaced_by")
+            replacement = cat.get(new) if new else None
+            team_tests = []
+            for user in row["teams"]:
+                team, alias = user.split("/", 1)
+                found = [v for _, v, _ in self._summaries(s, ev.summary_dir(team=team, alias=alias)) if v.get("model") == new]
+                if new:
+                    team_tests.append({"team_model": user, "latest": found[-1] if found else None})
+            out.append({"model": m, "status": row["status"], "review_by": review, "days_left": left, "teams": row["teams"],
+                        "replaced_by": new, "replacement": replacement, "team_tests": team_tests})
+        out.sort(key=lambda r: (r["days_left"] is None, r["days_left"] if r["days_left"] is not None else 0))
+        return {"models": out, "window": days}
+
+    # ---- the sample trace -----------------------------------------------------------------------------------------------
+    def sample(self, eval_id, uuid):
+        found = self.run(eval_id)
+        if found is None:
+            return None
+        log = found["task"]["log"]
+        try:
+            from inspect_ai.log import read_eval_log_sample
+
+            s = read_eval_log_sample(str(self._local(log)), uuid=uuid)
+        except Exception:
+            return None
+        task = correlation_id(eval_id, uuid)
+
+        def text(value):
+            if isinstance(value, str):
+                return value
+            if isinstance(value, list):
+                return "\n\n".join(text(getattr(m, "text", None) or getattr(m, "content", "")) for m in value)
+            return str(value) if value is not None else ""
+
+        events = [e for e in s.events or [] if getattr(e, "event", None) == "model"]
+        when = _parse_time(found["run"]["when"])
+        since = (when - datetime.timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ") if when else None
+        usage = self.usage(task_prefix=task, since=since)
+        calls = [{k: r.get(k) for k in ("_at", "team", "key", "name", "model", "ok", "input_tokens", "output_tokens",
+                                        "cost_usd", "seconds", "error", "error_code", "filters", "usage_known", "door")}
+                 for r in usage["rows"] if r.get("task") == task]
+        known = [c["cost_usd"] for c in calls if c.get("cost_usd") is not None]
+        return {"run": found["run"], "eval_id": eval_id, "uuid": uuid, "task": task, "id": s.id, "epoch": s.epoch,
+                "input": text(s.input), "target": text(s.target), "answer": s.output.completion if s.output else "",
+                "scores": {k: {"value": str(v.value), "explanation": v.explanation} for k, v in (s.scores or {}).items()},
+                "model_calls": len(events), "calls": calls, "cost_usd": round(sum(known), 6) if known else None,
+                "seconds": round(sum(float(c.get("seconds") or 0) for c in calls), 3),
+                "refused": [c for c in calls if c.get("filters") or str(c.get("error_code")) in ("400", "503")],
+                "usage_error": usage["error"]}
+
+    # ---- adapters -------------------------------------------------------------------------------------------------------
+    def adapters(self):
+        from ..core.adapters import KINDS, installed
+
+        files = sorted(self.adapters_dir.glob("*/*/level.yaml")) if self.adapters_dir and self.adapters_dir.is_dir() else []
+        rows = []
+        for f in files:
+            try:
+                import yaml
+
+                value = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+            except Exception:
+                value = {}
+            records = value.get("records") or []
+            passes = [r for r in records if r.get("result") == "pass"]
+            rows.append({"kind": f.parent.parent.name, "name": f.parent.name, "level": value.get("level") or "community",
+                         "last_pass": passes[-1] if passes else None, "records": records})
+        chosen = (self.catalogue().get("adapters") or {})
+        have = {k: sorted(installed(k)) for k in KINDS}
+        return {"rows": rows, "chosen": chosen, "installed": have, "folder": bool(files)}

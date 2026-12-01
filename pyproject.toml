@@ -23,6 +23,12 @@ litellm = ["litellm>=1.108.15"]
 # the Inspect plug-in: tested with inspect_ai 0.3.292; the upper bound moves one Inspect release at a time, and only after
 # the plug-in's tests pass on that release
 inspect = ["inspect_ai>=0.3.292,<0.3.300"]
+# the read-only dashboard (onedoorai dashboard): the web app, and Inspect's log reader at the same range as [inspect]
+dashboard = ["inspect_ai>=0.3.292,<0.3.300", "fastapi>=0.119,<1", "uvicorn>=0.30,<1", "jinja2>=3.1.6,<4", "pyyaml>=6.0.2,<7"]
+# the PostgreSQL cost sink
+postgres = ["psycopg[binary]>=3.2,<4"]
+# the Google Cloud adapters' extra needs: the identity adapter (IAP and Google ID tokens)
+gcp = ["google-auth>=2.40.3,<3", "cryptography>=44"]
 
 # Inspect loads every module named here at start-up, so its runs are tagged without an import in the task
 [project.entry-points.inspect_ai]

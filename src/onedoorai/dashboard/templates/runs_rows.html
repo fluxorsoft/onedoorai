@@ -1,0 +1,22 @@
+{% from "_macros.html" import tag %}
+<p class="mute">{{ r.total }} runs · page {{ r.page }} of {{ r.pages }}</p>
+<div class="scroll"><table>
+<tr><th>When</th><th>Subject</th><th>Status</th><th>Type / trigger</th><th>Task</th><th>Scores</th><th>Samples</th><th>Cost</th><th>Duration</th><th>Logs</th></tr>
+{% for run in r.runs %}
+{% for t in run.tasks or [None] %}
+<tr>{% if loop.first %}<td rowspan="{{ run.tasks | length or 1 }}">{{ (run.when or "")[:19] }}<br><code class="mute">{{ run.run_id }}</code></td>
+<td rowspan="{{ run.tasks | length or 1 }}"><a href="/models/{{ run.subject or run.alias }}">{{ run.subject or run.alias }}</a><br><span class="mute">{{ run.model or "" }}</span></td>
+<td rowspan="{{ run.tasks | length or 1 }}">{{ tag(run.status) }}{% if run.why %}<br><span class="mute">{{ run.why }}</span>{% endif %}</td>
+<td rowspan="{{ run.tasks | length or 1 }}">{{ run.evaluation_type or "" }}<br><span class="mute">{{ run.trigger or "" }}</span></td>{% endif %}
+{% if t %}<td><a href="/runs/{{ t.eval_id }}"><code>{{ t.task }}</code></a></td>
+<td>{% for c in t.checks %}<span class="tag {{ 'pass' if c.pass else 'fail' }}">{{ c.scorer }} {{ c.value | num }}{% if c.min is defined %} &ge; {{ c.min }}{% else %} &le; {{ c.max }}{% endif %}</span> {% endfor %}</td>
+<td class="n">{{ t.samples }}</td>{% else %}<td colspan="3" class="mute">no task ran</td>{% endif %}
+{% if loop.first %}<td class="n" rowspan="{{ run.tasks | length or 1 }}">{{ run.cost_usd | usd }}{% if gbp %}<br>{{ run.cost_usd | gbp }}{% endif %}</td>{% endif %}
+{% if t %}<td class="n">{% if t.seconds is not none %}{{ t.seconds }} s{% else %}-{% endif %}</td>
+<td>{% if t.log_name %}<a href="/logs/{{ run.alias }}/{{ run.run_id }}/{{ t.log_name }}">.eval</a>{% if view %} · <a href="/view/{{ run.alias }}/{{ run.run_id }}/">Inspect View</a>{% endif %}{% endif %}</td>{% else %}<td></td><td></td>{% endif %}
+</tr>
+{% endfor %}
+{% endfor %}
+</table></div>
+<p class="pager">{% if r.page > 1 %}<a href="/runs?page_no={{ r.page - 1 }}&amp;subject={{ subject }}&amp;status={{ status }}" hx-get="/runs?page_no={{ r.page - 1 }}&amp;subject={{ subject }}&amp;status={{ status }}" hx-target="#runs" hx-push-url="true">Newer</a>{% endif %}
+{% if r.page < r.pages %}<a href="/runs?page_no={{ r.page + 1 }}&amp;subject={{ subject }}&amp;status={{ status }}" hx-get="/runs?page_no={{ r.page + 1 }}&amp;subject={{ subject }}&amp;status={{ status }}" hx-target="#runs" hx-push-url="true">Older</a>{% endif %}</p>

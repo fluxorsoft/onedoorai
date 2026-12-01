@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% from "_macros.html" import tag %}
+{% block title %}Adapters · {{ title }}{% endblock %}
+{% block body %}
+<h1>Adapters and their levels</h1>
+<p class="note">Certified: a live pass for this release. Tested: a live pass for an earlier release. Community: conformance tests with pretend services only. From <code>adapters/&lt;kind&gt;/&lt;name&gt;/level.yaml</code>.</p>
+{% if not a.folder %}<p class="note">No level files found (DASHBOARD_ADAPTERS).</p>{% else %}
+<table><tr><th>Kind</th><th>Adapter</th><th>Level</th><th>Last live pass</th><th>Chosen here</th></tr>
+{% for r in a.rows %}<tr><td>{{ r.kind }}</td><td><code>{{ r.name }}</code></td><td>{{ tag(r.level) }}</td>
+<td>{% if r.last_pass %}{{ r.last_pass.release }} ({{ r.last_pass.date }}){% if r.last_pass.region %}, {{ r.last_pass.region }}{% endif %}{% else %}<span class="mute">none</span>{% endif %}</td>
+<td>{% if a.chosen.get(r.kind) == r.name %}yes{% endif %}</td></tr>{% endfor %}
+</table>{% endif %}
+<h2>Installed with this dashboard</h2>
+<table>{% for k, names in a.installed.items() %}<tr><th>{{ k }}</th><td>{{ names | join(", ") }}</td></tr>{% endfor %}</table>
+{% endblock %}

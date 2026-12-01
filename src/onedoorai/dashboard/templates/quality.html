@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% from "_macros.html" import tag %}
+{% block title %}Quality per pound · {{ title }}{% endblock %}
+{% block body %}
+<h1>Quality per pound</h1>
+<p class="note">Each subject's newest verdict: the score it is judged on, and the cost per 1,000 samples, as Inspect counted it (from the catalogue's prices) and as the gateway recorded the same calls (the usage records joined by task id). Prices are in US dollars{% if gbp %}, with pounds at the configured rate{% endif %}.{% if q.usage_error %} {{ q.usage_error }}.{% endif %}{% if q.truncated %} The usage records were cut at the sink's limit.{% endif %}</p>
+<div class="scroll"><table>
+<tr><th>Subject</th><th>Team</th><th>Model</th><th>Verdict</th><th>Score</th><th>Samples</th><th>Cost</th><th>Per 1,000 samples</th><th>Gateway's record</th><th>Gateway per 1,000</th></tr>
+{% for r in q.rows %}<tr><td><a href="/models/{{ r.subject }}">{{ r.subject }}</a></td><td>{{ r.team }}</td><td>{{ r.model }}</td><td>{{ tag(r.status) }} <span class="mute">{{ (r.when or "")[:10] }}</span></td>
+<td>{{ r.scorer or "" }} {{ r.value | num }}</td><td class="n">{{ r.samples }}</td><td class="n">{{ r.cost_usd | usd }}</td>
+<td class="n">{{ r.cost_per_1000 | usd }}{% if gbp %}<br>{{ r.cost_per_1000 | gbp }}{% endif %}</td>
+<td class="n">{% if r.gateway_calls %}{{ r.gateway_cost_usd | usd }} <span class="mute">{{ r.gateway_calls }} calls{% if r.gateway_unknown %}, {{ r.gateway_unknown }} unknown{% endif %}</span>{% else %}<span class="mute">no records</span>{% endif %}</td>
+<td class="n">{{ r.gateway_per_1000 | usd if r.gateway_per_1000 is not none else "-" }}</td></tr>{% endfor %}
+</table></div>
+{% if not q.rows %}<p class="note">No verdicts yet.</p>{% endif %}
+{% endblock %}
