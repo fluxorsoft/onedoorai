@@ -6,12 +6,19 @@ for scripts/levels.py (live/results/<release>.json is written from it by the per
   USAGE_DATASET   project.dataset of the usage records;   LIVE_TASK_PREFIX   a task id prefix known to be there
   EVIDENCE_BUCKET the evidence bucket (write-once)
   LIVE_RELEASE, LIVE_RUN, LIVE_REGION   what the results file says
+  VERTEX_PROJECT  the project the model calls are made in (the vertex check; LiteLLM must be installed)
+  VERTEX_CATALOGUE   the catalogue the vertex check reads (default: onboarding/settings/catalogue.yaml)
+  VERTEX_ACCESS_TOKEN   optional: an access token to call Vertex with, for a run outside Google Cloud; it is given to
+                        LiteLLM as its credentials and Application Default Credentials are never looked up
+
+  python live/test_google_adapters.py [model-armor google bigquery gcs vertex]   only the named checks (default: all)
 
 Nothing here prints a key, a token or a word of a prompt beyond the fixed test texts.
 """
 import asyncio
 import datetime
 import json
+import math
 import os
 import sys
 import urllib.request
@@ -83,10 +90,77 @@ def evidence_store():
     return back == b'{"live": true}' and again.startswith("refused")
 
 
-def main():
+def _fixed_token(token):
+    """LiteLLM's Vertex credentials as the given access token only: Application Default Credentials are never read."""
+    import google.auth.credentials
+    from litellm.llms.vertex_ai.vertex_llm_base import VertexBase
+
+    class Fixed(google.auth.credentials.Credentials):
+        def __init__(self):
+            super().__init__()
+            self.token = token
+
+        def refresh(self, request):  # nothing to refresh: the run is minutes long
+            pass
+
+    VertexBase._credentials_from_default_auth = lambda self, scopes: (Fixed(), None)
+
+
+def model_provider():
+    """check refuses what the catalogue does not offer; every row deployments() makes answers a real call through LiteLLM;
+    price() is LiteLLM's own price for the model and what the call's usage costs."""
+    import litellm
+    import yaml
+
+    project = os.environ["VERTEX_PROJECT"]
+    if os.environ.get("VERTEX_ACCESS_TOKEN"):
+        _fixed_token(os.environ["VERTEX_ACCESS_TOKEN"])
+    path = os.environ.get("VERTEX_CATALOGUE") or os.path.join(os.path.dirname(__file__), "..", "onboarding", "settings", "catalogue.yaml")
+    catalogue = yaml.safe_load(open(path, encoding="utf-8"))
+    model = "gemini-3.5-flash"
+    locations = list(catalogue["models"][model]["locations"])  # [eu, global]
+    pinned = litellm.model_cost["vertex_ai/" + model]  # the organisation's catalogue states the price LiteLLM pins
+    catalogue["models"][model]["price"] = {"input": pinned["input_cost_per_token"] * 1e6, "output": pinned["output_cost_per_token"] * 1e6}
+    vertex = core.load("model_provider", "vertex", catalogue=catalogue, projects={"evals": project})
+
+    refused = {"unknown model": vertex.check("gemini-0.0-nonesuch", ["eu"]), "unoffered location": vertex.check(model, ["asia-south1"]),
+               "no location": vertex.check(model, [])}
+    accepted = vertex.check(model, locations)
+    say(adapter="vertex", check_refuses={k: v for k, v in refused.items()}, check_accepts=accepted)
+    ok = all(refused.values()) and accepted == []
+
+    price = vertex.price(model, "eu")
+    say(adapter="vertex", price_per_million=[round(price[0] * 1e6, 4), round(price[1] * 1e6, 4)],
+        litellm_per_million=[round(pinned["input_cost_per_token"] * 1e6, 4), round(pinned["output_cost_per_token"] * 1e6, 4)])
+    ok = ok and price is not None and all(math.isclose(a, b, rel_tol=1e-9) for a, b in zip(price, (pinned["input_cost_per_token"], pinned["output_cost_per_token"])))
+
+    rows = vertex.deployments("evals", "chat", model, locations)
+    ok = ok and [r.litellm_params["vertex_location"] for r in rows] == locations and [r.order for r in rows] == list(range(1, len(rows) + 1))
+    for row in rows:
+        params = dict(row.litellm_params)
+        r = litellm.completion(messages=[{"role": "user", "content": "Reply with the single word: ready"}],
+                               max_tokens=200, reasoning_effort="low", **params)
+        u = r.usage
+        expected = u.prompt_tokens * price[0] + u.completion_tokens * price[1]
+        charged = litellm.completion_cost(completion_response=r)
+        close = abs(charged - expected) <= max(1e-9, 0.01 * expected)  # within 1% (or a billionth of a dollar)
+        say(adapter="vertex", row=row.order, model_name=row.model_name, litellm_model=params["model"],
+            vertex_project="your-project-id" if params["vertex_project"] == project else "OTHER", location=params["vertex_location"],
+            answer=(r.choices[0].message.content or "").strip()[:20], prompt_tokens=u.prompt_tokens, completion_tokens=u.completion_tokens,
+            cost_from_price_usd=round(expected, 8), litellm_cost_usd=round(charged, 8), within_1_percent=close)
+        ok = ok and bool((r.choices[0].message.content or "").strip()) and close and params["vertex_project"] == project
+    return ok
+
+
+CHECKS = (("guardrail", "model-armor", guardrail), ("identity", "google", identity), ("cost_sink", "bigquery", cost_sink),
+          ("evidence_store", "gcs", evidence_store), ("model_provider", "vertex", model_provider))
+
+
+def main(only=()):
     results = []
-    for kind, name, fn in (("guardrail", "model-armor", guardrail), ("identity", "google", identity),
-                           ("cost_sink", "bigquery", cost_sink), ("evidence_store", "gcs", evidence_store)):
+    for kind, name, fn in CHECKS:
+        if only and name not in only:
+            continue
         try:
             ok = fn()
         except Exception as e:  # the type and message only: no key or token is ever in them
@@ -101,4 +175,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

@@ -4,5 +4,7 @@
   {"kind": "guardrail", "name": "model-armor", "test": "live/test_google_adapters.py", "result": "pass"},
   {"kind": "identity", "name": "google", "test": "live/test_google_adapters.py", "result": "pass"},
   {"kind": "cost_sink", "name": "bigquery", "test": "live/test_google_adapters.py", "result": "pass"},
-  {"kind": "evidence_store", "name": "gcs", "test": "live/test_google_adapters.py", "result": "pass"}
+  {"kind": "evidence_store", "name": "gcs", "test": "live/test_google_adapters.py", "result": "pass"},
+  {"kind": "model_provider", "name": "vertex", "test": "live/test_google_adapters.py", "result": "pass", "region": "eu",
+   "run": "live check of the vertex model provider for 1.1.3, 1 December 2026: live/test_google_adapters.py vertex with LiteLLM 1.110.3 and a person's access token (no Application Default Credentials), check and price against the onboarding catalogue, one real gemini-3.5-flash call per deployments() row (eu, global) in the onboarding repository's project"}
  ]}

@@ -13,6 +13,7 @@ It runs [LiteLLM](https://github.com/BerriAI/litellm) on Cloud Run. This project
 ![Architecture](docs/images/1-architecture.png)
 
 - [What you get](#what-you-get)
+- [Adapters and their levels](#adapters-and-their-levels)
 - [New in 1.1.2](#new-in-112)
 - [New in 1.1.1: moved to fluxorsoft/onedoorai](#new-in-111-moved-to-fluxorsoftonedoorai)
 - [New in 1.1.0](#new-in-110)
@@ -44,6 +45,22 @@ It runs [LiteLLM](https://github.com/BerriAI/litellm) on Cloud Run. This project
   route, and apps with no model access of their own.
 - **Cost by team**, in LiteLLM and in BigQuery, without storing prompts or answers.
 - **Keyless delivery** by GitHub Actions, and LiteLLM's image signature verified before every build.
+
+## Adapters and their levels
+
+Certified: a live pass against the real service for this release. Tested: a live pass for an earlier release only.
+Community: conformance tests with pretend services only. The table is written by `scripts/levels.py table` from
+`adapters/<kind>/<name>/level.yaml`, and CI fails when it differs from them.
+
+<!-- adapter-levels:start -->
+| Kind | Adapter | Level | Last live pass |
+|---|---|---|---|
+| model_provider | `vertex` | Certified | 1.1.3 (2026-12-01) |
+| guardrail | `model-armor` | Certified | 1.1.3 (2026-12-01) |
+| identity | `google` | Certified | 1.1.3 (2026-12-01) |
+| cost_sink | `bigquery` | Certified | 1.1.3 (2026-12-01) |
+| evidence_store | `gcs` | Certified | 1.1.3 (2026-12-01) |
+<!-- adapter-levels:end -->
 
 ## New in 1.1.3
 

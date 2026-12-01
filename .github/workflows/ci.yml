@@ -27,7 +27,7 @@ jobs:
         run: |
           python3 -m pip install -q google-auth==2.40.3 cryptography==50.0.2
           python3 -m unittest discover -s tests 2>&1 | tee unit.txt
-          grep -q "^OK" unit.txt && ! grep -q "google-auth and cryptography are not installed" unit.txt
+          grep -q "^OK" unit.txt && ! grep -q "^FAILED (" unit.txt && ! grep -q "google-auth and cryptography are not installed" unit.txt
           python3 scripts/levels.py check
       - name: The onedoorai package builds, installs and runs
         run: |

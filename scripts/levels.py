@@ -9,11 +9,17 @@ show. Records are added only from a live run's results, by `record`:
 
   python3 scripts/levels.py check [--release 1.1.3]
   python3 scripts/levels.py record --results live-results.json
+  python3 scripts/levels.py table      README.md's adapter table, between its markers, from the level files
+
+`check` also fails when README.md's table is not what `table` writes from the level files.
 
 live-results.json, written by the live test run (never by hand):
   {"live": true, "release": "1.1.3", "date": "2026-12-15", "region": "europe-west1", "run": "<the run's URL>",
    "adapters": [{"kind": "guardrail", "name": "model-armor", "test": "live/test_model_armor.py", "result": "pass"}]}
 
+An adapter's entry may carry its own "run", "date" and "region" (an adapter tested in a later run of the same release);
+the file's own are used otherwise. A result already in the level file (same release, run, test and result) is not
+recorded again, so a results file that grows by one adapter can be recorded again without repeating the others.
 A results file without "live": true, a run, a release, or with a result other than pass or fail is refused.
 """
 import argparse
@@ -23,6 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 KINDS = ("model_provider", "guardrail", "identity", "cost_sink", "evidence_store")
+START, END = "<!-- adapter-levels:start -->", "<!-- adapter-levels:end -->"
 
 
 def files(root=ROOT):
@@ -40,7 +47,7 @@ def write(path, value):
              f"level: {value['level']}", "records:" + ("" if value["records"] else " []")]
     for r in value["records"]:
         lines.append("  - " + json.dumps(r, separators=(", ", ": ")))
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))  # LF on every system
 
 
 def level(records, release):
@@ -71,7 +78,38 @@ def check(release=None, root=ROOT):
         want = level(records, for_release)
         if v.get("level") != want:
             problems.append(f"{p.relative_to(root).as_posix()}: says '{v.get('level')}', its records show '{want}' for {for_release}")
+    readme = root / "README.md"
+    if readme.exists():
+        text = readme.read_text(encoding="utf-8")
+        try:
+            stale = readme_with_table(text, root) != text
+        except ValueError as e:
+            problems.append(f"README.md: {e}")
+        else:
+            if stale:
+                problems.append("README.md: the adapter table is not what the level files say (run: python3 scripts/levels.py table)")
     return problems
+
+
+def table(root=ROOT):
+    """The Markdown table of every adapter's level, from its level file only."""
+    rows = ["| Kind | Adapter | Level | Last live pass |", "|---|---|---|---|"]
+    order = {k: i for i, k in enumerate(KINDS)}
+    for p in sorted(files(root), key=lambda p: (order.get(p.parent.parent.name, 99), p.parent.name)):
+        v = read(p)
+        passes = [r for r in v.get("records") or [] if r.get("result") == "pass"]
+        last = f"{passes[-1].get('release')} ({passes[-1].get('date')})" if passes else "none"
+        rows.append(f"| {p.parent.parent.name} | `{p.parent.name}` | {str(v.get('level', '')).capitalize()} | {last} |")
+    return "\n".join(rows)
+
+
+def readme_with_table(text, root=ROOT):
+    """README.md's text with the table between its markers written from the level files."""
+    if START not in text or END not in text:
+        raise ValueError(f"no {START} ... {END} markers")
+    head, rest = text.split(START, 1)
+    _, tail = rest.split(END, 1)
+    return head + START + "\n" + table(root) + "\n" + END + tail
 
 
 def record(results, root=ROOT):
@@ -86,8 +124,11 @@ def record(results, root=ROOT):
             raise ValueError(f"{path} does not exist")
         v = read(path)
         records = list(v.get("records") or [])
-        records.append({"release": results["release"], "date": results.get("date"), "result": a["result"],
-                        "test": a.get("test"), "region": results.get("region"), "run": results["run"]})
+        new = {"release": results["release"], "date": a.get("date") or results.get("date"), "result": a["result"],
+               "test": a.get("test"), "region": a.get("region") or results.get("region"), "run": a.get("run") or results["run"]}
+        if any(all(r.get(k) == new[k] for k in ("release", "run", "test", "result")) for r in records):
+            continue  # already recorded from this run
+        records.append(new)
         write(path, {"level": level(records, results["release"]), "records": records})
         done.append(path)
     return done
@@ -100,7 +141,13 @@ def main(argv=None):
     c.add_argument("--release")
     r = sub.add_parser("record")
     r.add_argument("--results", required=True)
+    sub.add_parser("table")
     a = p.parse_args(argv)
+    if a.command == "table":
+        readme = ROOT / "README.md"
+        readme.write_bytes(readme_with_table(readme.read_text(encoding="utf-8")).encode("utf-8"))
+        print("README.md")
+        return 0
     if a.command == "check":
         problems = check(a.release)
         for x in problems:
