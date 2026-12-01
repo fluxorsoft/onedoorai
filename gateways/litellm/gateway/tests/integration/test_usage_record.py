@@ -182,10 +182,43 @@ class RefusedStreamTest(unittest.TestCase):
         self.assertEqual(r["model"], "gemini-3.5-flash")  # from the answer, when the deployment is not known here
         self.assertNotIn("sk-never", json.dumps(got))
 
-    def test_zeros_when_the_answer_carries_no_counts(self):
-        r = lines(lambda: asyncio.sleep(0, usage.Usage().refused_stream(dict(REQUEST), self.REFUSAL, [Chunk()])))
+    def test_without_counts_in_the_answer_they_are_counted_after_the_refusal(self):
+        # 1.1.4 (live test, 1 December 2026: Vertex's chunks carried no counts, so a refused streamed answer cost 0)
+        from litellm.types.utils import Delta, ModelResponseStream, StreamingChoices
+
+        said = [ModelResponseStream(model="gemini-3.5-flash", choices=[StreamingChoices(index=0, delta=Delta(content=w))])
+                for w in ("We are open from 9am ", "to 1pm on Saturdays, and our test card is BLOCKWORD.")]
+        request = {**REQUEST, "messages": [{"role": "user", "content": "When are you open on Saturday?"}]}
+        u = usage.Usage()
+        printed = io.StringIO()
+
+        async def run():
+            with contextlib.redirect_stdout(printed):
+                u.refused_stream(dict(request), self.REFUSAL, said, 0.5)
+                self.assertEqual(printed.getvalue(), "")  # not yet: the refusal is not held up by the counting
+                while u._waiting:
+                    await asyncio.sleep(0.05)
+        asyncio.run(run())
+        [r] = [json.loads(x)["llm_usage"] for x in printed.getvalue().splitlines()]
+        self.assertEqual((r["usage_known"], r["usage_from"]), (True, "tokenizer"))
+        self.assertGreater(r["input_tokens"], 0)
+        self.assertGreater(r["output_tokens"], 5)
+        self.assertNotIn("BLOCKWORD", json.dumps(r))  # counted, never written
+
+    def test_zeros_and_said_so_when_the_usage_cannot_be_known(self):
+        original = usage.counted_usage
+        usage.counted_usage = lambda *a: (_ for _ in ()).throw(RuntimeError("no tokenizer"))
+        try:
+            r = lines(lambda: asyncio.sleep(0, usage.Usage().refused_stream(dict(REQUEST), self.REFUSAL, [Chunk()])))
+        finally:
+            usage.counted_usage = original
         self.assertEqual([(x["llm_usage"]["input_tokens"], x["llm_usage"]["output_tokens"], x["llm_usage"]["cost_usd"],
-                           x["llm_usage"]["seconds"]) for x in r], [(0, 0, 0.0, 0.0)])
+                           x["llm_usage"]["seconds"], x["llm_usage"]["usage_known"]) for x in r], [(0, 0, 0.0, 0.0, False)])
+
+    def test_the_providers_counts_are_used_when_the_answer_has_them(self):
+        r = lines(lambda: asyncio.sleep(0, usage.Usage().refused_stream(
+            dict(REQUEST), self.REFUSAL, [Chunk(), Chunk(usage={"prompt_tokens": 3, "completion_tokens": 4})])))
+        self.assertEqual([(x["llm_usage"]["input_tokens"], x["llm_usage"]["usage_from"]) for x in r], [(3, "provider")])
 
     def test_a_fault_never_changes_the_refusal(self):
         got = lines(lambda: asyncio.sleep(0, usage.Usage().refused_stream({"litellm_call_id": "x", "metadata": "no"}, self.REFUSAL)))
@@ -193,11 +226,33 @@ class RefusedStreamTest(unittest.TestCase):
         self.assertEqual(lines(lambda: asyncio.sleep(0, usage.Usage().refused_stream(None, self.REFUSAL))), [])
 
 
+class KeyRefusalTest(unittest.TestCase):
+    """1.1.4 (live test, 1 December 2026): a call refused at the key (403) is logged by LiteLLM before it set the call up,
+    with no headers in its logging object; its record keeps the task id the filter established for the request."""
+
+    def test_a_call_refused_at_the_key_keeps_its_task_id(self):
+        from onedoorai.litellm import guard
+
+        kwargs = {"standard_logging_object": {"id": "k1", "metadata": {"user_api_key_alias": "orders-1"},
+                                              "error_information": {"error_class": "ProxyException", "error_code": 403}}}
+        self.assertIsNone(usage.record(kwargs, False)["task"])  # outside a request: nothing to say
+        token = guard.TOLD.set({"task": "ev1.s9", "agent": "bot"})
+        try:
+            r = usage.record(kwargs, False)
+            self.assertEqual((r["task"], r["agent"], r["error_code"]), ("ev1.s9", "bot", "403"))
+            # the headers, when the logging object has them, still come first
+            with_headers = {**kwargs, "litellm_params": {"proxy_server_request": {"headers": {"x-onedoor-task": "own"}}}}
+            self.assertEqual(usage.record(with_headers, False)["task"], "own")
+        finally:
+            guard.TOLD.reset(token)
+
+
 class NamesTest(unittest.TestCase):
     def test_a_refusal_names_its_filters_only(self):
         self.assertEqual(usage.filters("Content blocked by Model Armor (modelarmor: sdp, pi_and_jailbreak)"), ["sdp", "pi_and_jailbreak"])
         self.assertEqual(usage.filters({"error": "Response blocked by Model Armor (modelarmor: malicious_uris)"}), ["malicious_uris"])
         self.assertIsNone(usage.filters("Rate limit reached"))
+        self.assertIsNone(usage.filters("Content blocked by Model Armor (modelarmor: guardrail_unavailable)"))  # no filter
         self.assertIsNone(usage.filters(None))
 
     def test_an_unmapped_provider_error_gets_litellms_name(self):

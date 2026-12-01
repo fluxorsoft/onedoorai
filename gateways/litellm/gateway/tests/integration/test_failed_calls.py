@@ -105,6 +105,7 @@ class FailedCallsTest(unittest.TestCase):
                 self.assertEqual((s["ok"], s["error"], s["error_code"], s["filters"]), (False, "HTTPException", "400", named))
                 self.assertEqual((s["name"], s["model"], s["filters"]), (w["name"], w["model"], w["filters"]))
                 self.assertGreater(s["output_tokens"], 0)  # the model was called: its tokens are charged
+                self.assertTrue(s["usage_known"], s)  # 1.1.4: and the record says the counts are known
                 self.assertNotIn("BLOCKWORD", json.dumps(s))  # never the answer's words
                 self.assertNotIn("SKIPWORD", json.dumps(s))
 

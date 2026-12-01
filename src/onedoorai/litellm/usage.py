@@ -11,6 +11,12 @@ refuses reaches no hook at all; FullArmor (armor.py) hands it to Usage.refused_s
 
 A streamed failure's record has the same shape as a whole one's: the provider model, zeros where nothing is known, and
 LiteLLM's name for the error (RateLimitError, not the provider's own VertexAIError).
+
+Since 1.1.4: a refused streamed answer's record carries its tokens and cost when they can be known: the provider's own
+counts when its chunks carry them (usage_from "provider"), else counted offline from the held words with LiteLLM's own
+local tokenizer, after the refusal has gone (usage_from "tokenizer": an estimate); usage_known is false, with zeros, only
+when neither works. A call refused at the key (before LiteLLM set the call up, so its headers are not in the logging
+object) still has its task id: the request filter's values are read from the request's context (guard.TOLD).
 """
 import asyncio
 import json
@@ -22,9 +28,19 @@ from litellm.integrations.custom_logger import CustomLogger
 
 
 def told(kwargs):
-    """What the request filter told the usage record: its x-onedoor-* headers (callers cannot set them)."""
+    """What the request filter told the usage record: its x-onedoor-* headers (callers cannot set them). A call refused
+    before LiteLLM set it up (at the key: 401, 403) has no headers in its logging object; then the filter's own values
+    for this request (guard.TOLD, in the request's context) are used, so its record keeps its task id."""
     headers = ((kwargs.get("litellm_params") or {}).get("proxy_server_request") or {}).get("headers") or {}
-    return {k[len("x-onedoor-"):].replace("-", "_"): v for k, v in headers.items() if k.lower().startswith("x-onedoor-")}
+    found = {k[len("x-onedoor-"):].replace("-", "_"): v for k, v in headers.items() if k.lower().startswith("x-onedoor-")}
+    if found:
+        return found
+    try:
+        from .guard import TOLD
+
+        return {k: str(v) for k, v in (TOLD.get() or {}).items()}
+    except Exception:
+        return {}
 
 
 # LiteLLM's names for an error, by HTTP status: what a whole call's record says (LiteLLM maps its exceptions this way).
@@ -34,12 +50,15 @@ ERROR_NAMES = {400: "BadRequestError", 401: "AuthenticationError", 403: "Permiss
                502: "APIConnectionError", 503: "ServiceUnavailableError", 504: "Timeout"}
 # A refusal names the guardrail and what matched, at the end of its message: "... (modelarmor: sdp, pi_and_jailbreak)"
 NAMED = re.compile(r"\((modelarmor): ([A-Za-z0-9_., -]+)\)")
+UNAVAILABLE = "guardrail_unavailable"  # the guardrail could not be asked (503): no filter matched
 
 
 def filters(message):
-    """The filters a refusal's message names, or None when it names none. Never any other part of the message."""
+    """The filters a refusal's message names, or None when it names none. Never any other part of the message. A
+    refusal because the guardrail could not be asked names no filter."""
     found = NAMED.findall(str(message or ""))
-    return [f.strip() for f in found[-1][1].split(",") if f.strip()] if found else None
+    names = [f.strip() for f in found[-1][1].split(",") if f.strip()] if found else []
+    return names if names and names != [UNAVAILABLE] else None
 
 
 def error_name(exception):
@@ -130,22 +149,51 @@ def failed_record(request_data, exception):
     return line
 
 
-def answer_usage(chunks, model):
-    """(input tokens, output tokens, cost in USD) of a streamed answer that was held and refused: the model was called
-    and its tokens spent. Only what the chunks carry (a provider sends its counts with the last chunk), priced from
-    LiteLLM's local price list; zeros when they carry none. Nothing is counted here: a tokenizer could block the call."""
-    used = next((u for u in (getattr(c, "usage", None) for c in reversed(list(chunks))) if u), None)
-    if used is None:
-        return 0, 0, 0.0
-    get = used.get if isinstance(used, dict) else lambda k, d=None: getattr(used, k, d)
-    tokens = int(get("prompt_tokens", 0) or 0), int(get("completion_tokens", 0) or 0)
+def priced(model, tokens):
+    """The cost in USD of (input, output) tokens, from LiteLLM's local price list; 0.0 for a model with no price."""
     try:
         import litellm
 
-        cost = sum(litellm.cost_per_token(model=model, prompt_tokens=tokens[0], completion_tokens=tokens[1]))
-    except Exception:  # a model with no price
-        cost = 0.0
-    return tokens[0], tokens[1], float(cost)
+        return float(sum(litellm.cost_per_token(model=model, prompt_tokens=tokens[0], completion_tokens=tokens[1])))
+    except Exception:
+        return 0.0
+
+
+def answer_usage(chunks, model):
+    """(input tokens, output tokens, cost in USD) of a streamed answer that was held and refused, from what the chunks
+    carry (a provider sends its counts with the last chunk), or None when they carry none."""
+    used = next((u for u in (getattr(c, "usage", None) for c in reversed(list(chunks))) if u), None)
+    if used is None:
+        return None
+    get = used.get if isinstance(used, dict) else lambda k, d=None: getattr(used, k, d)
+    tokens = int(get("prompt_tokens", 0) or 0), int(get("completion_tokens", 0) or 0)
+    return tokens[0], tokens[1], priced(model, tokens)
+
+
+def held_text(chunks):
+    """The words of a held streamed answer (its text, reasoning and tool call arguments), for counting only."""
+    out = []
+    for c in chunks:
+        for choice in getattr(c, "choices", None) or []:
+            delta = getattr(choice, "delta", None)
+            if delta is None:
+                continue
+            out += [getattr(delta, "content", None) or "", getattr(delta, "reasoning_content", None) or ""]
+            for call in getattr(delta, "tool_calls", None) or []:
+                fn = call.get("function") if isinstance(call, dict) else getattr(call, "function", None)
+                out.append((fn.get("arguments") if isinstance(fn, dict) else getattr(fn, "arguments", None)) or "")
+    return "".join(out)
+
+
+def counted_usage(request_data, chunks, model):
+    """(input tokens, output tokens, cost) counted offline with LiteLLM's own local tokenizer (bundled with it: no
+    network), an estimate for a provider whose chunks carried no counts. Raises when it cannot count."""
+    import litellm
+
+    messages = request_data.get("messages") if isinstance(request_data.get("messages"), list) else None
+    tokens = (int(litellm.token_counter(model=model or "", messages=messages)) if messages else 0,
+              int(litellm.token_counter(model=model or "", text=held_text(chunks))))
+    return tokens[0], tokens[1], priced(model, tokens)
 
 
 # How long a failure seen by the proxy hook waits for LiteLLM's own failure event of the same call, which writes the
@@ -232,12 +280,43 @@ class Usage(CustomLogger):
             self.remember(self._by_hook, call_id)
             line = failed_record(request_data, exception)
             line["error"] = type(exception).__name__  # as a whole refusal's record names it (HTTPException)
-            line["input_tokens"], line["output_tokens"], line["cost_usd"] = answer_usage(chunks, line["model"])
             line["seconds"] = round(float(seconds), 4) if seconds else 0.0
             if not line["model"]:  # the provider model as the answer names it, when the deployment was not found
                 line["model"] = next((getattr(c, "model", None) for c in chunks if getattr(c, "model", None)), None)
+            got = answer_usage(chunks, line["model"])
+            if got is not None:
+                line["input_tokens"], line["output_tokens"], line["cost_usd"] = got
+                line["usage_known"], line["usage_from"] = True, "provider"
+            else:  # counted from the held words, after the refusal has gone: never slows it
+                chunks = list(chunks)
+                try:
+                    loop = asyncio.get_running_loop()
+                except RuntimeError:
+                    loop = None
+                if loop is not None:
+                    task = loop.create_task(self._counted_later(dict(request_data), chunks, line))
+                    self._waiting.add(task)
+                    task.add_done_callback(self._waiting.discard)
+                    return
+                self._count(request_data, chunks, line)
             out = {"severity": "ERROR", "message": "llm usage", "llm_usage": line}
         except Exception as e:  # a logging fault must not change the refusal
+            out = {"severity": "ERROR", "message": "llm usage record failed", "why": type(e).__name__}
+        print(json.dumps(out), flush=True)
+
+    @staticmethod
+    def _count(request_data, chunks, line):
+        try:
+            line["input_tokens"], line["output_tokens"], line["cost_usd"] = counted_usage(request_data, chunks, line["model"])
+            line["usage_known"], line["usage_from"] = True, "tokenizer"
+        except Exception:  # not knowable: zeros, and the record says so
+            line["usage_known"], line["usage_from"] = False, None
+
+    async def _counted_later(self, request_data, chunks, line):
+        try:
+            await asyncio.to_thread(self._count, request_data, chunks, line)
+            out = {"severity": "ERROR", "message": "llm usage", "llm_usage": line}
+        except Exception as e:
             out = {"severity": "ERROR", "message": "llm usage record failed", "why": type(e).__name__}
         print(json.dumps(out), flush=True)
 

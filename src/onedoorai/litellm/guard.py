@@ -14,9 +14,14 @@ The filter is an ASGI middleware, so it sees the raw request before LiteLLM does
 A LiteLLM hook cannot do this: LiteLLM has already changed the body when a hook sees it. The admin service
 (GATEWAY_ROLE=admin) is not filtered; Cloud Run IAM protects it.
 """
+import contextvars
 import json
 import os
 import re
+
+# what the filter established for this request (task, agent, acting_for), in the request's own context, for the usage
+# record of a call refused before LiteLLM set it up (at the key), whose logging object has no headers (since 1.1.4)
+TOLD = contextvars.ContextVar("onedoor_told", default=None)
 
 CHAT = {"model", "messages", "stream", "stream_options", "temperature", "top_p", "max_tokens",
         "max_completion_tokens", "stop", "n", "seed", "tools", "tool_choice", "parallel_tool_calls",
@@ -334,7 +339,14 @@ class Filter:
                 return {"type": "http.request", "body": body, "more_body": False}
             return await receive()
 
-        await self.app({**scope, "headers": headers}, again, send)
+        token = TOLD.set(dict(extra))
+        try:
+            await self.app({**scope, "headers": headers}, again, send)
+        finally:
+            try:
+                TOLD.reset(token)
+            except ValueError:  # reset from another context: nothing of this request's is left in it
+                pass
 
 
 def held(send, request_id):

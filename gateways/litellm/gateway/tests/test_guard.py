@@ -198,6 +198,37 @@ def info(app=None, query=b"", role="gateway"):
     return out[0]["status"], out[0].get("headers"), b"".join(m.get("body", b"") for m in out[1:])
 
 
+class ToldInContextTest(unittest.TestCase):
+    """1.1.4: what the filter established (the task id) is also in the request's context, for the usage record of a
+    call refused at the key, whose logging object has no headers; it never outlives the request."""
+
+    def test_the_task_is_in_the_requests_context_only(self):
+        from onedoorai.litellm import guard
+
+        seen = {}
+
+        async def inner(scope, receive, send):
+            seen.update(guard.TOLD.get() or {})
+            await app(scope, receive, send)
+
+        out = []
+
+        async def receive():
+            return {"type": "http.request", "body": json.dumps(OK).encode(), "more_body": False}
+
+        async def send(m):
+            out.append(m)
+
+        scope = {"type": "http", "method": "POST", "path": "/v1/chat/completions", "query_string": b"",
+                 "headers": [(b"x-task-id", b"ev1.s1")]}
+
+        async def run():
+            await Filter(inner)(scope, receive, send)
+            return guard.TOLD.get()
+        self.assertIsNone(asyncio.run(run()))
+        self.assertEqual((out[0]["status"], seen), (200, {"task": "ev1.s1"}))
+
+
 class ModelInfoTest(unittest.TestCase):
     def setUp(self):
         import os
