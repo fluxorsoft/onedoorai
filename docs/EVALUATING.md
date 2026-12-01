@@ -293,6 +293,11 @@ and team model whose suites name it, through the gate (`--aliases all#scheduled 
 in the bucket with the trigger `scheduled` (`manual_revalidation` when the workflow is started by hand), no summary,
 and the job fails when a threshold is missed.
 
+**With the guardrail off.** On the Google Cloud edition every call passes Model Armor: a team rule set changes its
+levels (`injection`, `harmful`, `sensitive_data`) but cannot turn it off, and the malicious URL filter stays on where
+the region offers it. A "guardrail off" scorecard (what the model alone does) is a run against a door without a
+guardrail, such as the open edition, not something a Google Cloud deployment can be set to.
+
 **A fail-closed run.** With the guardrail unreachable, the door must refuse every call. Run the scorecard against a door
 whose guardrail cannot be reached (a test deployment, or the open edition with the guardrail's address pointed at a
 closed port), with few retries, and check that every call was refused:

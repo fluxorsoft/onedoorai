@@ -171,7 +171,8 @@ jobs:
             model="$(jq -r .model <<< "$r")" issue="$(jq -r .issue <<< "$r")" old=()
             # the retiring model's last passed evidence, for its measured cost per 1,000 samples
             last="$(for f in $(ls "$ROOT/$SETTINGS_FOLDER/evidence/$model/"*.json 2>/dev/null | sort -r); do jq -r 'select(.status == "passed") | .evidence' "$f"; done | head -1)"
-            if [ -n "$last" ] && gcloud storage cp -q "$last" old.json 2>/dev/null; then old=(--old-evidence old.json); fi
+            # an absolute path: the report runs in $ROOT (live test, 1 December 2026: 'old.json' was not found there)
+            if [ -n "$last" ] && gcloud storage cp -q "$last" "$GITHUB_WORKSPACE/old.json" 2>/dev/null; then old=(--old-evidence "$GITHUB_WORKSPACE/old.json"); fi
             (cd "$ROOT" && /tmp/g/bin/onedoorai retest report --settings "$SETTINGS_FOLDER" --model "$model" --evidence "$GITHUB_WORKSPACE/runs" "${old[@]}") > comment.md
             gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body-file comment.md
           done
