@@ -38,11 +38,24 @@ else
 fi
 g iam workload-identity-pools describe "$NAME-github" --location=global > /dev/null 2>&1 ||
   g iam workload-identity-pools create "$NAME-github" --location=global
-g iam workload-identity-pools providers describe github --workload-identity-pool="$NAME-github" --location=global > /dev/null 2>&1 ||
+if current="$(g iam workload-identity-pools providers describe github --workload-identity-pool="$NAME-github" \
+  --location=global --format='value(attributeCondition)' 2> /dev/null)"; then
+  # the provider exists: it must trust exactly the one repository (and environment or branch) above. A run with another
+  # GITHUB_REPO (a moved or renamed repository) or GITHUB_ENVIRONMENT replaces its condition; the new one is never wider.
+  if [ "$current" != "$condition" ]; then
+    echo "The identity provider trusted: $current" >&2
+    echo "It now trusts only:           $condition" >&2
+    g iam workload-identity-pools providers update-oidc github --workload-identity-pool="$NAME-github" --location=global \
+      --attribute-condition="$condition" --format=none
+    echo "Jobs of any other repository are refused from now on. The deployer's binding for another repository (by its" >&2
+    echo "attribute.repository) is inert, as the provider refuses that repository's tokens; remove it when you wish." >&2
+  fi
+else
   g iam workload-identity-pools providers create-oidc github --workload-identity-pool="$NAME-github" --location=global \
     --issuer-uri=https://token.actions.githubusercontent.com \
     --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository" \
     --attribute-condition="$condition"
+fi
 # the provider accepts only this repository's jobs that run in the environment, so its protection rules always apply
 g iam service-accounts add-iam-policy-binding "$deployer" --role=roles/iam.workloadIdentityUser --format=none \
   --member="principalSet://iam.googleapis.com/projects/$number/locations/global/workloadIdentityPools/$NAME-github/attribute.repository/$GITHUB_REPO"

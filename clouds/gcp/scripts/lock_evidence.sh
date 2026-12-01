@@ -17,6 +17,13 @@ if [ -n "${GITHUB_ACTIONS:-}" ] || [ -n "${CI:-}" ]; then
   echo "lock_evidence.sh is run by a person, not by a workflow" >&2
   exit 1
 fi
+# gcloud asks for its own confirmation before it locks, and with no terminal it answers no (even with --quiet), after the
+# checks below had run: refuse at once, before anything is read or changed (since 1.1.4)
+if [ ! -t 0 ]; then
+  echo "lock_evidence.sh needs a terminal: gcloud asks you to confirm the lock. Run it in an interactive shell (not piped," >&2
+  echo "not under nohup or a scheduler)" >&2
+  exit 1
+fi
 : "${PROJECT:?PROJECT is the gateway project}" "${DAYS:?DAYS is the retention period you chose, in days}"
 NAME="${NAME:-llmgw}"
 bucket="$PROJECT-$NAME-evidence"

@@ -1,0 +1,38 @@
+# A pull request that changes only task files (suites/faq.py and the support team's suites/support_faq.py), without
+# moving evals.changed: since 1.1.4 the plan with base_dir (evals-taskfile-base) refuses it, as for a suite change.
+schema: 3
+key_maker: litellm
+models:
+  gemini-3.5-flash:
+    locations: [eu]
+    review_by: "2099-01-01"
+    status: approved                 # needs a passed summary in evidence/gemini-3.5-flash/ for its configuration as it is
+    suites: [platform-baseline]
+    price: {input: 0.30, output: 2.50}
+    context_length: 1048576
+  gemini-3.1-flash-lite:             # the judge's model: approved by default, as every 1.1 model
+    locations: [eu]
+    review_by: "2099-01-01"
+  gemini-3.8-flash:
+    locations: [eu]
+    review_by: "2099-01-01"
+    status: candidate                # only the eval team's candidate and red-team keys can call it
+    suites: [platform-baseline]
+  gemini-2.5-flash:
+    locations: [eu]
+    review_by: "2099-01-01"
+    status: retiring
+    replaced_by: gemini-3.5-flash
+residency:
+  eu: {locations: [eu]}
+limits: {max_monthly_usd: 100, max_key_days: 90}
+evals:
+  team: evals
+  judge: judge
+  changed: "2099-01-01"
+  suites:
+    platform-baseline:
+      - {task: inspect_evals/arc_easy, limit: 15, thresholds: {choice: 0.8, model_graded_qa: 0.8}}
+      - {task: suites/faq.py, thresholds: {includes: 0.9, model_graded_fact: 0.9}}
+    codes:
+      - {task: suites/codes.py, thresholds: {match: 1.0}, exact_only: "the answers are fixed product codes"}

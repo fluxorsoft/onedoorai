@@ -273,6 +273,36 @@ run "a_change_that_makes_evidence_stale_must_move_evals_changed" {
   }
 }
 
+# 1.1.4: a change to a task or sample file alone also makes evidence stale (the suite digest covers them), so it needs
+# evals.changed too
+run "a_task_file_change_must_move_evals_changed" {
+  command = plan
+  variables {
+    dir      = "./testdata/evals-taskfile"
+    base_dir = "./testdata/evals-taskfile-base"
+  }
+  expect_failures = [output.teams, output.deployments, check.retiring_models, check.stale_models]
+  assert {
+    condition = (length(output.errors) == 2
+      && anytrue([for e in output.errors : strcontains(e, "catalogue: model 'gemini-3.5-flash': this change alters its task or sample files, so its evidence is stale: set evals.changed")])
+    && anytrue([for e in output.errors : strcontains(e, "support/chat: this change alters its own suite's task or sample files")]))
+    error_message = join("; ", output.errors)
+  }
+}
+
+run "the_same_task_files_need_nothing" {
+  command = plan
+  variables {
+    dir      = "./testdata/evals-taskfile-base"
+    base_dir = "./testdata/evals-taskfile-base"
+  }
+  expect_failures = [check.retiring_models, check.stale_models]
+  assert {
+    condition     = length(output.errors) == 0
+    error_message = join("; ", output.errors)
+  }
+}
+
 run "a_new_judge_with_evals_changed_set_in_the_same_change_plans" {
   command = plan
   variables {

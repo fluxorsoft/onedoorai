@@ -235,15 +235,26 @@ locals {
   base_suites_of = { for m in local.base_approved : m => jsonencode({ for n in try([for n in local.base_catalogue.models[m].suites : tostring(n)], []) : n => try(local.base_evals.suites[n], null) }) }
   base_provider  = { for m, c in try(local.base_catalogue.models, {}) : m => try(tostring(c.provider), "vertex") }
   suites_of      = { for m in keys(local.catalogue.models) : m => jsonencode({ for n in local.model_suites[m] : n => try(local.suites[n], null) }) }
+  # the task and sample files the base's suites name, read in the base (since 1.1.4: a change to a task or sample file
+  # alone also makes evidence stale, as the suite digest says, so it needs evals.changed too)
+  base_entry_paths = merge(
+    { for m in local.base_approved : m => distinct(compact(flatten([for n in try([for n in local.base_catalogue.models[m].suites : tostring(n)], []) : [for e in try(concat(local.base_evals.suites[n], []), []) :
+    concat([try(split("@", tostring(e.task))[0], "")], [for a, v in try(tomap(e.args), {}) : try(tostring(v), "")])]]))) },
+    merge({}, [for t, v in local.base_teams : { for a, m in try(v.models, {}) : "${t}/${a}" => distinct(compact(flatten([for e in try(concat(m.suite, []), []) :
+    concat([try(split("@", tostring(e.task))[0], "")], [for x, y in try(tomap(e.args), {}) : try(tostring(y), "")])]))) if try(m.suite, null) != null }]...),
+  )
+  base_files_of = { for k, ps in local.base_entry_paths : k => { for p in ps : p => filesha256("${var.base_dir}/${p}") if try(fileexists("${var.base_dir}/${p}"), false) } }
   config_moved = local.base_evals == null || local.evals == null ? {} : merge(
     { for m, c in local.catalogue.models : "catalogue: model '${m}'" => compact([
       local.judge_moved ? "the judge" : "",
       local.base_suites_of[m] != local.suites_of[m] ? "its suites" : "",
+      jsonencode(try(local.base_files_of[m], {})) != jsonencode(try(local.files_of[m], {})) ? "its task or sample files" : "",
       local.base_provider[m] != local.provider_of[m].provider ? "its provider model" : "",
     ]) if local.needs_evidence[m] && contains(local.base_approved, m) },
     { for k, m in local.models : k => compact([
       local.judge_moved ? "the judge" : "",
       jsonencode(try(local.base_teams[m.team].models[m.alias].suite, null)) != jsonencode(m.suite) ? "its own suite" : "",
+      jsonencode(try(local.base_files_of[k], {})) != jsonencode(try(local.files_of[k], {})) ? "its own suite's task or sample files" : "",
       try(local.base_provider[m.model], "") != local.provider_of[m.model].provider ? "its model's provider model" : "",
     ]) if m.suite != null && try(local.base_teams[m.team].models[m.alias].suite, null) != null && try(local.base_models[k], "") == m.model && contains(keys(local.provider_of), m.model) },
   )
