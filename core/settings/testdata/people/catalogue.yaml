@@ -1,4 +1,5 @@
 schema: 2
+keys_follow_team: true     # existing keys follow the team file
 # The models the central team allows, where each may run, and which teams may leave the default residency rule.
 models:
   gemini-3.5-flash:

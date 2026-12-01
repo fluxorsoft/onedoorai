@@ -369,6 +369,93 @@ class WithdrawnModelsTest(unittest.TestCase):
         self.assertEqual((changes, hasattr(a, "set_models"), lines[0]["models_action"]), (1, False, "would update"))
 
 
+class FollowTeamTest(unittest.TestCase):
+    """Founder, 1 December 2026 (keys follow the team file, catalogue keys_follow_team, off by default): the key step keeps
+    existing team, person and agent keys' model lists in step with the team file, with the withdrawn rules kept."""
+    run_keys = KeysTest.run_keys
+
+    @staticmethod
+    def wanted(models, follow=True, **extra):
+        return {"support": {"keys": [1], "days": 30, "project": "support-project", "models": models,
+                            **({"follow": True} if follow else {}), **extra}}
+
+    def test_an_approval_reaches_existing_team_person_and_agent_keys(self):
+        have = {"support-1": {"token": "t1", "models": ["support-chat"]},
+                "support.ann": {"token": "ta", "models": ["support-chat"], "aliases": {}},
+                "support~bot": {"token": "tb", "models": ["support-chat"],
+                                "metadata": {"agent": "bot", "identity": "b@p.iam.gserviceaccount.com"}}}
+        w = self.wanted(["support-chat", "support-lite"], members=[{"id": "ann@example.com", "handle": "ann"}],
+                        agents=[{"name": "bot", "identity": "b@p.iam.gserviceaccount.com"}])
+        a = WithdrawnAdmin({"support": have})
+        changes, lines, _ = self.run_keys(a, w)
+        self.assertEqual(sorted(a.set_models), [
+            ("t1", ["support-chat", "support-lite"], {}),
+            ("ta", ["support-chat", "support-lite"], {}),
+            ("tb", ["support-chat", "support-lite"], {"agent": "bot", "identity": "b@p.iam.gserviceaccount.com"})])
+        self.assertEqual(changes, 3)
+        self.assertEqual({l["alias"]: (l["added"], l["taken_away"]) for l in lines},
+                         {a_: (["support-lite"], []) for a_ in ("support-1", "support.ann", "support~bot")})
+        # in step: nothing to do the second time
+        a = WithdrawnAdmin({"support": {"support-1": {"token": "t1", "models": ["support-chat", "support-lite"]}}})
+        changes, _, _ = self.run_keys(a, self.wanted(["support-chat", "support-lite"]))
+        self.assertEqual((changes, hasattr(a, "set_models")), (0, False))
+
+    def test_a_model_taken_away_leaves_the_keys(self):
+        a = WithdrawnAdmin({"support": {"support-1": {"token": "t1", "models": ["support-chat", "support-old"]}}})
+        changes, lines, _ = self.run_keys(a, self.wanted(["support-chat"]))
+        self.assertEqual(a.set_models, [("t1", ["support-chat"], {})])
+        self.assertEqual((changes, lines[0]["taken_away"], lines[0]["added"]), (1, ["support-old"], []))
+
+    def test_candidates_never_reach_team_person_or_agent_keys(self):
+        a = WithdrawnAdmin({"support": {"support-1": {"token": "t1", "models": ["support-chat"]}}})
+        changes, _, _ = self.run_keys(a, self.wanted(["support-chat", "support-next"], candidates=["support-next"]))
+        self.assertEqual((changes, hasattr(a, "set_models")), (0, False))
+
+    def test_withdrawn_models_stay_off_and_come_back_when_served(self):
+        # past its deadline: off, noted in the metadata, while a newly given model is added
+        a = WithdrawnAdmin({"support": {"support-1": {"token": "t1", "models": ["support-chat", "support-old"]}}})
+        _, lines, _ = self.run_keys(a, self.wanted(["support-old", "support-lite"], withdrawn=["support-chat"]))
+        self.assertEqual(a.set_models, [("t1", ["support-old", "support-lite"], {"withdrawn": ["support-chat"]})])
+        self.assertEqual((lines[0]["withdrawn"], lines[0]["added"], lines[0]["taken_away"]), (["support-chat"], ["support-lite"], []))
+        # served again: given back, and the note goes
+        a = WithdrawnAdmin({"support": {"support-1": {"token": "t1", "models": ["support-old", "support-lite"],
+                                                      "metadata": {"withdrawn": ["support-chat"]}}}})
+        _, lines, _ = self.run_keys(a, self.wanted(["support-chat", "support-old", "support-lite"], withdrawn=[]))
+        self.assertEqual(a.set_models, [("t1", ["support-old", "support-lite", "support-chat"], {})])
+        self.assertEqual((lines[0]["restored"], lines[0]["added"]), (["support-chat"], []))
+
+    def test_never_an_empty_list(self):
+        # every model withdrawn, or none left in the team file for keys: the key is left as it is
+        for w in (self.wanted([], withdrawn=["support-chat"]), self.wanted(["support-next"], candidates=["support-next"])):
+            a = WithdrawnAdmin({"support": {"support-1": {"token": "t1", "models": ["support-chat"]}}})
+            changes, lines, _ = self.run_keys(a, w)
+            self.assertFalse(hasattr(a, "set_models"))
+            self.assertIn("an empty list would call every model", lines[0]["models"])
+        # a key LiteLLM holds with an empty list (every model) is not one this step made: never touched
+        a = WithdrawnAdmin({"support": {"support-1": {"token": "t1", "models": []}}})
+        self.run_keys(a, self.wanted(["support-chat"]))
+        self.assertFalse(hasattr(a, "set_models"))
+
+    def test_off_by_default_a_key_keeps_the_models_it_was_made_with(self):
+        a = WithdrawnAdmin({"support": {"support-1": {"token": "t1", "models": ["support-chat"]}}})
+        changes, lines, _ = self.run_keys(a, self.wanted(["support-chat", "support-lite"], follow=False, withdrawn=[]))
+        self.assertEqual((changes, hasattr(a, "set_models"), "added" in lines[0]), (0, False, False))
+
+    def test_eval_keys_and_keys_made_by_hand_are_not_touched(self):
+        a = WithdrawnAdmin({"support": {"support-1": {"token": "t1", "models": ["support-chat", "support-lite"]},
+                                        "support_retest": {"token": "te", "models": ["support-chat"]},
+                                        "my-own-key": {"token": "th", "models": ["support-chat"]}}})
+        w = self.wanted(["support-chat", "support-lite"],
+                        eval_keys={"retest": {"name": "support_retest", "models": ["support-chat"]}})
+        changes, _, _ = self.run_keys(a, w)
+        self.assertEqual((changes, hasattr(a, "set_models"), a.deleted), (0, False, []))
+
+    def test_without_apply_the_change_is_counted_and_nothing_is_sent(self):
+        a = WithdrawnAdmin({"support": {"support-1": {"token": "t1", "models": ["support-chat"]}}})
+        changes, lines, _ = self.run_keys(a, self.wanted(["support-chat", "support-lite"]), apply=False)
+        self.assertEqual((changes, hasattr(a, "set_models"), lines[0]["models_action"]), (1, False, "would update"))
+
+
 class HandleTest(unittest.TestCase):
     def test_the_helper_and_the_settings_agree(self):
         from onedoorai.key import handle

@@ -1,3 +1,4 @@
+keys_follow_team: maybe
 models:
   good: {locations: [eu], review_by: "2099-01-01"}
   old: {locations: [eu], review_by: "2020-01-01"}

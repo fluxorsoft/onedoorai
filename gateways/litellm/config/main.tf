@@ -119,6 +119,8 @@ output "keys" {
     { for k in ["eval_keys"] : k => module.settings.eval_keys[t] if contains(keys(module.settings.eval_keys), t) },
     # with governed evaluation: the team's models past their deadline, taken off its keys (and given back when served)
     { for k in ["withdrawn"] : k => try(module.settings.withdrawn[t], []) if module.settings.evals != null },
+    # catalogue keys_follow_team: existing keys follow the team file (models given added, taken away removed)
+    { for k in ["follow"] : k => true if module.settings.keys_follow_team },
   ) }
 }
 

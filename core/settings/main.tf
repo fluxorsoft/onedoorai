@@ -81,6 +81,10 @@ locals {
 
   # Who chooses a key's value: LiteLLM (schema 2 and later), or we do, as 1.0.0 did (schema 1, until switched).
   key_maker = try(local.catalogue.key_maker, local.schema >= 2 ? "litellm" : "terraform")
+  # keys_follow_team (off by default, any schema): the key step keeps every existing team, person and agent key's model
+  # list in step with the team file (models given are added, models taken away removed). Off: as in 1.1, a key keeps the
+  # models it was made with (only withdrawn models leave it and come back).
+  keys_follow_team = try(local.catalogue.keys_follow_team, false)
 
   # a file with a missing field is reported once, and left out of the other checks
   whole = { for t, v in local.teams : t => v if alltrue([for f in local.required : contains(keys(v), f)]) }
@@ -327,6 +331,7 @@ locals {
 
   errors = concat(
     contains(["litellm", "terraform"], local.key_maker) ? [] : ["catalogue: key_maker is litellm or terraform, not '${local.key_maker}'"],
+    can(tobool(local.keys_follow_team)) ? [] : ["catalogue: keys_follow_team is true or false"],
     local.schema > local.readable ? ["catalogue: settings schema ${local.schema} needs a newer gateway; this version reads up to ${local.readable}"] : [],
     [for t, v in local.whole : "${t}: cloud '${try(v.cloud, "gcp")}' is not available (available: ${join(", ", local.clouds)})" if !contains(local.clouds, try(v.cloud, "gcp"))],
     [for m, c in local.catalogue.models : "catalogue: model '${m}' has provider '${try(c.provider, "vertex")}', not available (available: ${join(", ", local.providers)})" if !contains(local.providers, try(c.provider, "vertex"))],
@@ -389,6 +394,9 @@ output "errors" { value = local.errors }
 output "schema" { value = local.schema }
 
 output "key_maker" { value = local.key_maker }
+
+# the key step keeps existing keys' model lists in step with the team file (catalogue keys_follow_team; off by default)
+output "keys_follow_team" { value = try(tobool(local.keys_follow_team), false) }
 
 # the rule sets teams use: {name: {injection, harmful, sensitive_data}}, and which team uses which
 output "safety" {

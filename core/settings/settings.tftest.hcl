@@ -9,7 +9,7 @@ run "the_example_is_valid" {
     error_message = join("; ", output.errors)
   }
   assert {
-    condition     = output.teams["orders"].cloud == "gcp" && output.schema == 1 && output.key_maker == "terraform"
+    condition     = output.teams["orders"].cloud == "gcp" && output.schema == 1 && output.key_maker == "terraform" && output.keys_follow_team == false
     error_message = "a 1.0.0 file must read as Google Cloud, schema 1"
   }
   assert {
@@ -24,7 +24,7 @@ run "people_get_a_handle_and_a_share" {
     dir = "./testdata/people"
   }
   assert {
-    condition     = output.teams["eng"].members[0].handle == "ann-lee" && output.teams["eng"].members[1].daily_usd == null && length(output.errors) == 0 && output.team_safety["eng"] == "strict" && output.safety["strict"].injection == "LOW_AND_ABOVE" && output.capture["eng"].days == 30 && output.agents_on && output.teams["eng"].agents[0].stopped == false && output.tool_servers["files"].transport == "http" && output.team_provider_tools["eng"] == ["google_search"]
+    condition     = output.teams["eng"].members[0].handle == "ann-lee" && output.teams["eng"].members[1].daily_usd == null && length(output.errors) == 0 && output.team_safety["eng"] == "strict" && output.safety["strict"].injection == "LOW_AND_ABOVE" && output.capture["eng"].days == 30 && output.agents_on && output.teams["eng"].agents[0].stopped == false && output.tool_servers["files"].transport == "http" && output.team_provider_tools["eng"] == ["google_search"] && output.keys_follow_team == true
     error_message = jsonencode(output.teams["eng"].members)
   }
 }
@@ -51,6 +51,10 @@ run "broken_settings_stop_the_plan" {
     dir = "./testdata/broken"
   }
   expect_failures = [output.teams, output.deployments, check.key_maker]
+  assert {
+    condition     = anytrue([for e in output.errors : strcontains(e, "catalogue: keys_follow_team is true or false")])
+    error_message = join("; ", output.errors)
+  }
 }
 
 # ---- governed evaluation (schema 3) -------------------------------------------------------------------------------------

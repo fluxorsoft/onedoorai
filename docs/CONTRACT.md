@@ -137,6 +137,12 @@ reads only schema 2 refuses them rather than ignoring them:
 | eval team | `eval_keys: {candidate, retest, judge, redteam}` | each `{models: "*candidates", "*approved" or [the team's models], budget_usd}`, made by the key step |
 | catalogue | `adapters: {model_provider, guardrail, identity, cost_sink, evidence_store}` | the adapter of each kind, by name (`gcs`) or `{name, ...settings}`; a kind not named gets the Google Cloud adapter (`vertex`, `model-armor`, `google`, `bigquery`, `gcs`), as before. A name this release does not install is refused |
 
+At any schema (since 1.1.4), off by default:
+
+| Where | Field | Meaning |
+|---|---|---|
+| catalogue | `keys_follow_team: true` | the key step keeps every existing team, person and agent key's model list in step with the team file: a model given to the team (say, by an approval) is added, one taken away is removed. Never a candidate, never a withdrawn model, never an empty list (a key the team file leaves with no model to call is left as it is); an agent key keeps its metadata. Not set or `false`: a key keeps the models it was made with, as since 1.1 (only withdrawn models leave it and come back) |
+
 The rules a plan checks, each refusal naming its reason:
 
 - A **candidate** model may be used only by the eval team, and is callable only by its candidate and red-team eval keys:

@@ -24,6 +24,13 @@ refused by its key ("key not allowed to access model") rather than told there is
 from the settings, which leave such a model out. No key ever gets an empty list (LiteLLM reads it as every model): a key
 whose every model is withdrawn is left as it is (it names only models that are not deployed), and a new key with no
 model to call is never made (the step stops with an error).
+
+Keys follow the team file (catalogue `keys_follow_team: true`, off by default; `follow` in wanted.json): the step also
+keeps every existing team, person and agent key's model list in step with the team's models (never its candidates, never
+a withdrawn model): a model given to the team (say, by an approval) is added, one taken away is removed. The rules above
+hold: withdrawn models stay off and come back when served, an agent key's metadata is kept, and no key gets an empty
+list (a key the team file leaves with no model to call is left as it is). Off, a key keeps the models it was made with,
+as in 1.1.
 """
 import base64
 import hashlib
@@ -92,11 +99,13 @@ def usual_models(models, w):
 
 
 def key_models(key, w):
-    """The model list and metadata an existing team, person or agent key should have now that some of the team's models
-    are withdrawn (past their deadline) or served again: (models, metadata, removed, restored), "empty" when every
-    model on it is withdrawn (it is left as it is: an empty list would call every model), or None when nothing changes.
-    Only what this step took off (the key's metadata `withdrawn`) is given back."""
-    if "withdrawn" not in w:  # no evals block: as in 1.1, a key's models are never changed after it is made
+    """The model list and metadata an existing team, person or agent key should have now: some of the team's models are
+    withdrawn (past their deadline) or served again, and with `follow` (keys_follow_team) the team file gave or took away
+    models. Returns (models, metadata, removed, restored, added, taken_away), "empty" when the key would be left with no
+    model (it is left as it is: an empty list would call every model), or None when nothing changes. `removed` and
+    `restored` are the withdrawn models; only what this step took off (the key's metadata `withdrawn`) is given back."""
+    follow = bool(w.get("follow"))
+    if "withdrawn" not in w and not follow:  # no evals block, not following: as in 1.1, a key's models never change
         return None
     have = list(key.get("models") or [])
     if not have:  # an empty list is LiteLLM's "every model"; not one this step makes, so not one it changes
@@ -105,8 +114,16 @@ def key_models(key, w):
     meta = dict(key.get("metadata") or {})
     taken = [m for m in meta.get("withdrawn") or [] if isinstance(m, str)]
     removed = [m for m in have if m in gone]
-    restored = [m for m in taken if m not in gone and m in served and m not in have]
-    models = [m for m in have if m not in gone] + restored
+    if follow:  # the team's models for its keys, as a new key would get them (usual_models), in the team file's order
+        want = [m for m in w.get("models") or [] if m not in set(w.get("candidates") or []) | gone]
+        restored = [m for m in taken if m not in gone and m in want and m not in have]
+        added = [m for m in want if m not in have and m not in restored]
+        taken_away = [m for m in have if m not in gone and m not in want]
+        models = [m for m in have if m in want] + restored + added
+    else:
+        restored = [m for m in taken if m not in gone and m in served and m not in have]
+        added, taken_away = [], []
+        models = [m for m in have if m not in gone] + restored
     still = sorted({m for m in taken if m in gone} | set(removed))
     if models == have and still == sorted(taken):
         return None
@@ -116,7 +133,7 @@ def key_models(key, w):
         meta["withdrawn"] = still
     else:
         meta.pop("withdrawn", None)
-    return models, meta, removed, restored
+    return models, meta, removed, restored, added, taken_away
 
 
 class Admin:
@@ -299,14 +316,19 @@ def run(wanted, admin, write=write_secret, apply=False, say=print, agents_secret
         if action == "keep" and apply and "." in alias and team in teams and                 (existing[team][alias].get("aliases") or {}) != (w.get("aliases") or {}):  # a person's key: the tools' names
             admin.set_key_aliases(existing[team][alias]["token"], w.get("aliases") or {})
             line["aliases"] = "updated"
-        if action in ("keep", "stop", "start") and not EVAL.match(alias):  # withdrawn models leave the key, and come back
+        if action in ("keep", "stop", "start") and not EVAL.match(alias):  # withdrawn models leave the key and come back;
+            # with keys_follow_team the key also follows the team file
             moved = key_models(existing[team][alias], w)
             if moved == "empty":
-                line["models"] = "left as they are: every model on this key is past its deadline (an empty list would call every model)"
+                line["models"] = ("left as they are: the team file leaves this key no model it may call (an empty list "
+                                  "would call every model)" if w.get("follow") else
+                                  "left as they are: every model on this key is past its deadline (an empty list would call every model)")
             elif moved is not None:
-                models, meta, removed, restored = moved
+                models, meta, removed, restored, added, taken_away = moved
                 changes += 1
                 line.update(models=models, withdrawn=removed, restored=restored)
+                if w.get("follow"):  # keys_follow_team: what the team file gave and took away
+                    line.update(added=added, taken_away=taken_away)
                 if not apply:
                     line["models_action"] = "would update"
                 elif team in teams:

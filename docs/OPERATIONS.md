@@ -42,6 +42,14 @@ schema 2) or `terraform` (1.0.0's way, the default for older settings, with a wa
 that it will stop accepting chosen values; the upgrade lane refuses a LiteLLM that has, until you switch. Switching revokes
 nothing.
 
+A key's model list is the team's models when the key is made. `keys_follow_team: true` in the catalogue (off by default)
+makes the key step keep every existing team, person and agent key in step with the team file on every deploy: a model
+given to the team is added, one taken away is removed, and the step's line for the key says what it `added` and
+`taken_away`. Candidates and withdrawn models never go on these keys, an agent key keeps its metadata, and no key is
+ever given an empty list (LiteLLM reads it as every model): a key the team file leaves with no model to call is left as
+it is, and the line says so. Eval keys and keys made by hand are not touched. A plan (`MODE=plan`) reports a key out of
+step as a difference. Without the switch, keys keep the models they were made with, as since 1.1.
+
 Key rotation by pull request: `rotate.yml` in the onboarding repository adds the next key when one is within 7 days of `key_days`, the deploy restarts
 the services listed under `restart:` in the team file, and the next run removes the old key. For a key that leaked, run `rotate.yml` by hand with `now:` set to the team: it opens
 the pull request for the next key at once; after that deploy, run it again to remove the old key. When a key is removed, the key step also disables the secret's
@@ -96,10 +104,11 @@ Off by default; since 1.1.3. With `"eval_gate": {"days": 365}` in the platform s
 - **The bot PR.** The workflow copies the run's summaries from the bucket and opens a PR adding them, every outcome (its
   own token; the repository must allow GitHub Actions to open pull requests). Approving a candidate is the next PR,
   `status: approved`.
-- **After an approval.** Keys keep the model list they were made with (as since 1.1). When an approval gives a team a new
-  alias, re-issue that team's keys (the rotation steps, or `rotate.yml` with `now:`; person and agent keys too) or widen
-  them through the admin service (`/key/update` with the team's models); otherwise the new alias is refused at the key
-  (403). An alias that moves to the approved model needs nothing.
+- **After an approval.** With `keys_follow_team: true` in the catalogue ([keys](#keys)), the deploy gives an approval's
+  new alias to the team's existing keys. Without it, keys keep the model list they were made with (as since 1.1): when
+  an approval gives a team a new alias, re-issue that team's keys (the rotation steps, or `rotate.yml` with `now:`;
+  person and agent keys too) or widen them through the admin service (`/key/update` with the team's models); otherwise
+  the new alias is refused at the key (403). An alias that moves to the approved model needs nothing.
 - **The bootstrap.** The eval team's project is a team project: list it in the bootstrap's `TEAM_PROJECTS` (the deployer
   needs the same rights there as in any team project), also when it is the gateway project itself.
 - **Runs.** `gcloud run jobs execute <name>-config --task-timeout=3600s --update-env-vars="^@^MODE=gate@GATE_ALIASES=candidates@GATE_RUN_ID=<id>"`
