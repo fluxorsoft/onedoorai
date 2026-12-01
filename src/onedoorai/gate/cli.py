@@ -77,6 +77,7 @@ def main(argv=None, *, store=None, keys=None, eval_fn=None, read_fn=None):
         return 0
     from .run import Gate
 
+    problems = {}  # a key that could not be read: each subject that needs it is recorded as an error, with its evidence
     try:
         if not a.door:
             raise ValueError("the door's address is needed (--door or GATE_DOOR)")
@@ -84,7 +85,15 @@ def main(argv=None, *, store=None, keys=None, eval_fn=None, read_fn=None):
             from . import keys as k
 
             roles = sorted({"judge"} | {s.role for s in todo if not s.reasons})
-            keys = k.from_env() if a.keys == "env" else k.from_secret_manager(settings.eval_team_file.get("project"), roles=roles)
+            if a.keys == "env":
+                keys = k.from_env()
+            else:  # one role at a time (live test, 1 December 2026: an unreadable judge key stopped the run with no record)
+                keys = {}
+                for r in roles:
+                    try:
+                        keys.update(k.from_secret_manager(settings.eval_team_file.get("project"), roles=[r]))
+                    except RuntimeError as e:
+                        problems[r] = str(e)
         if store is None:
             store = _store(a.store, a.bucket)
     except Exception as e:
@@ -94,6 +103,7 @@ def main(argv=None, *, store=None, keys=None, eval_fn=None, read_fn=None):
                  "rule_set": settings.eval_team_file.get("safety")}
     gate = Gate(settings, door=a.door, keys=keys, store=store, run_id=a.run_id, model_info=a.door_model_info,
                 max_connections=a.max_connections, commit=a.commit, guardrail=guardrail, eval_fn=eval_fn, read_fn=read_fn)
+    gate.key_problems = problems
     results, code = gate.run(todo)
     if a.summaries:
         _write_summaries(results, a.summaries)

@@ -194,7 +194,8 @@ class Gate:
             judge = {"alias": judge_door, "model": judge_model}
             for role in (subject.role, "judge"):
                 if not self.keys.get(role):
-                    raise GateError(f"no {role} key: the eval team's '{role}' eval key is needed")
+                    why_not = getattr(self, "key_problems", {}).get(role)
+                    raise GateError(f"no {role} key: the eval team's '{role}' eval key is needed" + (f" ({why_not})" if why_not else ""))
             inspect_eval, read_log, get_model = self._inspect()
             candidate = get_model(f"litellm-proxy/{subject.door_alias}", base_url=self.door, api_key=self.keys[subject.role],
                                   model_info=self.model_info)

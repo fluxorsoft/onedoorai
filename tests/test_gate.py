@@ -425,6 +425,26 @@ class GateRunTest(DoorCase):
         self.assertEqual(self.gate(settings_folder(), keys={"candidate": KEYS["candidate"]}), 2)
         self.assertIn("no judge key", self.summary()[1]["why"])
 
+    def test_a_key_secret_manager_cannot_read_is_an_error_with_its_evidence(self):
+        from unittest import mock
+
+        from onedoorai.gate import cli, keys as k
+
+        def read(project, roles):
+            if roles == ["judge"]:
+                raise RuntimeError("the judge eval key could not be read (secret llm-eval-key-judge: HTTP 400)")
+            return {r: KEYS[r] for r in roles}
+
+        with mock.patch.object(k, "from_secret_manager", side_effect=read):
+            code = cli.main(["--settings", str(settings_folder()), "--door", self.door, "--run-id", "r1", "--keys", "secret-manager"],
+                            store=self.store, read_fn=None)
+        self.assertEqual(code, 2)
+        summary = self.summary()[1]
+        self.assertEqual(summary["status"], "error")  # recorded, with its evidence: never a run with no record
+        self.assertIn("no judge key", summary["why"])
+        self.assertIn("HTTP 400", summary["why"])
+        self.assertIn("evidence.json", " ".join(self.gcs.objects))
+
 
 # ---- the lifecycle, against the settings rules ----------------------------------------------------------------------
 @unittest.skipIf(inspect_ai is None or yaml is None or not TERRAFORM, "needs inspect_ai, pyyaml and terraform")
