@@ -510,6 +510,45 @@ class AuthTest(unittest.TestCase):
 
 
 @unittest.skipIf(TestClient is None, "the dashboard's libraries are not installed")
+class SlowStoreTest(unittest.TestCase):
+    def test_evidence_is_read_in_parallel_from_a_slow_store(self):
+        """Live test 1.1.4: 1,000 runs in Cloud Storage, read one by one, timed out the runs page (60 s)."""
+        d = Path(tempfile.mkdtemp())
+        try:
+            store = fx.files_store(d)
+            fx.runs(store, count=32)
+            refs = list(store.list())
+
+            class Slow:
+                name = "slow"
+
+                def list(self, alias=None):
+                    return refs
+
+                def get(self, uri):
+                    time.sleep(0.05)
+                    return store.get(uri)
+
+                def uri(self, alias, run_id, file=""):
+                    return store.uri(alias, run_id, file)
+
+            data = Data(fx.settings(d, with_git=False), store=Slow(), now=NOW, cache_dir=d / "cache")
+            started = time.time()
+            got = data.evidence()
+            took = time.time() - started
+            self.assertEqual(len(got), len(refs))
+            self.assertGreaterEqual(len(refs), 32)
+            self.assertLess(took, len(refs) * 0.05 / 4, took)  # at least four times faster than one by one
+        finally:
+            for p in d.rglob("*"):
+                try:
+                    p.chmod(0o755 if p.is_dir() else 0o644)
+                except OSError:
+                    pass
+            shutil.rmtree(d, ignore_errors=True)
+
+
+@unittest.skipIf(TestClient is None, "the dashboard's libraries are not installed")
 class ScaleTest(unittest.TestCase):
     """1,000 runs (.eval headers read for the page shown) and 100,000 usage records behind the pretend PostgreSQL:
     page times recorded (p95). The million-row test is for the live stage, on BigQuery."""

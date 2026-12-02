@@ -266,9 +266,22 @@ class Data:
         except Exception:
             return uri
 
+    READERS = 16  # parallel reads of the evidence store (live test 1.1.4: 1,000 runs read one by one took over 60 s)
+
+    def _all(self, fn, items):
+        """fn over items, READERS at a time (the store's reads wait on the network, not on this machine)."""
+        items = list(items)
+        if len(items) < 2:
+            return [fn(i) for i in items]
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=min(self.READERS, len(items))) as pool:
+            return list(pool.map(fn, items))
+
     def evidence(self):
-        """[(ref, evidence JSON or None)], newest first."""
-        pairs = [(r, self.doc(r)) for r in self.refs()]
+        """[(ref, evidence JSON or None)], newest first. Documents not yet read are read in parallel, once each."""
+        refs = self.refs()
+        pairs = list(zip(refs, self._all(self.doc, refs)))
         pairs.sort(key=lambda p: ((p[1] or {}).get("when") or "", p[0].run_id), reverse=True)
         return pairs
 
@@ -354,6 +367,7 @@ class Data:
         total = len(pairs)
         page = max(1, int(page))
         chunk = pairs[(page - 1) * per_page: page * per_page]
+        self._all(self.header, [r["log"] for _, d in chunk for r in (d or {}).get("runs") or [] if r.get("log")])
         return {"total": total, "page": page, "per_page": per_page, "pages": max(1, -(-total // per_page)), "clouds": clouds,
                 "runs": [self._run_rows(r, d, with_headers=True) for r, d in chunk]}
 
