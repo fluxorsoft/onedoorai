@@ -240,8 +240,8 @@ except for the fixes below.
   Inspect itself; `INSPECT_REQUIRED_HOOKS=onedoorai/onedoorai_correlation` refuses a run without it. And
   `onedoorai.inspect.facts` gives Inspect the catalogue's prices where the door does not serve model facts
   ([evaluating with Inspect](docs/EVALUATING.md#one-id-per-sample-the-onedoorainspect-plug-in)).
-- **Adapters, chosen by name** (`onedoorai.core.adapters`): five kinds (model provider, guardrail, identity, cost sink,
-  evidence store), each found through a Python entry point group `onedoorai.<kind>`, so another package can add one
+- **Adapters, chosen by name** (`onedoorai.core.adapters`): six kinds (model provider, guardrail, identity, cost sink,
+  evidence store, and the key store added in 1.1.5), each found through a Python entry point group `onedoorai.<kind>`, so another package can add one
   without a change here. The Google Cloud edition's parts are the built-in adapters: `vertex`, `model-armor`, `google`
   (Google ID tokens and IAP assertions), `bigquery` (through Cloud Logging, as before) and `gcs` (a new write-once
   evidence store). The core fails closed for every guardrail (a raise, a timeout or an incomplete check refuses) and never
