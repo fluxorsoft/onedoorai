@@ -600,6 +600,25 @@ class RealPostgresTest(unittest.TestCase):
         self.assertIn(f"{self.table}_task", text, text)
 
 
+class BigQueryNamesTest(unittest.TestCase):
+    def test_no_reserved_keyword_is_used_as_a_name(self):
+        # live test 1.1.4: "AS at" made every read fail ("Syntax error: Unexpected keyword AT"); the pretend BigQuery
+        # cannot see it, so the query's own names are checked against GoogleSQL's reserved keywords
+        import re
+
+        from onedoorai.adapters.cost_sink.bigquery import SQL
+
+        reserved = set("""ALL AND ANY ARRAY AS ASC ASSERT_ROWS_MODIFIED AT BETWEEN BY CASE CAST COLLATE CONTAINS CREATE CROSS
+            CUBE CURRENT DEFAULT DEFINE DESC DISTINCT ELSE END ENUM ESCAPE EXCEPT EXCLUDE EXISTS EXTRACT FALSE FETCH FOLLOWING
+            FOR FROM FULL GROUP GROUPING GROUPS HASH HAVING IF IGNORE IN INNER INTERSECT INTERVAL INTO IS JOIN LATERAL LEFT
+            LIKE LIMIT LOOKUP MERGE NATURAL NEW NO NOT NULL NULLS OF ON OR ORDER OUTER OVER PARTITION PRECEDING PROTO
+            QUALIFY RANGE RECURSIVE RESPECT RIGHT ROLLUP ROWS SELECT SET SOME STRUCT TABLESAMPLE THEN TO TREAT TRUE
+            UNBOUNDED UNION UNNEST USING WHEN WHERE WINDOW WITH WITHIN""".split())
+        names = re.findall(r"\bAS\s+([A-Za-z_][A-Za-z0-9_]*)", SQL)
+        self.assertTrue(names)
+        self.assertEqual([n for n in names if n.upper() in reserved], [])
+
+
 class BigQueryTimeAndCapTest(unittest.TestCase):
     def test_the_time_comes_back_and_the_byte_cap_is_sent_when_set(self):
         calls = []

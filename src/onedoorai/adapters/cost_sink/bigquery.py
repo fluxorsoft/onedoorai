@@ -19,7 +19,7 @@ import sys
 from .. import _google
 
 SQL = """
-SELECT TO_JSON_STRING(jsonPayload.llm_usage) AS record, FORMAT_TIMESTAMP('%Y-%m-%dT%H:%M:%E6SZ', timestamp) AS at
+SELECT TO_JSON_STRING(jsonPayload.llm_usage) AS record, FORMAT_TIMESTAMP('%Y-%m-%dT%H:%M:%E6SZ', timestamp) AS written_at
 FROM `{dataset}.run_googleapis_com_stdout`
 WHERE jsonPayload.llm_usage IS NOT NULL
   AND (@team IS NULL OR jsonPayload.llm_usage.team = @team)
