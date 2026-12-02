@@ -1,4 +1,4 @@
-# OneDoorAI: a central LLM gateway on Google Cloud, with LiteLLM
+# OneDoorAI: a governed LLM gateway with LiteLLM that runs anywhere
 
 **OneDoorAI, formerly llm-gateway.** This is the home of OneDoorAI from 1.1.1 on: the code that was
 [fluxorsoft/llm-gateway](https://github.com/fluxorsoft/llm-gateway), which stays as it is for readers of the book *One Door

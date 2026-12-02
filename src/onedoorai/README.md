@@ -1,7 +1,7 @@
 # onedoorai
 
-One door to AI: the Python parts of [OneDoorAI](https://github.com/fluxorsoft/onedoorai), an open-source LLM gateway on
-Google Cloud built on LiteLLM.
+One door to AI: the Python parts of [OneDoorAI](https://github.com/fluxorsoft/onedoorai), an open-source governed LLM
+gateway built on LiteLLM that runs anywhere: Google Cloud or any Linux machine.
 
 Formerly llm-gateway. 1.1.5: the open edition on one VM. It adds the open guardrail (rule check, Presidio
 `onedoorai[presidio]`, and a prompt-injection classifier `onedoorai[classifier]`) on the `DoorGuardrail` bridge, the
