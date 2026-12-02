@@ -81,6 +81,7 @@ ENV PATH=/app/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/sbin:
     PRISMA_CLI_PATH=/opt/prisma/binaries/node_modules/.bin/prisma \
     PRISMA_CLI_QUERY_ENGINE_TYPE=binary \
     PRISMA_OFFLINE_MODE=true \
+    CHECKPOINT_DISABLE=1 \
     LITELLM_LOCAL_MODEL_COST_MAP=True \
     DISABLE_SCHEMA_UPDATE=true \
     PYTHONDONTWRITEBYTECODE=1 \
