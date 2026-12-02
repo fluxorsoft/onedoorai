@@ -31,7 +31,7 @@
    "name": "gcs",
    "test": "live/test_google_adapters.py",
    "result": "pass",
-   "run": "live acceptance of 1.1.4 (M2), 2 December 2026, onboarding repository onedoorai-onboarding: probe job qa-ga-runner (the runner's identity)",
+   "run": "live acceptance of 1.1.4, 2 December 2026, onboarding repository onedoorai-onboarding: probe job qa-ga-runner (the runner's identity)",
    "date": "2026-12-02",
    "region": "europe-west1"
   },
@@ -40,7 +40,7 @@
    "name": "model-armor",
    "test": "live/test_google_adapters.py",
    "result": "pass",
-   "run": "live acceptance of 1.1.4 (M2), 2 December 2026, onboarding repository onedoorai-onboarding: probe job qa-ga-gw (the gateway's image and identity)",
+   "run": "live acceptance of 1.1.4, 2 December 2026, onboarding repository onedoorai-onboarding: probe job qa-ga-gw (the gateway's image and identity)",
    "date": "2026-12-02",
    "region": "europe-west1"
   },
@@ -49,7 +49,7 @@
    "name": "google",
    "test": "live/test_google_adapters.py",
    "result": "pass",
-   "run": "live acceptance of 1.1.4 (M2), 2 December 2026, onboarding repository onedoorai-onboarding: probe job qa-ga-gw (the gateway's image and identity)",
+   "run": "live acceptance of 1.1.4, 2 December 2026, onboarding repository onedoorai-onboarding: probe job qa-ga-gw (the gateway's image and identity)",
    "date": "2026-12-02",
    "region": "europe-west1"
   },
@@ -58,7 +58,7 @@
    "name": "bigquery",
    "test": "live/test_google_adapters.py",
    "result": "pass",
-   "run": "live acceptance of 1.1.4 (M2), 2 December 2026, onboarding repository onedoorai-onboarding: probe job qa-ga-dash (the runner image as the dashboard's own identity, the usage dataset's reader)",
+   "run": "live acceptance of 1.1.4, 2 December 2026, onboarding repository onedoorai-onboarding: probe job qa-ga-dash (the runner image as the dashboard's own identity, the usage dataset's reader)",
    "date": "2026-12-02",
    "region": "europe-west1"
   }

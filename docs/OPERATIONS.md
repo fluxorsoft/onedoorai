@@ -173,7 +173,7 @@ to a new instance that needs every run's evidence reads each run's evidence once
 instance avoids it, at a cost; 1.1.4 has no platform setting for that ([DASHBOARD](DASHBOARD.md#google-cloud)). A person who is not a member gets
 IAP's refusal; the app itself refuses any request without IAP's signed header.
 
-Three choices, accepted for 1.1.4 (founder, 1 December 2026):
+Three choices, accepted for 1.1.4:
 
 - **Its own way out to the internet.** The dashboard has no VPC connector, so it reaches Google's APIs and
   `www.gstatic.com` directly, unlike the gateway (whose network has no internet route). It needs that route for one

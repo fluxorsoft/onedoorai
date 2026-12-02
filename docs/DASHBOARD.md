@@ -81,9 +81,9 @@ adding up 100,000 records in Python took over 3 s); each such query carries the 
 
 ## Sign-in
 
-Sign-in happens at the front door, and there are no roles in the open dashboard: everyone signed in sees every page
-(founder decision 5). In-app sign-in and roles (reader, team member, approver, auditor) and team-scoped views are part
-of the Enterprise layer. Approvals never depend on the dashboard: they are pull requests.
+Sign-in happens at the front door, and there are no roles in the open dashboard: everyone signed in sees every page.
+There is no in-app sign-in and there are no team-scoped views. Approvals never depend on the dashboard: they are pull
+requests.
 
 | `DASHBOARD_AUTH` | The front door | The app checks, on every request but `/healthz` |
 |---|---|---|
