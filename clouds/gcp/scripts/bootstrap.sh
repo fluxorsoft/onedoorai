@@ -23,6 +23,10 @@ g storage buckets describe "gs://$PROJECT-$NAME-tfstate" > /dev/null 2>&1 || {
 g artifacts repositories describe "$NAME" --location="$REPO_LOCATION" > /dev/null 2>&1 ||
   g artifacts repositories create "$NAME" --location="$REPO_LOCATION" --repository-format=docker
 
+# the dashboard (dashboard): IAP answers 412 "The IAP service account is not provisioned" until its service agent exists
+# (live test 1.1.4); made here, once, like the other service agents
+gcloud beta services identity create --service=iap.googleapis.com --project="$PROJECT" > /dev/null
+
 # with your own encryption keys (cmek_keys), the service agents that use them must exist first
 if [ "${CMEK:-0}" = 1 ]; then
   for s in sqladmin.googleapis.com secretmanager.googleapis.com; do gcloud beta services identity create --service="$s" --project="$PROJECT" > /dev/null; done

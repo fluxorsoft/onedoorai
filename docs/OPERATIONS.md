@@ -163,8 +163,9 @@ history (and rebuilds it on every settings change). Its service account reads th
 and nothing else. With the switch off the platform plans exactly as in 1.1.3.
 
 Before turning it on in a deployment bootstrapped with 1.1.3 or earlier, run `bootstrap.sh` again (same settings): since
-1.1.4 it enables the IAP API and gives the deployer `roles/iap.admin` on the gateway project, which the deploy needs to
-let `members` through IAP. Nothing else changes.
+1.1.4 it enables the IAP API, makes IAP's service agent (without it IAP answers 412 "The IAP service account is not
+provisioned") and gives the deployer `roles/iap.admin` on the gateway project, which the deploy needs to let `members`
+through IAP. Nothing else changes.
 
 After turning it on: open `https://dashboard.<domain>` from inside the network (a member of `members`); the first page
 after a quiet time takes a few seconds (no instance runs while nobody is looking). A person who is not a member gets
