@@ -200,7 +200,7 @@ class RefusedStreamTest(unittest.TestCase):
                     await asyncio.sleep(0.05)
         asyncio.run(run())
         [r] = [json.loads(x)["llm_usage"] for x in printed.getvalue().splitlines()]
-        self.assertEqual((r["usage_known"], r["usage_from"]), (True, "tokenizer"))
+        self.assertEqual((r["usage_known"], r["usage_from"], r["usage_estimate"]), (True, "tokenizer", True))
         self.assertGreater(r["input_tokens"], 0)
         self.assertGreater(r["output_tokens"], 5)
         self.assertNotIn("BLOCKWORD", json.dumps(r))  # counted, never written
@@ -219,6 +219,7 @@ class RefusedStreamTest(unittest.TestCase):
         r = lines(lambda: asyncio.sleep(0, usage.Usage().refused_stream(
             dict(REQUEST), self.REFUSAL, [Chunk(), Chunk(usage={"prompt_tokens": 3, "completion_tokens": 4})])))
         self.assertEqual([(x["llm_usage"]["input_tokens"], x["llm_usage"]["usage_from"]) for x in r], [(3, "provider")])
+        self.assertNotIn("usage_estimate", r[0]["llm_usage"])  # the provider's own counts are not an estimate
 
     def test_a_fault_never_changes_the_refusal(self):
         got = lines(lambda: asyncio.sleep(0, usage.Usage().refused_stream({"litellm_call_id": "x", "metadata": "no"}, self.REFUSAL)))

@@ -8,6 +8,8 @@ model_list:
   # a provider over its limit (fake_upstream.py): every call is answered 429
   - {model_name: pretend-limited-gemini, litellm_params: {model: gemini/gemini-2.5-flash, api_key: none, api_base: "http://127.0.0.1:9200"}}
   - {model_name: pretend-limited-openai, litellm_params: {model: openai/limited, api_key: none, api_base: "http://127.0.0.1:9200/v1"}}
+  # a Gemini that answers, with thinking tokens (fake_upstream.py, /answers/): the usage of a refused streamed answer
+  - {model_name: pretend-gemini, litellm_params: {model: gemini/gemini-2.5-flash, api_key: none, api_base: "http://127.0.0.1:9200/answers"}}
 mcp_servers:
   tools: {url: "http://127.0.0.1:8765/mcp", transport: http}
 litellm_settings: {callbacks: [usage.usage], drop_params: true, turn_off_message_logging: true}

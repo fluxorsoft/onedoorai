@@ -121,9 +121,14 @@ except for the fixes below. LiteLLM stays at 1.110.3.
 - **Fixed: a gate run past a model's deadline recorded a generic run error.** Its reason now says `withdrawn: deadline
   YYYY-MM-DD passed`, and the run makes no call.
 - **Fixed: a refused streamed answer was recorded with 0 tokens and no cost when the provider's chunks carried no
-  counts.** The record now has the provider's counts when the answer carries them, else counts the held answer with
-  LiteLLM's own local tokenizer after the refusal has gone (an estimate; the refusal is not slowed); new fields
-  `usage_known` and `usage_from` say which ([the usage record](docs/CONTRACT.md#6-the-usage-record)).
+  counts.** The door now asks the provider for its usage at the end of every streamed chat (`stream_options:
+  {"include_usage": true}`, added to the caller's own `stream_options`), so the record has the provider's counts,
+  thinking tokens included. A caller who did not ask for usage never sees that chunk: the door takes it out of the
+  answer. Only when no counts arrive is the held answer counted with LiteLLM's own local tokenizer after the refusal has
+  gone (an estimate, `usage_estimate: true`: it cannot see thinking tokens); new fields `usage_known` and `usage_from`
+  say which ([the usage record](docs/CONTRACT.md#6-the-usage-record)).
+- **The runner image runs exactly the Inspect it is tested with (0.3.292).** The `[inspect]` extra still allows a range
+  for people who install it themselves; the image's pin (and the dashboard image's) moves one tested release at a time.
 - **Fixed: changing only a suite's task or sample file did not need `evals.changed`.** The suite digest always covered
   those files (so the model became stale), but the pull request rule did not: a plan with the base (`base_dir`) now
   refuses such a change without `evals.changed`, as for a suite change.

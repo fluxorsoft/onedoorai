@@ -64,6 +64,72 @@ class ReadinessVersionTest(unittest.TestCase):
             self.assertNotIn(b"x-litellm-version", self.answer("/health/readiness"))
 
 
+class StreamUsageTest(unittest.TestCase):
+    """1.1.4: a streamed chat asks the provider for its usage (include_usage), so a refused streamed answer is recorded
+    with the provider's counts; the usage chunk reaches only a caller who asked for it."""
+
+    USAGE = {"prompt_tokens": 7, "completion_tokens": 263, "total_tokens": 270}
+
+    def run_stream(self, body, pieces):
+        """The filter in front of a pretend LiteLLM that answers with these SSE body pieces: (what LiteLLM got, the
+        caller's bytes)."""
+        seen, out = {}, []
+
+        async def sse_app(scope, receive, send):
+            seen["body"] = json.loads((await receive()).get("body", b""))
+            await send({"type": "http.response.start", "status": 200,
+                        "headers": [(b"content-type", b"text/event-stream; charset=utf-8")]})
+            for i, p in enumerate(pieces):
+                await send({"type": "http.response.body", "body": p, "more_body": i < len(pieces) - 1})
+
+        raw = json.dumps(body).encode()
+
+        async def receive():
+            return {"type": "http.request", "body": raw, "more_body": False}
+
+        async def send(m):
+            out.append(m)
+
+        scope = {"type": "http", "method": "POST", "path": "/v1/chat/completions", "query_string": b"", "headers": []}
+        asyncio.run(Filter(sse_app)(scope, receive, send))
+        return seen["body"], b"".join(m.get("body", b"") for m in out[1:])
+
+    def events(self):
+        a = json.dumps({"id": "c", "choices": [{"index": 0, "delta": {"content": "hel"}}]}).encode()
+        b = json.dumps({"id": "c", "choices": [{"index": 0, "delta": {"content": "lo"}, "finish_reason": "stop"}]}).encode()
+        u = json.dumps({"id": "c", "choices": [], "usage": self.USAGE}).encode()
+        whole = b"data: " + a + b"\n\ndata: " + b + b"\n\ndata: " + u + b"\n\ndata: [DONE]\n\n"
+        return [whole[:13], whole[13:70], whole[70:]]  # cut inside events, as a network does
+
+    def test_the_door_asks_for_usage_and_the_caller_never_sees_it(self):
+        sent, got = self.run_stream({**OK, "stream": True}, self.events())
+        self.assertEqual(sent["stream_options"], {"include_usage": True})
+        self.assertNotIn(b'"usage"', got)
+        self.assertIn(b'"hel"', got)
+        self.assertIn(b'"lo"', got)
+        self.assertTrue(got.endswith(b"data: [DONE]\n\n"), got[-40:])
+
+    def test_the_callers_own_stream_options_are_kept(self):
+        sent, got = self.run_stream({**OK, "stream": True, "stream_options": {"include_obfuscation": False}}, self.events())
+        self.assertEqual(sent["stream_options"], {"include_obfuscation": False, "include_usage": True})
+        self.assertNotIn(b'"usage"', got)
+
+    def test_a_caller_who_asked_gets_the_usage(self):
+        sent, got = self.run_stream({**OK, "stream": True, "stream_options": {"include_usage": True}}, self.events())
+        self.assertEqual(sent["stream_options"], {"include_usage": True})
+        self.assertIn(b'"completion_tokens": 263', got)
+
+    def test_usage_on_a_chunk_with_words_is_taken_off_and_the_words_kept(self):
+        c = json.dumps({"id": "c", "choices": [{"index": 0, "delta": {"content": "x"}}], "usage": self.USAGE}).encode()
+        _, got = self.run_stream({**OK, "stream": True}, [b"data: " + c + b"\n\n", b"data: [DONE]\n\n"])
+        self.assertNotIn(b"usage", got)
+        self.assertIn(b'"x"', got)
+
+    def test_a_whole_call_is_unchanged(self):
+        status, seen = call()
+        self.assertNotIn("stream_options", json.loads(seen["body"]))
+
+
 class GuardTest(unittest.TestCase):
     def test_a_normal_call_passes(self):
         status, seen = call()

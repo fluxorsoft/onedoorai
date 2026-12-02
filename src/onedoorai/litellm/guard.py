@@ -267,6 +267,7 @@ class Filter:
             extra["task"] = task
 
         body = b""
+        added_usage = False
         if fields is not None:
             while True:
                 message = await receive()
@@ -290,6 +291,7 @@ class Filter:
                      and fields is not EMBEDDINGS else shape(data))
             if wrong:
                 return await refuse(send, 400, "not allowed: " + wrong)
+            added_usage = usage_asked(data, fields)
             body = json.dumps(data).encode()
             headers += [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]
 
@@ -331,6 +333,8 @@ class Filter:
             send = facts_only(send)
         if (scope["method"], scope["path"]) in VERSIONED:
             send = with_version(send)
+        if added_usage:  # the door asked for the usage chunk, not the caller: the caller never sees it
+            send = without_usage(send)
 
         sent = False
 
@@ -349,6 +353,69 @@ class Filter:
                 TOLD.reset(token)
             except ValueError:  # reset from another context: nothing of this request's is left in it
                 pass
+
+
+def usage_asked(data, fields):
+    """A streamed chat request asks the provider for its usage at the end of the stream (stream_options include_usage),
+    so a streamed answer the guardrail holds and refuses is recorded with the provider's own counts, thinking tokens
+    included (live test 1.1.4: counted from the held words, a thinking model's refused answer was under-counted about
+    15 times). The caller's own stream_options are kept. True when the door added it (the caller did not ask)."""
+    if fields is not CHAT or data.get("stream") is not True:
+        return False
+    asked = data.get("stream_options")
+    if isinstance(asked, dict) and asked.get("include_usage") is True:
+        return False
+    data["stream_options"] = {**(asked if isinstance(asked, dict) else {}), "include_usage": True}
+    return True
+
+
+def _without_usage_event(event):
+    """One server-sent event, without the usage the caller did not ask for: a chunk that carries only usage is dropped
+    (None), and the usage field is taken out of any other."""
+    out, changed = [], False
+    for line in event.split(b"\n"):
+        if line.startswith(b"data:") and line[5:].strip() not in (b"", b"[DONE]"):
+            try:
+                chunk = json.loads(line[5:].strip())
+            except ValueError:
+                chunk = None
+            if isinstance(chunk, dict) and "usage" in chunk:
+                changed = True
+                if not chunk.get("choices"):
+                    return None
+                chunk.pop("usage")
+                line = b"data: " + json.dumps(chunk, separators=(",", ":")).encode()
+        out.append(line)
+    return b"\n".join(out) if changed else event
+
+
+def without_usage(send):
+    """A send that takes the provider's usage chunk out of a streamed answer (server-sent events) when the door, not
+    the caller, asked for it. Events are cut at their blank line, so a chunk split across messages is whole when read.
+    Anything that is not an event stream (an error answer) goes out unchanged."""
+    state = {"sse": False, "rest": b""}
+
+    async def strip(message):
+        if message["type"] == "http.response.start":
+            kind = dict(message.get("headers") or []).get(b"content-type", b"")
+            state["sse"] = kind.startswith(b"text/event-stream")
+            if state["sse"]:
+                message = {**message, "headers": [(k, v) for k, v in message.get("headers") or [] if k.lower() != b"content-length"]}
+            return await send(message)
+        if message["type"] != "http.response.body" or not state["sse"]:
+            return await send(message)
+        more = message.get("more_body", False)
+        events = (state["rest"] + message.get("body", b"")).split(b"\n\n")
+        tail = events.pop()  # the part after the last blank line: not yet a whole event
+        state["rest"] = tail if more else b""
+        body = b"".join(e + b"\n\n" for e in (_without_usage_event(x) for x in events) if e is not None)
+        if not more and tail:
+            last = _without_usage_event(tail)
+            body += last if last is not None else b""
+        if body or not more:
+            await send({"type": "http.response.body", "body": body, "more_body": more})
+
+    return strip
 
 
 READINESS = ("GET", "/health/readiness")

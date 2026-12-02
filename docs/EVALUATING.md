@@ -132,7 +132,8 @@ INSPECT_REQUIRED_HOOKS=onedoorai/onedoorai_correlation \
   `ONEDOORAI_INSPECT_TAG=off` turns the plug-in off for a run.
 - It uses Inspect's public hooks only, and is tested with `inspect_ai` 0.3.292; the extra allows 0.3.292 up to, not
   including, 0.3.300. The upper bound moves one Inspect release at a time, and only after the plug-in's tests pass on
-  that release.
+  that release. The runner and dashboard images install exactly the tested release (`INSPECT_VERSION`, 0.3.292), and
+  their pin moves the same way.
 
 ## Prices from the catalogue, without MODEL_INFO_ON
 

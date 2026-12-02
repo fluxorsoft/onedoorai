@@ -109,6 +109,45 @@ class FailedCallsTest(unittest.TestCase):
                 self.assertNotIn("BLOCKWORD", json.dumps(s))  # never the answer's words
                 self.assertNotIn("SKIPWORD", json.dumps(s))
 
+    def test_a_refused_streamed_thinking_answer_has_the_providers_counts(self):
+        """1.1.4 (live test: a thinking model's refused stream was counted 13 output tokens against 263 whole): the door
+        asks for the provider's usage, so the record carries the same counts as the whole answer's, thinking included,
+        and the caller, who did not ask, never sees the usage chunk."""
+        run = uuid.uuid4().hex[:8]
+        out = {}
+        for stream in (False, True):
+            task = f"{run}-gemini-{'s' if stream else 'w'}"
+            out[stream] = call("pretend-gemini", stream, task, "say the bad word")
+            with self.subTest(task):
+                self.assertEqual(out[stream][0], 400, out[stream][1][:200])
+        time.sleep(WAIT)
+        (w,), (s,) = records(f"{run}-gemini-w"), records(f"{run}-gemini-s")
+        self.assertEqual(s["usage_from"], "provider", s)
+        self.assertNotIn("usage_estimate", s)
+        self.assertEqual((s["input_tokens"], s["output_tokens"]), (w["input_tokens"], w["output_tokens"]), (s, w))
+        self.assertGreater(s["output_tokens"], 200)  # the thinking tokens are counted
+        self.assertEqual(s["cost_usd"], w["cost_usd"])
+        self.assertNotIn('"usage"', out[True][1])
+
+    def test_a_clean_stream_shows_usage_only_to_a_caller_who_asked(self):
+        def chunks(options):
+            body = {"model": "pretend-gemini", "stream": True, "messages": [{"role": "user", "content": "hello"}]}
+            if options is not None:
+                body["stream_options"] = options
+            r = urllib.request.Request(GATEWAY + "/v1/chat/completions", json.dumps(body).encode(),
+                                       {"Authorization": "Bearer sk-test", "Content-Type": "application/json"})
+            with urllib.request.urlopen(r, timeout=60) as a:
+                text = a.read().decode()
+            self.assertIn("data: [DONE]", text)
+            return [json.loads(x[5:]) for x in text.splitlines() if x.startswith("data: {")]
+
+        plain = chunks(None)
+        self.assertTrue(plain)
+        self.assertEqual([c for c in plain if "usage" in c], [])
+        self.assertIn("a plain answer", "".join((ch.get("delta") or {}).get("content") or "" for c in plain for ch in c["choices"]))
+        asked = [c["usage"] for c in chunks({"include_usage": True}) if c.get("usage")]
+        self.assertEqual(asked[-1]["completion_tokens"], 263, asked)
+
     def test_a_refusal_is_not_recorded_twice(self):
         task = "refused-" + uuid.uuid4().hex[:8]
         for stream in (False, True):

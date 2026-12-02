@@ -403,7 +403,9 @@ class Usage(CustomLogger):
     def _count(request_data, chunks, line):
         try:
             line["input_tokens"], line["output_tokens"], line["cost_usd"] = counted_usage(request_data, chunks, line["model"])
-            line["usage_known"], line["usage_from"] = True, "tokenizer"
+            # a fallback only (the door asks the provider for its counts): the held words, so an estimate that leaves
+            # out what never reached the stream as words (a thinking model's thinking)
+            line["usage_known"], line["usage_from"], line["usage_estimate"] = True, "tokenizer", True
         except Exception:  # not knowable: zeros, and the record says so
             line["usage_known"], line["usage_from"] = False, None
 

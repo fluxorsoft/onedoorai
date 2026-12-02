@@ -3,11 +3,15 @@
 # GATE=on (eval_gate in the platform settings) adds the eval gate: onedoorai installed with its Inspect extra, on a
 # Debian base (BASE=python:3.13-slim), as Inspect's libraries have no Alpine builds. GATE_PACKAGES adds the packages the
 # suites' tasks need (for example "inspect_evals==<version>"). Without them the image is as in 1.1.2.
+# Inspect is pinned to the release the gate is tested with (INSPECT_VERSION): the [inspect] extra allows a range for
+# people who install onedoorai themselves, but the image runs exactly the tested one (live test 1.1.4: the range let
+# 0.3.294 in). The pin moves one tested Inspect release at a time, with the dashboard image's.
 ARG BASE=python:3.13-alpine
 FROM hashicorp/terraform:1.16.5 AS terraform
 FROM ${BASE}
 ARG GATE=off
 ARG GATE_PACKAGES=""
+ARG INSPECT_VERSION=0.3.292
 COPY --from=terraform /bin/terraform /bin/terraform
 COPY core/settings /repo/core/settings
 COPY gateways/litellm/config /repo/gateways/litellm/config
@@ -17,7 +21,8 @@ COPY gateways/litellm/runner/run.sh /repo/runner/
 COPY src/onedoorai /opt/onedoorai/onedoorai
 COPY pyproject.toml LICENSE /build/
 COPY src/onedoorai /build/src/onedoorai
-RUN if [ "$GATE" = on ]; then pip install --no-cache-dir -q "/build[inspect]" openai==3.60.0 pyyaml==6.0.2 $GATE_PACKAGES \
+RUN if [ "$GATE" = on ]; then pip install --no-cache-dir -q "/build[inspect]" "inspect_ai==$INSPECT_VERSION" openai==3.60.0 pyyaml==6.0.2 $GATE_PACKAGES \
+      && python -c "import inspect_ai, sys; sys.exit(inspect_ai.__version__ != '$INSPECT_VERSION')" \
       && python -c "from importlib.metadata import entry_points as e; assert [x for x in e(group='inspect_ai') if x.name == 'onedoorai']"; \
     fi && rm -rf /build
 WORKDIR /repo/gateways/litellm/config

@@ -108,7 +108,7 @@ One line per call, `message: "llm usage"`, field `llm_usage`. Never the question
 | `input_tokens`, `output_tokens`, `cost_usd`, `seconds` | 1 | what it took |
 | `error`, `error_code` | 1 | why it failed |
 | `filters` | 2 (1.1.3) | for a guardrail's refusal: what the refusal named (the matched filters, such as `sdp` or `rai.dangerous`, or why the check did not count); otherwise null, and null for `guardrail_unavailable` (no filter ran). Never the words |
-| `usage_known`, `usage_from` | 2 (1.1.4) | only on the record of a streamed answer the guardrail refused: whether its tokens and cost are known, and from where: `provider` (the answer's own counts) or `tokenizer` (counted from the held answer with LiteLLM's local tokenizer, after the refusal went: an estimate); `usage_known: false` with zeros when neither could count them |
+| `usage_known`, `usage_from`, `usage_estimate` | 2 (1.1.4) | only on the record of a streamed answer the guardrail refused: whether its tokens and cost are known, and from where: `provider` (the provider's own counts, thinking tokens included: the door asks for them with `stream_options.include_usage` on every streamed chat, and takes that chunk out of the answer of a caller who did not ask for it) or, only when no counts arrived, `tokenizer` with `usage_estimate: true` (counted from the held answer with LiteLLM's local tokenizer, after the refusal went: it cannot count what never reached the stream as words, such as a model's thinking); `usage_known: false` with zeros when neither could count them |
 
 A reader of version 1 ignores the newer fields.
 
