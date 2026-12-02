@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "onedoorai"
 dynamic = ["version"]
-description = "One door to AI: the Python parts of OneDoorAI, an open-source governed LLM gateway with LiteLLM that runs anywhere: Google Cloud or any Linux machine"
+description = "One door to AI: the Python parts of OneDoorAI, a governed LLM gateway and eval gate, built on LiteLLM and Inspect, that runs anywhere"
 readme = "src/onedoorai/README.md"
 license = "Apache-2.0"
 authors = [{ name = "Rakesh Gupta", email = "rakesh@getpipewright.dev" }]

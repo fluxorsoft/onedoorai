@@ -1,4 +1,4 @@
-# OneDoorAI: a governed LLM gateway with LiteLLM that runs anywhere
+# OneDoorAI: a governed LLM gateway and eval gate, built on LiteLLM and Inspect, that runs anywhere
 
 **OneDoorAI, formerly llm-gateway.** This is the home of OneDoorAI from 1.1.1 on: the code that was
 [fluxorsoft/llm-gateway](https://github.com/fluxorsoft/llm-gateway), which stays as it is for readers of the book *One Door
