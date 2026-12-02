@@ -57,6 +57,7 @@ jobs:
           docker system prune -af > /dev/null
           REPO="ghcr.io/${GITHUB_REPOSITORY,,}" ONLY=door-gpu scripts/images.sh > images.json
           jq . images.json | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "door-gpu: built and published, not tested live on a GPU; classifier speed on a T4 measured separately (docs/GUARDRAIL-FINDINGS.md)" >> "$GITHUB_STEP_SUMMARY"
       - name: The image holds no Enterprise parts, and no Llama model
         run: |
           id="$(docker create "$(jq -r '.["door-gpu"]' images.json)")"

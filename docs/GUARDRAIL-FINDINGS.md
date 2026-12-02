@@ -222,8 +222,8 @@ runs the start-up self-test.
 
 ## On a GPU
 
-The GPU profile (`door-gpu`, [OPEN-EDITION](OPEN-EDITION.md#the-gpu-profile)) is documented and **not tested live**.
-The classifier measured on GPU:
+The GPU profile (`door-gpu`, [OPEN-EDITION](OPEN-EDITION.md#the-gpu-profile)) is documented, and its image is
+**built and published, not tested live on a GPU**. The classifier's speed on a T4 was measured separately:
 
 | Model | GPU | p50 / p95 per check | Memory | Measured |
 |---|---|---|---|---|

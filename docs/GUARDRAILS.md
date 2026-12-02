@@ -73,7 +73,7 @@ door with `COMPOSE_PROFILES` in `.env`:
 |---|---|---|---|
 | `standard` (the default) | `door` | off: every record says `prompt_injection: "off"` | a machine without a GPU, normal traffic |
 | `classifier` | `door-classifier` | on, on the CPU (`CLASSIFIER_SECONDS=120`) | low traffic, or when every call must be checked and seconds a call are acceptable |
-| `gpu` | `door-gpu` | on, on an NVIDIA GPU | the classifier at normal traffic ([the GPU profile](OPEN-EDITION.md#the-gpu-profile), not tested live) |
+| `gpu` | `door-gpu` | on, on an NVIDIA GPU | the classifier at normal traffic ([the GPU profile](OPEN-EDITION.md#the-gpu-profile): built and published, not tested live on a GPU; T4 speed measured separately, [GUARDRAIL-FINDINGS](GUARDRAIL-FINDINGS.md#on-a-gpu)) |
 
 At start-up the classifier checks two known attacks and two normal questions. If any is on the wrong side, the door
 logs `door guardrail self-test failed` and refuses every call with 503 until it is fixed.

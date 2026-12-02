@@ -31,7 +31,7 @@ Models: Gemini through the Gemini API, and local models through Ollama.
 |---|---|---|---|
 | `door` (profile `standard`) | `ghcr.io/fluxorsoft/onedoorai/door` | the door apps call; rule check and Presidio | 4001 |
 | `door-classifier` (profile `classifier`) | `.../door-classifier` | the same, plus the prompt-injection classifier on the CPU | 4001 |
-| `door-gpu` (profile `gpu`) | `.../door-gpu` | the same, classifier on an NVIDIA GPU (not tested live) | 4001 |
+| `door-gpu` (profile `gpu`) | `.../door-gpu` | the same, classifier on an NVIDIA GPU (built and published, not tested live on a GPU) | 4001 |
 | `door-admin` | `.../door` | LiteLLM's admin API, for the jobs only | 4000 |
 | `postgres` | PostgreSQL 16 | LiteLLM's database, and the usage records (the `usage` database, the cost sink's two roles) | none |
 | `seaweedfs` | SeaweedFS 4.56 | write-once evidence (S3 on 8333, inside the Compose network) | none |
@@ -147,7 +147,8 @@ Cloud: a team model's `fallback` is another of its models (the example's `suppor
 reserved through Compose's `deploy.resources.reservations.devices`.
 
 - **The host needs** the NVIDIA driver and the NVIDIA Container Toolkit.
-- **Not tested live.** This profile is documented, but no release test has run it on a GPU.
+- **Built and published, not tested live on a GPU.** The `door-gpu` image is built and published with each release,
+  but no release test has run it on a GPU. The classifier's speed on a T4 was measured separately (below).
 - **Speed**: the classifier measured on GPU: see the table in
   [GUARDRAIL-FINDINGS](GUARDRAIL-FINDINGS.md#on-a-gpu).
 - **Cost**: a machine with an NVIDIA T4 costs roughly £250 to £350 a month when always on, by cloud and region. Check

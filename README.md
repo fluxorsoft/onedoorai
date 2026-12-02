@@ -120,8 +120,8 @@ before and plans no change. LiteLLM stays at 1.110.3; Inspect at 0.3.292.
 - **The runner's jobs on the VM**:
   - `onedoorai keys --teams` makes and updates the teams, budgets and limits from the settings;
   - `onedoorai audit --store` writes the admin record to an evidence store.
-- **New images**: `door`, `door-classifier`, `door-gpu` (the GPU profile, documented and not tested live) and
-  `runner-open`. The standard `gateway` image is unchanged.
+- **New images**: `door`, `door-classifier`, `door-gpu` (the GPU profile: built and published, not tested live on a GPU; the classifier's
+  speed on a T4 measured separately, see [GUARDRAIL-FINDINGS](docs/GUARDRAIL-FINDINGS.md#on-a-gpu)) and `runner-open`. The standard `gateway` image is unchanged.
 - **The dashboard's first page is faster**. It reads 64 evidence documents at once, and starts reading when it starts.
   Measured with 1,000 runs: 3.7 s before, 1.2 s now. On Google Cloud an optional `dashboard.min_instances` (default 0)
   keeps instances running.
@@ -772,7 +772,8 @@ repeated.
   - of 10 racing writers, 1 stored and 9 were refused;
   - a bucket with Object Lock refused deleting a stored object.
 - **The Compose file was checked for each door** with `docker compose config`.
-- **Not tested live**: the GPU profile.
+- **Not tested live**: the GPU profile. The `door-gpu` image is built and published, not tested live on a GPU; the
+  classifier's speed on a T4 was measured separately ([GUARDRAIL-FINDINGS](docs/GUARDRAIL-FINDINGS.md#on-a-gpu)).
 
 Not tested: the loss of a whole Google Cloud region, production sizes, sustained load, your own certificates, Shared VPC
 and on-premises callers, embeddings with a real model, and the drift schedule (its job was run by hand).
@@ -787,7 +788,7 @@ and on-premises callers, embeddings with a real model, and the drift schedule (i
 | `ghcr.io/fluxorsoft/onedoorai/dashboard` | the read-only dashboard (since 1.1.4); mount your settings at `/srv/settings` ([DASHBOARD](docs/DASHBOARD.md)) |
 | `ghcr.io/fluxorsoft/onedoorai/door` | the open edition's door: LiteLLM, the rule check and Presidio (since 1.1.5, [OPEN-EDITION](docs/OPEN-EDITION.md)) |
 | `ghcr.io/fluxorsoft/onedoorai/door-classifier` | the same with the prompt-injection classifier (Qwen3Guard-Gen-0.6B, CPU) |
-| `ghcr.io/fluxorsoft/onedoorai/door-gpu` | the same for an NVIDIA GPU (not tested live) |
+| `ghcr.io/fluxorsoft/onedoorai/door-gpu` | the same for an NVIDIA GPU: built and published, not tested live on a GPU; T4 speed measured separately ([GUARDRAIL-FINDINGS](docs/GUARDRAIL-FINDINGS.md#on-a-gpu)) |
 | `ghcr.io/fluxorsoft/onedoorai/runner-open` | the open edition's jobs and eval gate |
 
 They are signed. Verify with cosign 3 or newer:
