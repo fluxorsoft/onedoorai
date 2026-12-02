@@ -81,5 +81,6 @@ R2's free tier includes 10 GB a month and egress at no charge; check Cloudflare'
 
 - The dashboard reads the same store (`EVIDENCE_STORE=s3` with the same settings). Give it credentials that can only
   read.
-- The admin record of the open edition (`onedoorai audit --store s3`) goes into the same store, under `audit/`,
-  write-once and chained day to day.
+- The admin record of the open edition (`onedoorai audit --store s3`) goes into the same store, beside the
+  runs (`evidence/audit/<UTC time>/record.json` in the bucket), write-once and chained day to day. The dashboard does
+  not list these as runs.

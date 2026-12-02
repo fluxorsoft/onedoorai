@@ -387,6 +387,31 @@ class FilesStoreMountedElsewhereTest(unittest.TestCase):
 
 
 @unittest.skipIf(TestClient is None, "the dashboard's libraries are not installed")
+class AdminRecordsAreNotRunsTest(unittest.TestCase):
+    """Live test 1.1.5: the open edition's admin records (onedoorai audit --store) share the evidence store under the
+    name "audit"; the runs page listed them as runs with no evidence.json."""
+
+    def test_the_runs_page_leaves_the_admin_records_out(self):
+        d = Path(tempfile.mkdtemp())
+        try:
+            store = fx.files_store(d / "ev")
+            made = fx.runs(store, count=2)
+            store.put("audit", "2026-12-02T143025Z", {"record.json": json.dumps({"digest": "x", "previous": None})})
+            data = Data(fx.settings(d), store=store, sink=fx.postgres(fx.usage_rows(made)),
+                        adapters_dir=fx.ROOT / "adapters", now=NOW, cache_dir=d / "cache")
+            runs = _client(create_app(data, auth_mod.make("none", host="127.0.0.1"))).get("/api/runs").json()
+            self.assertEqual(runs["total"], 2)
+            self.assertNotIn("audit", {r["alias"] for r in runs["runs"]})
+        finally:
+            for p in d.rglob("*"):
+                try:
+                    p.chmod(0o755 if p.is_dir() else 0o644)
+                except OSError:
+                    pass
+            shutil.rmtree(d, ignore_errors=True)
+
+
+@unittest.skipIf(TestClient is None, "the dashboard's libraries are not installed")
 class SumsAndFallbackTest(unittest.TestCase):
     """1.1.4: the cost sink adds up (aggregate) when it can; a sink without aggregate gives the same pages, added up in
     Python as before."""

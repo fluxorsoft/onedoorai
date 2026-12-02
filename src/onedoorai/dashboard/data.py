@@ -247,7 +247,9 @@ class Data:
     def refs(self):
         if self.store is None:
             return []
-        return self._cached("refs", lambda: list(self.store.list()))
+        # the open edition's admin records share the store under the name "audit" (onedoorai audit --store): they are
+        # not evaluation runs (live test, 1.1.5: they were listed as runs with no evidence.json)
+        return self._cached("refs", lambda: [r for r in self.store.list() if r.alias != "audit"])
 
     def doc(self, ref):
         uri = ref.uri + "evidence.json"

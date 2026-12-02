@@ -118,7 +118,7 @@ Every job is one `docker compose run --rm runner <job>`:
 |---|---|---|
 | Teams and keys | `keys --teams ... --wanted ... --apply` | after every settings change, and daily (keys expire) |
 | Budget levels | `budgets` | daily or hourly: one line per team (`ok`, `80`, `100`) |
-| Admin record | `audit` | daily: what LiteLLM is set to, write-once in the evidence store under `audit/`, chained day to day |
+| Admin record | `audit` | daily: what LiteLLM is set to, write-once in the evidence store (`evidence/audit/` in the bucket), chained day to day |
 | Eval gate | `gate --aliases candidates` (or `--base <ref>`) | when the settings change: evidence in the store, summaries with `--summaries` |
 | Retirement re-test | `retest plan --settings /srv/repo/<settings>` | when a model is retiring |
 
