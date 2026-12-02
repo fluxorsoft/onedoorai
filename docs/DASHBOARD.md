@@ -116,6 +116,18 @@ docker compose -f local/compose.yaml --profile dashboard up -d
 # http://127.0.0.1:4002  (oauth2-proxy signs you in; the dashboard itself has no published port)
 ```
 
+What the live test of 1.1.4 found you need (reference VM, Keycloak as the provider):
+
+- Register `http://127.0.0.1:4002/oauth2/callback` as the client's redirect address, and let only your email domain in
+  (`DASHBOARD_EMAIL_DOMAINS`): a user of another domain signs in at the provider and is then refused (403).
+- oauth2-proxy reads the provider's discovery document at `OIDC_ISSUER` from inside its container, and your browser is
+  sent to the same issuer: a hosted provider is reachable at one address from both. A test provider on your own machine
+  (`http://127.0.0.1:8081/...`) is not reachable by that address from the container; then also set, in a Compose
+  override for `dashboard-signin`, `OAUTH2_PROXY_SKIP_OIDC_DISCOVERY=true` with `OAUTH2_PROXY_LOGIN_URL` (the browser's
+  address) and `OAUTH2_PROXY_REDEEM_URL` and `OAUTH2_PROXY_OIDC_JWKS_URL` (the container's address of the provider).
+- The clone and the evidence folder must be readable by the dashboard's user (65532): a clone made under a strict
+  umask (`077`) answers 500 on every page until `chmod -R go+rX` (the log says `PermissionError`).
+
 The dashboard answers only oauth2-proxy's address on the Compose network (`DASHBOARD_PROXY_FROM`). The clone and the
 evidence folder are mounted read-only. Usage records come from PostgreSQL when `COST_SINK=postgres` and `COST_SINK_DSN`
 are set (a role with SELECT only: [OPERATIONS](OPERATIONS.md#the-postgresql-cost-sink-and-the-files-evidence-store)).

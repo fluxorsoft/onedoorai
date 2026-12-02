@@ -416,6 +416,24 @@ cd local && docker compose up -d
 # admin UI http://127.0.0.1:4000/ui/ (admin, sk-local-admin); apps call http://127.0.0.1:4001
 ```
 
+Make a key for one pretend model with the admin API (the local master key is in `local/compose.yaml`), then call the
+door with it, as an app would:
+
+```bash
+LLM_KEY=$(curl -s http://127.0.0.1:4000/key/generate -H "Authorization: Bearer sk-local-admin" \
+  -H "Content-Type: application/json" -d '{"models": ["support-chat"]}' \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["key"])')
+curl -s http://127.0.0.1:4001/v1/chat/completions -H "Authorization: Bearer $LLM_KEY" \
+  -H "Content-Type: application/json" -d '{"model": "support-chat", "messages": [{"role": "user", "content": "Hello"}]}'
+# {"id": ..., "choices": [{"message": {"content": "Pretend model B says hello from the second place.", ...}}], ...}
+docker compose logs gateway | grep '"llm usage"'   # one usage record per call: who, which model, tokens, cost
+```
+
+The same key may not call `orders-fast` (403), and a field the door does not allow is refused with a 400 that names
+it. `docker compose down -v` removes it all. The tools (`pip install onedoorai`), the read-only dashboard
+(`--profile dashboard`, with a sign-in provider: [DASHBOARD](docs/DASHBOARD.md#compose)) and
+the eval gate ([EVALUATING](docs/EVALUATING.md)) work with it too.
+
 ## Add a team
 
 Add `settings/<yours>/teams/<team>.yaml` and open a pull request:
