@@ -1,0 +1,181 @@
+# The open edition: OneDoorAI on one VM
+
+OneDoorAI without a Google Cloud project, on one Linux machine with Docker Compose. It is protected from the first call
+and uses the same settings files and rules as the Google Cloud edition:
+
+- **the door**: the request filter and LiteLLM, with the [open guardrail](GUARDRAILS.md) on every question and answer,
+  streamed answers held;
+- team keys, budgets and limits;
+- usage records in PostgreSQL;
+- the eval gate with Inspect, and write-once evidence in S3-compatible storage (SeaweedFS on the VM, or Cloudflare R2);
+- the read-only dashboard behind OIDC sign-in.
+
+Models: Gemini through the Gemini API, and local models through Ollama.
+
+- [What runs](#what-runs)
+- [Before you start](#before-you-start)
+- [Set it up](#set-it-up)
+- [Teams and keys](#teams-and-keys)
+- [The jobs](#the-jobs)
+- [Models](#models)
+- [The GPU profile](#the-gpu-profile)
+- [Security](#security)
+- [What it costs](#what-it-costs)
+- [Upgrades and backups](#upgrades-and-backups)
+
+## What runs
+
+`open/compose.yaml`:
+
+| Service | Image | What it does | Port (127.0.0.1 only) |
+|---|---|---|---|
+| `door` (profile `standard`) | `ghcr.io/fluxorsoft/onedoorai/door` | the door apps call; rule check and Presidio | 4001 |
+| `door-classifier` (profile `classifier`) | `.../door-classifier` | the same, plus the prompt-injection classifier on the CPU | 4001 |
+| `door-gpu` (profile `gpu`) | `.../door-gpu` | the same, classifier on an NVIDIA GPU (not tested live) | 4001 |
+| `door-admin` | `.../door` | LiteLLM's admin API, for the jobs only | 4000 |
+| `postgres` | PostgreSQL 16 | LiteLLM's database, and the usage records (the `usage` database, the cost sink's two roles) | none |
+| `seaweedfs` | SeaweedFS 4.56 | write-once evidence (S3 on 8333, inside the Compose network) | none |
+| `ollama` (profile `ollama`) | Ollama | local models | none |
+| `runner` (profile `jobs`) | `.../runner-open` | the jobs, run with `docker compose run --rm runner ...` | none |
+| `dashboard`, `dashboard-signin` (profile `dashboard`) | `.../dashboard`, oauth2-proxy 7.7.1 | the dashboard, behind OIDC sign-in | 4002 |
+
+Exactly one door runs. Choose it, and the other profiles, with `COMPOSE_PROFILES` in `open/.env`
+(`standard,ollama` by default).
+
+How settings become the door's config, with the same rules as the Google Cloud edition (`core/settings`):
+
+- `clouds/vm` is a Terraform root that only writes files: `generated/door/config.yaml` (the models and the guardrail),
+  `generated/runner/teams.json` and `generated/runner/wanted.json`.
+- It refuses settings the VM cannot serve, and lists every reason:
+  - a team without `cloud: vm`;
+  - a Vertex AI model;
+  - an agent (agents need a Google identity);
+  - the Google Cloud adapters.
+
+## Before you start
+
+- A Linux VM with Docker Engine and the Compose plugin, Terraform 1.11 or later, and Git. Size:
+  - the standard door with Ollama and a small model: 4 vCPU and 16 GB of memory;
+  - the classifier on the CPU: about 3 GB more memory, and seconds per call;
+  - disk: 30 GB, or 40 GB with the classifier image.
+- A settings repository (a copy of `settings/open-example`). Every team says `cloud: vm`, and the catalogue chooses the
+  open adapters:
+
+  ```yaml
+  schema: 3
+  adapters: {guardrail: rules, cost_sink: postgres, evidence_store: s3, key_store: files}
+  ```
+- For Gemini: a Gemini API key on a **paid tier**. On the free tier, Google may use what is sent to improve its
+  products, so never send real data with a free key.
+- For the dashboard: an OIDC client (any OIDC provider) and a DNS name with TLS in front of port 4002.
+
+## Set it up
+
+```bash
+git clone https://github.com/fluxorsoft/onedoorai /opt/onedoorai && cd /opt/onedoorai/open
+sudo ./setup.sh                                   # .env, secrets/ and keys/ with random values, never printed
+# the Gemini API key into the key store: docs/KEY-STORE.md#the-platforms-own-keys
+# in .env: ONEDOORAI_REPO=/opt/settings-repo and ONEDOORAI_SETTINGS=settings (your settings repository and its folder)
+terraform -chdir=../clouds/vm init && terraform -chdir=../clouds/vm apply -var settings_dir=/opt/settings-repo/settings
+docker compose up -d                              # PostgreSQL, SeaweedFS, the admin service, the door, Ollama
+docker compose exec ollama ollama pull qwen3:0.6b && docker compose exec ollama ollama cp qwen3:0.6b qwen3-0.6b
+```
+
+Then:
+
+1. Make the evidence bucket with Object Lock, and check that it is write-once ([EVIDENCE-S3](EVIDENCE-S3.md)).
+2. Make the teams and keys (next section).
+3. Call the door at `http://127.0.0.1:4001/v1` with a team's key, as on Google Cloud ([CONTRACT](CONTRACT.md)).
+
+## Teams and keys
+
+```bash
+docker compose run --rm runner keys --teams /srv/generated/runner/teams.json --wanted /srv/generated/runner/wanted.json            # what would change (exit 2)
+docker compose run --rm runner keys --teams /srv/generated/runner/teams.json --wanted /srv/generated/runner/wanted.json --apply    # make it so
+```
+
+The teams are made or updated in LiteLLM with their models, monthly budget and limits. The same fields are set by
+Terraform on Google Cloud. A team that is not in the settings is reported, never deleted. Keys are made, kept, rotated
+and deleted as the settings say, and their values written only to the files key store ([KEY-STORE](KEY-STORE.md)).
+After a settings change: `terraform -chdir=clouds/vm apply`, `docker compose up -d` (the door reads its new config),
+then the key step.
+
+## The jobs
+
+Every job is one `docker compose run --rm runner <job>`:
+
+| Job | Command | When |
+|---|---|---|
+| Teams and keys | `keys --teams ... --wanted ... --apply` | after every settings change, and daily (keys expire) |
+| Budget levels | `budgets` | daily or hourly: one line per team (`ok`, `80`, `100`) |
+| Admin record | `audit` | daily: what LiteLLM is set to, write-once in the evidence store under `audit/`, chained day to day |
+| Eval gate | `gate --aliases candidates` (or `--base <ref>`) | when the settings change: evidence in the store, summaries with `--summaries` |
+| Retirement re-test | `retest plan --settings /srv/repo/<settings>` | when a model is retiring |
+
+`open/systemd/` has an example timer that runs the daily jobs:
+
+```bash
+sudo cp open/systemd/onedoorai-jobs.* /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now onedoorai-jobs.timer
+```
+
+Their lines go to the journal (`journalctl -u onedoorai-jobs`): alert on `"level": "100"` and on a failed unit.
+
+## Models
+
+| Provider | Catalogue | Row | Notes |
+|---|---|---|---|
+| `gemini` | `provider: gemini`, `locations: [global]`, a `price` | `gemini/<model>`, key `os.environ/GEMINI_API_KEY` | the door reads the key from the key store at start |
+| `ollama` | `provider: ollama`, `locations: [local]`, a `price` if you want local calls counted | `ollama_chat/<model>` at `OLLAMA_API_BASE` | no data leaves your machines; the model's licence is yours to accept; name it without `:` |
+
+The example uses `qwen3-0.6b` (Qwen3 0.6B, Apache-2.0), a small model that runs on a CPU. Failover works as on Google
+Cloud: a team model's `fallback` is another of its models (the example's `support-chat` falls back to its local model).
+
+## The GPU profile
+
+`COMPOSE_PROFILES=gpu,...` runs `door-gpu`. That is the classifier with torch built for CUDA 12.8, on one NVIDIA GPU
+reserved through Compose's `deploy.resources.reservations.devices`.
+
+- **The host needs** the NVIDIA driver and the NVIDIA Container Toolkit.
+- **Not tested live.** This profile is documented, but no release test has run it on a GPU.
+- **Speed**: the classifier measured on GPU: see the table in
+  [GUARDRAIL-FINDINGS](GUARDRAIL-FINDINGS.md#on-a-gpu).
+- **Cost**: a machine with an NVIDIA T4 costs roughly £250 to £350 a month when always on, by cloud and region. Check
+  your provider's current prices.
+
+On a CPU, choose `classifier` (slow, every call checked) or `standard` (prompt injection not checked, and said so in
+every record and on the dashboard).
+
+## Security
+
+- **Ports.** Every port is published on 127.0.0.1 only. Put your own TLS proxy (Caddy, nginx, a cloud load balancer) in
+  front of the door (4001) and the dashboard's sign-in (4002); never publish 4000.
+- **Secrets.** These live in `open/.env` (0600), `open/secrets/` (0700) and `open/keys/` (0700, user 65532). None is in
+  the Compose file, the images or the generated files. Encrypt the disk and back these up.
+- **Signed images.** The door images are signed: `cosign verify ghcr.io/fluxorsoft/onedoorai/door:1.1.5
+  --certificate-identity-regexp '^https://github.com/fluxorsoft/onedoorai/' --certificate-oidc-issuer
+  https://token.actions.githubusercontent.com`.
+- **Usage records.** The door's database role may only insert usage records, and the dashboard's may only read them.
+- **Nothing at start-up.** Presidio's spaCy model and the classifier's model are in the images, so nothing is
+  downloaded when the door starts. The Gemini API and Ollama are the door's only outbound calls.
+
+## What it costs
+
+| Item | Cost (list prices, check them) |
+|---|---|
+| The VM | one machine; for example 4 vCPU and 16 GB is about $0.15 an hour on Google Cloud's e2-standard-4 |
+| Gemini API | the Gemini API's per-token price for your models |
+| Ollama | the VM only |
+| SeaweedFS | the VM's disk |
+| Cloudflare R2 (instead) | free to 10 GB a month, no egress charge |
+| Presidio and the rule check | about 0.4 GB of memory, 12 ms a check |
+| The classifier on a CPU | about 3 GB of memory, seconds a call |
+
+## Upgrades and backups
+
+- **Upgrades.** Pull the new release's images (pinned by version in `open/compose.yaml`), apply `clouds/vm` again, then
+  `docker compose up -d` and the key step. LiteLLM's database schema is migrated by the admin service on start.
+- **Back up**:
+  - the PostgreSQL volume (`pg_dump` the `litellm` and `usage` databases);
+  - `open/.env`, `open/secrets/` and `open/keys/`;
+  - the SeaweedFS volume, or use R2 with a bucket lock instead.

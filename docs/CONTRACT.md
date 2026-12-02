@@ -69,6 +69,15 @@ Model Armor's filters are named `rai` (with its category, as `rai.dangerous`, `r
 `pi_and_jailbreak`, `malicious_uris`, `csam` and `virus_scan`. An evaluation can count refusals by filter from these
 names; an app should show the message and not parse more than the word `blocked`.
 
+On the open edition (since 1.1.5) the guardrail is the open guardrail's layers ([GUARDRAILS](GUARDRAILS.md)), with the
+same rule and the same shape: `Content blocked by rules (rules: card_number)`, `Content blocked by presidio (presidio:
+CREDIT_CARD)`, `Content blocked by classifier (classifier: prompt_injection)`, and `503` with
+`(<layer>: guardrail_unavailable)`. Filters: the rule check's `card_number`, `uk_bank_details`, `iban`, `uk_nino`,
+`link_not_allowed`, `injection`; Presidio's entity names (`CREDIT_CARD`, `IBAN_CODE`, `UK_NINO`, `UK_BANK_ACCOUNT`,
+`UK_SORT_CODE`); the classifier's `prompt_injection`. The prompt-injection classifier reads the caller's turns only and
+checks requests only; where it is off, prompt injection is checked only by the rule check's phrase list, and every usage
+record says `prompt_injection: "off"`.
+
 Proven by `gateways/litellm/gateway/tests/integration` for LiteLLM, against a pretend safety service, on every change.
 
 ## 4. What Google Cloud provides
@@ -107,7 +116,8 @@ One line per call, `message: "llm usage"`, field `llm_usage`. Never the question
 | `project`, `location` | 1 | where the model ran and was billed |
 | `input_tokens`, `output_tokens`, `cost_usd`, `seconds` | 1 | what it took |
 | `error`, `error_code` | 1 | why it failed |
-| `filters` | 2 (1.1.3) | for a guardrail's refusal: what the refusal named (the matched filters, such as `sdp` or `rai.dangerous`, or why the check did not count); otherwise null, and null for `guardrail_unavailable` (no filter ran). Never the words |
+| `filters` | 2 (1.1.3) | for a guardrail's refusal: what the refusal named (the matched filters, such as `sdp` or `rai.dangerous`, or why the check did not count; on the open edition since 1.1.5 the open guardrail's, such as `card_number`, `CREDIT_CARD` or `prompt_injection`); otherwise null, and null for `guardrail_unavailable` (no filter ran). Never the words |
+| `prompt_injection` | 2 (1.1.5) | only on the open edition's door: `off` when its prompt-injection classifier is off, else the classifier's model (`qwen3guard-gen`, `prompt-guard-2`). Not in the Google Cloud edition's records |
 | `usage_known`, `usage_from`, `usage_estimate` | 2 (1.1.4) | only on the record of a streamed answer the guardrail refused: whether its tokens and cost are known, and from where: `provider` (the provider's own counts, thinking tokens included: the door asks for them with `stream_options.include_usage` on every streamed chat, and takes that chunk out of the answer of a caller who did not ask for it) or, only when no counts arrived, `tokenizer` with `usage_estimate: true` (counted from the held answer with LiteLLM's local tokenizer, after the refusal went: it cannot count what never reached the stream as words, such as a model's thinking); `usage_known: false` with zeros when neither could count them |
 
 A reader of version 1 ignores the newer fields.
@@ -119,8 +129,8 @@ each record back with `_at`, the time it was written; `_at` is the reader's, not
 also add the records up itself (`aggregate(kind, team=, since=, prefixes=)`, optional, since 1.1.4; `bigquery` and
 `postgres` have it): `refusals` gives `{team, filter, calls}` for refused calls (a 503 `guardrail_unavailable` counts
 under that name), and `by_task_prefix` gives `{prefix, calls, cost_usd, unknown, clouds}` per eval id (the task id's
-first part), for the prefixes asked. A sink without it is read with `query` and added up by the reader, with the same
-results.
+first part), for the prefixes asked; since 1.1.5 `postgres` also has `prompt_injection`, `{team, value, calls}`. A sink
+without it is read with `query` and added up by the reader, with the same results.
 
 A call refused at the key (`401`, `403`: before LiteLLM sets the call up) keeps its `task`, `agent` and `acting_for` in
 its record (since 1.1.4): the request filter's values are read from the request itself.

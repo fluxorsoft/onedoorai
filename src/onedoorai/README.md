@@ -3,7 +3,12 @@
 One door to AI: the Python parts of [OneDoorAI](https://github.com/fluxorsoft/onedoorai), an open-source LLM gateway on
 Google Cloud built on LiteLLM.
 
-Formerly llm-gateway. 1.1.4: the read-only OneDoorAI dashboard (`onedoorai[dashboard]`); a PostgreSQL cost sink
+Formerly llm-gateway. 1.1.5: the open edition on one VM. It adds the open guardrail (rule check, Presidio
+`onedoorai[presidio]`, and a prompt-injection classifier `onedoorai[classifier]`) on the `DoorGuardrail` bridge, the
+`gemini` and `ollama` model providers, an `s3` evidence store (write-once), and the key store adapters (`secret-manager`,
+`files`).
+
+1.1.4: the read-only OneDoorAI dashboard (`onedoorai[dashboard]`); a PostgreSQL cost sink
 (`onedoorai[postgres]`) and a files evidence store; keys that follow the team file (off by default); a guardrail that
 cannot be asked refuses the call with 503 `guardrail_unavailable`; real token counts on refused streamed answers.
 

@@ -9,11 +9,14 @@ team, which Google Cloud project pays, which models and locations are allowed, w
 a location is down. Terraform builds it, GitHub Actions delivers it, and checks prove it after every deploy.
 
 It runs [LiteLLM](https://github.com/BerriAI/litellm) on Cloud Run. This project is not affiliated with BerriAI.
+Since 1.1.5 it also runs on one Linux VM with no Google Cloud project, from the same settings files: the
+[open edition](docs/OPEN-EDITION.md).
 
 ![Architecture](docs/images/1-architecture.png)
 
 - [What you get](#what-you-get)
 - [Adapters and their levels](#adapters-and-their-levels)
+- [New in 1.1.5: the open edition](#new-in-115-the-open-edition)
 - [New in 1.1.4](#new-in-114)
 - [New in 1.1.3](#new-in-113)
 - [New in 1.1.2](#new-in-112)
@@ -73,6 +76,55 @@ Community: conformance tests with pretend services only. The table is written by
 | key_store | `files` | Community | none |
 | key_store | `secret-manager` | Community | none |
 <!-- adapter-levels:end -->
+
+## New in 1.1.5: the open edition
+
+Additions that are off unless chosen: a 1.1.4 deployment on Google Cloud upgraded with the same settings behaves as
+before and plans no change. LiteLLM stays at 1.110.3; Inspect at 0.3.292.
+
+- **The open edition on one VM** ([OPEN-EDITION](docs/OPEN-EDITION.md)). `open/compose.yaml` runs:
+  - the door, with the open guardrail on every question and answer;
+  - its admin service;
+  - PostgreSQL, for LiteLLM and the usage records;
+  - SeaweedFS, for write-once evidence;
+  - in profiles: Ollama, the runner's jobs, and the dashboard behind OIDC sign-in.
+
+  Every port is on 127.0.0.1, and images are pinned by digest. `open/setup.sh` makes the secrets with random values that
+  are never printed. An example systemd timer runs the daily jobs.
+- **`clouds/vm`**: the settings module (`core/settings`, the same rules as on Google Cloud) in a Terraform root that only
+  writes files: the door's LiteLLM config, and the runner's teams and keys lists. It refuses settings the VM cannot serve,
+  with every reason. A team with `cloud: vm` needs no Google Cloud project or service account.
+- **The open guardrail** ([GUARDRAILS](docs/GUARDRAILS.md)), three layers on one bridge (`DoorGuardrail`):
+  - **How the bridge works.** It fails closed, holds streamed answers until checked, and refuses with the layer and
+    filter named (`Content blocked by presidio (presidio: CREDIT_CARD)`; 503 `guardrail_unavailable` when a layer cannot
+    be asked).
+  - **The rule check** (`rules`): card numbers, UK bank details, IBANs with their check digits, UK National Insurance
+    numbers, links to hosts not allowed, and narrowed injection phrases ("developer mode" alone no longer refuses).
+  - **Presidio** (`presidio`): with spaCy `en_core_web_sm` baked into the image, threshold 0.5, and the public suffix
+    list kept offline.
+  - **A prompt-injection classifier** (`classifier`): Qwen3Guard-Gen-0.6B (Apache-2.0, in the classifier image), or
+    Llama Prompt Guard 2 86M, which you download under its licence. It reads the caller's words only, checks requests
+    only, normalises the text, checks windows of 510 tokens, runs a self-test at start-up, and refuses the call on any
+    error. It is off on a machine without a GPU (seconds a call): every usage record then says
+    `"prompt_injection": "off"`, and the dashboard shows **prompt injection not checked**.
+- **What we measured, and why these defaults**: [GUARDRAIL-FINDINGS](docs/GUARDRAIL-FINDINGS.md). It covers 154
+  synthetic cases, seven candidate models, the recommended stack's results, the lessons, and the choice of write-once
+  storage.
+- **New adapters** (Community until a live run records them):
+  - model providers `gemini` (the Gemini API) and `ollama`;
+  - evidence store `s3`: write-once by `If-None-Match: *`, its own request signing, a write-once check
+    ([EVIDENCE-S3](docs/EVIDENCE-S3.md));
+  - a new kind, the key store: `secret-manager` (the default: the key step's own code, unchanged) and `files`
+    ([KEY-STORE](docs/KEY-STORE.md));
+  - guardrails `rules`, `presidio` and `classifier`.
+- **The runner's jobs on the VM**:
+  - `onedoorai keys --teams` makes and updates the teams, budgets and limits from the settings;
+  - `onedoorai audit --store` writes the admin record to an evidence store.
+- **New images**: `door`, `door-classifier`, `door-gpu` (the GPU profile, documented and not tested live) and
+  `runner-open`. The standard `gateway` image is unchanged.
+- **The dashboard's first page is faster**. It reads 64 evidence documents at once, and starts reading when it starts.
+  Measured with 1,000 runs: 3.7 s before, 1.2 s now. On Google Cloud an optional `dashboard.min_instances` (default 0)
+  keeps instances running.
 
 ## New in 1.1.4
 
@@ -709,6 +761,19 @@ models and the real Model Armor; a streamed answer with a card number is blocked
 plan finds no change. The failover, drift, rotation, alert and load tests above ran on the first build, and were not
 repeated.
 
+**1.1.5, before release, on a laptop** (no cloud):
+- **The open guardrail with its real models on a CPU**: Presidio with `en_core_web_sm`, Prompt Guard 2 86M and
+  Qwen3Guard-Gen-0.6B, through OneDoorAI's own adapters (`tests/test_guardrail_models.py`).
+- **The bridge inside a real LiteLLM 1.110.3 proxy**:
+  - a card number in a streamed answer was refused before any part of it reached the caller;
+  - every refusal named its layer and filter, and every usage record said `prompt_injection: "off"`.
+- **The `s3` evidence store against SeaweedFS 4.56**:
+  - a second write was refused (412);
+  - of 10 racing writers, 1 stored and 9 were refused;
+  - a bucket with Object Lock refused deleting a stored object.
+- **The Compose file was checked for each door** with `docker compose config`.
+- **Not tested live**: the GPU profile.
+
 Not tested: the loss of a whole Google Cloud region, production sizes, sustained load, your own certificates, Shared VPC
 and on-premises callers, embeddings with a real model, and the drift schedule (its job was run by hand).
 
@@ -720,6 +785,10 @@ and on-premises callers, embeddings with a real model, and the drift schedule (i
 | `ghcr.io/fluxorsoft/onedoorai/runner` | applies the settings; add yours: `FROM` it, `COPY settings /repo/settings/current` |
 | `ghcr.io/fluxorsoft/onedoorai/app` | the example apps and the checks |
 | `ghcr.io/fluxorsoft/onedoorai/dashboard` | the read-only dashboard (since 1.1.4); mount your settings at `/srv/settings` ([DASHBOARD](docs/DASHBOARD.md)) |
+| `ghcr.io/fluxorsoft/onedoorai/door` | the open edition's door: LiteLLM, the rule check and Presidio (since 1.1.5, [OPEN-EDITION](docs/OPEN-EDITION.md)) |
+| `ghcr.io/fluxorsoft/onedoorai/door-classifier` | the same with the prompt-injection classifier (Qwen3Guard-Gen-0.6B, CPU) |
+| `ghcr.io/fluxorsoft/onedoorai/door-gpu` | the same for an NVIDIA GPU (not tested live) |
+| `ghcr.io/fluxorsoft/onedoorai/runner-open` | the open edition's jobs and eval gate |
 
 They are signed. Verify with cosign 3 or newer:
 
@@ -732,7 +801,8 @@ cosign verify ghcr.io/fluxorsoft/onedoorai/gateway:1.1.4 \
 The Python parts are on PyPI as [onedoorai](https://pypi.org/project/onedoorai/) (`pip install onedoorai`;
 `onedoorai[litellm]` for the parts that run inside a LiteLLM proxy): `onedoorai admin`, `key`, `spend`, `rotate`, `models`.
 Since 1.1.4: `onedoorai[dashboard]` (`onedoorai dashboard`), `onedoorai[postgres]` (the PostgreSQL cost sink),
-`onedoorai[gcp]` (the Google identity adapter's libraries).
+`onedoorai[gcp]` (the Google identity adapter's libraries). Since 1.1.5: `onedoorai[presidio]` and `onedoorai[classifier]`
+(the open guardrail's layers).
 
 Cloud Run cannot pull from GHCR directly: copy them by digest to
 your Artifact Registry, or let the workflow build its own.

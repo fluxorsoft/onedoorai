@@ -149,6 +149,7 @@ Platform setting `dashboard` (off by default; nothing is made without it):
 | `domain` | `dashboard.<domain>` | its private name on the internal load balancer |
 | `memory` | `2Gi` | |
 | `maximum` | 2 | instances; none run while nobody is looking |
+| `min_instances` | 0 | (since 1.1.5) instances kept running, so nobody waits for one to start; from 0 to `maximum` |
 | `max_bytes` | 10 GiB | the most one usage query may bill; BigQuery refuses a bigger query and bills nothing for it |
 | `days` | 90 | how far back usage records are read |
 
@@ -163,13 +164,14 @@ admin service, the database, Secret Manager or the LiteLLM admin API.
 
 If the primary region is down, the dashboard is down with it; the doors are not affected.
 
-**The first request to a fresh instance.** With many runs, the first request to a new instance that needs every run's
-evidence (the runs and guardrails pages) reads each run's evidence once: 7 to 15 s at 1,000 runs (live test 1.1.4).
-After that every page is fast, because evidence never changes and is kept in memory. To avoid that wait, set one minimum
-instance (a cost of its own: an instance that runs all the time). The Google Cloud edition of 1.1.4 has no setting for
-it: the platform sets the minimum to 0, and a change made by hand (`gcloud run services update <dashboard service>
---region <primary region> --min-instances 1`) is set back to 0 by the next deploy. In Compose the dashboard runs all
-the time, so only its first request after a start waits.
+**The first request to a fresh instance.** With many runs, a new instance reads each run's evidence once (the runs and
+guardrails pages need all of it); after that every page is fast, because evidence never changes and is kept in memory.
+Since 1.1.5 the dashboard reads 64 documents at once (`DASHBOARD_READERS`) and starts reading as soon as it starts
+(`DASHBOARD_WARM`, on by default); a page asked meanwhile waits for that read. Measured with the tests' fixture (1,000
+runs, a store answering in 50 ms a read): the first `/runs` took 3.7 s before, 1.2 s now, and 0.45 s when the
+instance had started 5 s before the first request. To avoid even that wait, set `dashboard.min_instances` to 1 (an
+instance that runs all the time, about $50 a month for 1 vCPU and 512 MiB; more with the default 2 GiB). In Compose
+the dashboard runs all the time, so only its first request after a start waits.
 
 ## Built for more than one cloud
 
@@ -242,7 +244,14 @@ Every setting is a flag of `onedoorai dashboard` or an environment variable; `on
 `DASHBOARD_SETTINGS`, `DASHBOARD_HISTORY`, `DASHBOARD_ADAPTERS`, `EVIDENCE_STORE` with `EVIDENCE_BUCKET` or
 `EVIDENCE_DIR`, `COST_SINK` with `USAGE_DATASET` or `COST_SINK_DSN` / `COST_SINK_DSN_FILE`, `DASHBOARD_MAX_BYTES`,
 `DASHBOARD_DAYS`, `DASHBOARD_HOST`, `DASHBOARD_PORT`, `DASHBOARD_AUTH` and its settings above, `DASHBOARD_VIEW`,
-`DASHBOARD_GBP_PER_USD`, `DASHBOARD_HELP_CONTACT`, `DASHBOARD_CACHE`.
+`DASHBOARD_GBP_PER_USD`, `DASHBOARD_HELP_CONTACT`, `DASHBOARD_CACHE`; since 1.1.5 `DASHBOARD_WARM` (on: read every
+run's evidence at start; off: on the first page that needs it), `DASHBOARD_READERS` (documents read at once, default
+64), and `EVIDENCE_STORE=s3` with `EVIDENCE_BUCKET`, `EVIDENCE_S3_ENDPOINT` and its credentials ([EVIDENCE-S3](EVIDENCE-S3.md)).
+
+**Prompt injection not checked** (since 1.1.5): on the open edition, every usage record says whether the door checked
+prompt injection (`prompt_injection`: `off` or the classifier's model). The guardrails page counts, per team, the calls
+of the last `days` that went through a door with its classifier off, and marks the team in amber. Its data comes from
+the cost sink (`aggregate("prompt_injection")` on PostgreSQL, or the records themselves).
 
 `onedoorai dashboard history --settings <folder in a clone> --out history.json` writes the settings' history as a file,
 for a dashboard with no clone.
