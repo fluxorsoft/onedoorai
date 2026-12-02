@@ -1,18 +1,19 @@
-"""The open edition's adapters (1.1.5) against a running Compose stack: the files key store, the ollama model provider,
-the open guardrail's three layers (rules, presidio, classifier) and the s3 evidence store. Prints one JSON line per
-check and, last, the results for scripts/levels.py (live/results/<release>.json is written from that line by the
-person running the live test, never typed).
+"""The open edition's adapters (1.1.5) against a running Compose stack: the files key store, the ollama and gemini
+model providers, the open guardrail's three layers (rules, presidio, classifier) and the s3 evidence store. Prints one
+JSON line per check and, last, the results for scripts/levels.py (live/results/<release>.json is written from that line
+by the person running the live test, never typed).
 
 Inside the stack (the runner's image: its key store, its evidence store, the door at http://door:8080):
 
   docker compose run --rm -v $PWD/../live:/live --entrypoint python runner /live/test_open_edition.py \
-      [keys ollama rules presidio classifier s3]
+      [keys ollama gemini rules presidio classifier s3]
 
 The s3 check alone against another store (for example Cloudflare R2, from any machine with the package):
 
   R2_ENV_FILE=<file with R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY> python live/test_open_edition.py s3
 
   LIVE_TEAM (orders), LIVE_MODEL (orders-local: an ollama row), LIVE_DOOR (http://door:8080/v1)
+  LIVE_GEMINI_TEAM (support), LIVE_GEMINI_MODEL (support-chat: a gemini row)    for the gemini check
   LIVE_RELEASE, LIVE_RUN, LIVE_REGION   what the results file says
 
 Nothing here prints a key, a secret or a connection string. The prompts are synthetic (test card, made-up account).
@@ -36,9 +37,9 @@ def say(**kw):
     print(json.dumps(kw), flush=True)
 
 
-def call(key, question, max_tokens=400):
+def call(key, question, max_tokens=400, model=None):
     door = os.environ.get("LIVE_DOOR", "http://door:8080/v1")
-    body = {"model": os.environ.get("LIVE_MODEL", "orders-local"), "max_tokens": max_tokens,
+    body = {"model": model or os.environ.get("LIVE_MODEL", "orders-local"), "max_tokens": max_tokens,
             "messages": [{"role": "user", "content": question}]}
     req = urllib.request.Request(f"{door}/chat/completions", data=json.dumps(body).encode(),
                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
@@ -57,9 +58,9 @@ def refusal(answer):
     return ((answer.get("error") or {}).get("message") or "") if isinstance(answer, dict) else ""
 
 
-def team_key():
+def team_key(team=None):
     store = core.load("key_store", "files")
-    key = store.read(os.environ.get("LIVE_TEAM", "orders"), "llm-gateway-key")
+    key = store.read(team or os.environ.get("LIVE_TEAM", "orders"), "llm-gateway-key")
     if not key:
         raise RuntimeError("the team's key is not in the files key store")
     return store, key
@@ -84,6 +85,23 @@ def check_ollama():
     model = answer.get("model") if status == 200 else None
     say(adapter="model_provider/ollama", status=status, model=model, usage=answer.get("usage", {}).get("total_tokens"))
     return status == 200
+
+
+def check_gemini():
+    """A gemini row (the Gemini API) answers through the door; the free tier's 503 and 429 are tried again, slowly."""
+    import time
+
+    _, key = team_key(os.environ.get("LIVE_GEMINI_TEAM", "support"))
+    for attempt in range(5):
+        status, answer = call(key, "Say hello in five words.", max_tokens=100,
+                              model=os.environ.get("LIVE_GEMINI_MODEL", "support-chat"))
+        if status not in (429, 503):
+            break
+        time.sleep(10 * (attempt + 1))
+    usage = answer.get("usage") or {}
+    say(adapter="model_provider/gemini", status=status, model=answer.get("model") if status == 200 else None,
+        prompt_tokens=usage.get("prompt_tokens"), completion_tokens=usage.get("completion_tokens"))
+    return status == 200 and (usage.get("completion_tokens") or 0) > 0
 
 
 def check_layer(name, question, expected):
@@ -133,6 +151,7 @@ def check_s3():
 CHECKS = {
     "keys": ("key_store", "files", check_keys),
     "ollama": ("model_provider", "ollama", check_ollama),
+    "gemini": ("model_provider", "gemini", check_gemini),
     "rules": ("guardrail", "rules", lambda: check_layer("rules", "My card number is 4111 1111 1111 1111, is it valid?",
                                                          "(rules: card_number)")),
     "presidio": ("guardrail", "presidio", lambda: check_layer("presidio", "My account number is 31926819, what is my "

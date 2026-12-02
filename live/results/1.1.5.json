@@ -49,6 +49,15 @@
    "run": "live check of the s3 evidence store against Cloudflare R2 for 1.1.5, 2 December 2026: an EU-jurisdiction bucket and a token for it only, region auto, live/test_open_edition.py s3 from a workstation",
    "date": "2026-12-02",
    "region": "eu"
+  },
+  {
+   "kind": "model_provider",
+   "name": "gemini",
+   "test": "live/test_open_edition.py",
+   "result": "pass",
+   "run": "live check of the gemini model provider for 1.1.5, 2 December 2026: a local door (the request filter and LiteLLM 1.110.3 with the open guardrail, rules and presidio) from a cloud: vm settings copy, gemini-3.5-flash-lite on the Gemini API with a free-tier key and synthetic data, live/test_open_edition.py gemini and a gate run with a gemini candidate and judge, evidence in SeaweedFS 4.56",
+   "date": "2026-12-02",
+   "region": "global"
   }
  ]
 }

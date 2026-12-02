@@ -60,7 +60,7 @@ Community: conformance tests with pretend services only. The table is written by
 <!-- adapter-levels:start -->
 | Kind | Adapter | Level | Last live pass |
 |---|---|---|---|
-| model_provider | `gemini` | Community | none |
+| model_provider | `gemini` | Certified | 1.1.5 (2026-12-02) |
 | model_provider | `ollama` | Certified | 1.1.5 (2026-12-02) |
 | model_provider | `vertex` | Certified | 1.1.4 (2026-12-01) |
 | guardrail | `classifier` | Certified | 1.1.5 (2026-12-02) |
