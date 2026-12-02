@@ -590,6 +590,34 @@ class RealPostgresTest(unittest.TestCase):
         self.assertTrue(all(r["task"].startswith("evalid_1.") for r in got))
         self.assertEqual(list(self.sink.query(since="2999-01-01T00:00:00Z")), [])
 
+    def test_aggregate_adds_up_refusals_and_runs(self):
+        # 1.1.4: the sums the dashboard asks for, worked out by PostgreSQL itself
+        rows = [{"task": "evalA.s1", "team": "evals", "ok": True, "cost_usd": 0.5, "cloud": "gcp"},
+                {"task": "evalA.s2", "team": "evals", "ok": True, "cost_usd": 0.25, "cloud": "local"},
+                {"task": "evalA.s3", "team": "evals", "ok": False, "cost_usd": 1.0, "usage_known": False},
+                {"task": "evalB.s1", "team": "evals", "ok": True, "cost_usd": None},
+                {"task": "x.1", "team": "orders", "ok": False, "filters": ["sdp", "pi_and_jailbreak"]},
+                {"task": "x.2", "team": "orders", "ok": False, "filters": ["sdp"]},
+                {"task": "x.3", "team": "orders", "ok": False, "error_code": "503", "filters": None},
+                {"task": "x.4", "team": "orders", "ok": False, "error_code": "403"},
+                {"task": None, "team": None, "ok": False, "filters": ["sdp"]}]
+        for r in rows:
+            self.sink.write(r)
+        refusals = sorted((r["team"], r["filter"], r["calls"]) for r in self.sink.aggregate("refusals"))
+        self.assertEqual(refusals, [("orders", "guardrail_unavailable", 1), ("orders", "pi_and_jailbreak", 1),
+                                    ("orders", "sdp", 2), ("unknown", "sdp", 1)])
+        self.assertEqual(self.sink.aggregate("refusals", team="evals"), [])
+        runs = {r["prefix"]: r for r in self.sink.aggregate("by_task_prefix", team="evals")}
+        self.assertEqual(set(runs), {"evalA", "evalB"})
+        a = runs["evalA"]
+        self.assertEqual((a["calls"], a["unknown"], a["clouds"]), (3, 1, ["gcp", "local"]))
+        self.assertAlmostEqual(a["cost_usd"], 0.75)  # an unknown usage is not added
+        self.assertEqual((runs["evalB"]["calls"], runs["evalB"]["unknown"]), (1, 1))
+        self.assertEqual([r["prefix"] for r in self.sink.aggregate("by_task_prefix", prefixes=["evalB"])], ["evalB"])
+        self.assertEqual(self.sink.aggregate("by_task_prefix", since="2999-01-01T00:00:00Z"), [])
+        with self.assertRaises(ValueError):
+            self.sink.aggregate("anything else")
+
     def test_the_task_query_uses_the_task_index(self):
         for i in range(2000):
             self.sink.write({"task": f"e{i:05d}.s", "team": "evals", "ok": True})
@@ -600,13 +628,42 @@ class RealPostgresTest(unittest.TestCase):
         self.assertIn(f"{self.table}_task", text, text)
 
 
+class BigQueryAggregateTest(unittest.TestCase):
+    def test_the_sums_are_asked_with_the_cap_and_parameters_and_read_back(self):
+        from onedoorai.adapters.cost_sink.bigquery import BigQuery
+
+        sent = []
+
+        def http(method, url, body=None, headers=None, **kw):
+            sent.append(body)
+            if "filter_name" in body["query"]:
+                return 200, json.dumps({"jobComplete": True, "schema": {"fields": [{"name": "team"}, {"name": "filter_name"}, {"name": "calls"}]},
+                                        "rows": [{"f": [{"v": "orders"}, {"v": "sdp"}, {"v": "3"}]}]}).encode()
+            return 200, json.dumps({"jobComplete": True, "schema": {"fields": [{"name": n} for n in ("prefix", "calls", "cost_usd", "unknown", "clouds")]},
+                                    "rows": [{"f": [{"v": "evalA"}, {"v": "2"}, {"v": "0.5"}, {"v": "1"}, {"v": [{"v": "gcp"}]}]}]}).encode()
+
+        b = BigQuery("p.ds", http=http, token=lambda: "t", max_bytes=12345)
+        self.assertEqual(b.aggregate("refusals", team="orders", since="2026-01-01"), [{"team": "orders", "filter": "sdp", "calls": 3}])
+        self.assertEqual(b.aggregate("by_task_prefix", prefixes=["evalA"]),
+                         [{"prefix": "evalA", "calls": 2, "cost_usd": 0.5, "unknown": 1, "clouds": ["gcp"]}])
+        for body in sent:
+            self.assertEqual(body["maximumBytesBilled"], "12345")
+            self.assertIn("GROUP BY", body["query"])
+            self.assertNotIn("orders", body["query"])  # values are parameters, never in the SQL
+        self.assertEqual({q["name"]: q["parameterValue"].get("value") for q in sent[0]["queryParameters"]}["team"], "orders")
+        arr = [q for q in sent[1]["queryParameters"] if q["name"] == "prefixes"][0]
+        self.assertEqual(arr["parameterValue"]["arrayValues"], [{"value": "evalA"}])
+        with self.assertRaises(ValueError):
+            b.aggregate("anything else")
+
+
 class BigQueryNamesTest(unittest.TestCase):
     def test_no_reserved_keyword_is_used_as_a_name(self):
         # live test 1.1.4: "AS at" made every read fail ("Syntax error: Unexpected keyword AT"); the pretend BigQuery
         # cannot see it, so the query's own names are checked against GoogleSQL's reserved keywords
         import re
 
-        from onedoorai.adapters.cost_sink.bigquery import SQL
+        from onedoorai.adapters.cost_sink.bigquery import AGG_SQL, SQL
 
         reserved = set("""ALL AND ANY ARRAY AS ASC ASSERT_ROWS_MODIFIED AT BETWEEN BY CASE CAST COLLATE CONTAINS CREATE CROSS
             CUBE CURRENT DEFAULT DEFINE DESC DISTINCT ELSE END ENUM ESCAPE EXCEPT EXCLUDE EXISTS EXTRACT FALSE FETCH FOLLOWING
@@ -614,7 +671,7 @@ class BigQueryNamesTest(unittest.TestCase):
             LIKE LIMIT LOOKUP MERGE NATURAL NEW NO NOT NULL NULLS OF ON OR ORDER OUTER OVER PARTITION PRECEDING PROTO
             QUALIFY RANGE RECURSIVE RESPECT RIGHT ROLLUP ROWS SELECT SET SOME STRUCT TABLESAMPLE THEN TO TREAT TRUE
             UNBOUNDED UNION UNNEST USING WHEN WHERE WINDOW WITH WITHIN""".split())
-        names = re.findall(r"\bAS\s+([A-Za-z_][A-Za-z0-9_]*)", SQL)
+        names = re.findall(r"\bAS\s+([A-Za-z_][A-Za-z0-9_]*)", SQL + "".join(AGG_SQL.values()))
         self.assertTrue(names)
         self.assertEqual([n for n in names if n.upper() in reserved], [])
 

@@ -119,6 +119,38 @@ class Postgres:
         self._cursor_run(f"INSERT INTO {self.table} ({', '.join(COLUMNS)}, record) "
                          f"VALUES ({', '.join(['%s'] * len(COLUMNS))}, %s::jsonb)", values)
 
+    def aggregate(self, kind, *, team=None, since=None, prefixes=None):
+        """Optional (1.1.4): the usage records added up in the query (see the bigquery adapter's): kind "refusals"
+        [{team, filter, calls}] or "by_task_prefix" [{prefix, calls, cost_usd, unknown, clouds}], only for `prefixes`
+        when given. Filters are parameters, never pasted into the SQL."""
+        where, params = [], []
+        if team is not None:
+            where.append("team = %s")
+            params.append(team)
+        if since is not None:
+            where.append("at >= %s::timestamptz")
+            params.append(since)
+        if kind == "refusals":
+            has = "(jsonb_typeof(record->'filters') = 'array' AND jsonb_array_length(record->'filters') > 0)"
+            sql = (f"SELECT COALESCE(team, 'unknown'), f, count(*) FROM {self.table}, "
+                   f"LATERAL jsonb_array_elements_text(CASE WHEN {has} THEN record->'filters' "
+                   f"ELSE '[\"guardrail_unavailable\"]'::jsonb END) AS f "
+                   f"WHERE ok = false AND ({has} OR record->>'error_code' = '503')"
+                   + "".join(" AND " + w for w in where) + " GROUP BY 1, 2")
+            return [{"team": a, "filter": b, "calls": int(c)} for a, b, c in self._cursor_run(sql, tuple(params), fetch=True) or []]
+        if kind == "by_task_prefix":
+            if prefixes:
+                where.append("split_part(task, '.', 1) = ANY(%s)")
+                params.append(list(prefixes))
+            unknown = "(cost_usd IS NULL OR record->>'usage_known' = 'false')"
+            sql = (f"SELECT split_part(task, '.', 1), count(*), sum(CASE WHEN {unknown} THEN 0 ELSE cost_usd END), "
+                   f"count(*) FILTER (WHERE {unknown}), "
+                   f"array_remove(array_agg(DISTINCT record->>'cloud'), NULL) FROM {self.table} "
+                   f"WHERE COALESCE(task, '') <> ''" + "".join(" AND " + w for w in where) + " GROUP BY 1")
+            return [{"prefix": p, "calls": int(n), "cost_usd": float(c or 0), "unknown": int(u), "clouds": sorted(cl or [])}
+                    for p, n, c, u, cl in self._cursor_run(sql, tuple(params), fetch=True) or [] if p]
+        raise ValueError(f"no aggregate '{kind}'")
+
     def query(self, *, team=None, task_prefix=None, since=None):
         where, params = [], []
         if team is not None:

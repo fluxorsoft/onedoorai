@@ -327,7 +327,7 @@ class PairBase:
         self.assertIsInstance(self.data.store, ReadOnlyStore)
         self.assertIsInstance(self.data.sink, ReadOnlySink)
         self.assertEqual({a for a in dir(self.data.store) if not a.startswith("_")}, {"list", "get", "uri", "name"})
-        self.assertEqual({a for a in dir(self.data.sink) if not a.startswith("_")}, {"query", "name", "limit"})
+        self.assertEqual({a for a in dir(self.data.sink) if not a.startswith("_")}, {"query", "aggregate", "can_aggregate", "name", "limit"})
         for x in (self.data.store, self.data.sink):
             with self.assertRaises(AttributeError):
                 x.put = lambda *a: None
@@ -386,6 +386,56 @@ class FilesStoreMountedElsewhereTest(unittest.TestCase):
             shutil.rmtree(d, ignore_errors=True)
 
 
+@unittest.skipIf(TestClient is None, "the dashboard's libraries are not installed")
+class SumsAndFallbackTest(unittest.TestCase):
+    """1.1.4: the cost sink adds up (aggregate) when it can; a sink without aggregate gives the same pages, added up in
+    Python as before."""
+
+    def pages(self, sink, d, store):
+        data = Data(self.settings, store=store, sink=sink, adapters_dir=fx.ROOT / "adapters", now=NOW, cache_dir=d / "cache")
+        c = _client(create_app(data, auth_mod.make("none", host="127.0.0.1")))
+        g = c.get("/api/guardrails").json()
+        q = c.get("/api/quality-per-pound").json()
+        return ({t: v["refusals"] for t, v in g["teams"].items()},
+                {r["subject"]: (r["gateway_cost_usd"], r["gateway_calls"], r["gateway_unknown"]) for r in q["rows"]})
+
+    def test_the_sums_match_the_records_added_up_in_python(self):
+        d = Path(tempfile.mkdtemp())
+        try:
+            store = fx.files_store(d)
+            rows = fx.usage_rows(fx.runs(store, count=8))
+            self.settings = fx.settings(d)
+
+            class PlainSink:  # a cost sink adapter with no aggregate
+                name, limit = "plain", 200000
+
+                def __init__(self):
+                    self.inner = fx.postgres(rows)
+
+                def query(self, **kw):
+                    return self.inner.query(**kw)
+
+            summed_pg = self.pages(fx.postgres(rows), d, store)
+            summed_bq = self.pages(fx.bigquery(rows), d, store)
+            plain = self.pages(PlainSink(), d, store)
+            self.assertEqual(summed_pg[0], plain[0])
+            self.assertEqual(summed_bq[0], plain[0])
+            self.assertTrue(plain[0])
+            for a, b in ((summed_pg[1], plain[1]), (summed_bq[1], plain[1])):
+                self.assertEqual(set(a), set(b))
+                for k in a:
+                    self.assertAlmostEqual(a[k][0] or 0, b[k][0] or 0)
+                    self.assertEqual(a[k][1:], b[k][1:])
+            self.assertTrue(any(v[1] for v in plain[1].values()))
+        finally:
+            for p in d.rglob("*"):
+                try:
+                    p.chmod(0o755 if p.is_dir() else 0o644)
+                except OSError:
+                    pass
+            shutil.rmtree(d, ignore_errors=True)
+
+
 class CloudStorageAndBigQueryTest(PairBase, unittest.TestCase):
     @classmethod
     def make_store(cls):
@@ -397,10 +447,12 @@ class CloudStorageAndBigQueryTest(PairBase, unittest.TestCase):
 
     def test_every_usage_query_is_capped_and_reads_only_the_days_asked(self):
         self.get("/quality")
+        self.get("/guardrails")
+        self.assertTrue(any("GROUP BY" in b["query"] for b in self.sink.seen))  # the sums are asked of BigQuery
         self.assertTrue(self.sink.seen)
         for body in self.sink.seen:
             self.assertEqual(body["maximumBytesBilled"], str(10 ** 10))
-            since = {q["name"]: q["parameterValue"]["value"] for q in body["queryParameters"]}["since"]
+            since = {q["name"]: q["parameterValue"].get("value") for q in body["queryParameters"]}["since"]
             self.assertIsNotNone(since)
 
 

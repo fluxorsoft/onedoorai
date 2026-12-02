@@ -69,12 +69,15 @@ Every page and every answer is a GET. Prices are in US dollars, as the catalogue
 | Settings (catalogue, team files, evidence summaries) | files | baked into the image at deploy time | a mounted folder |
 | Their history in Git | `git log` and `git show` only, or a history file | a history file baked in at deploy time | a mounted clone or mirror |
 | Evidence (evidence JSON, `.eval` logs) | the evidence store's `list` and `get` | `gcs` | `files` |
-| Usage records | the cost sink's `query` | `bigquery` | `postgres` |
+| Usage records | the cost sink's `query`, and its `aggregate` when it has one | `bigquery` | `postgres` |
 | Adapter levels | files | baked in | baked in |
 
 Evidence is write-once, so evidence JSON and `.eval` headers are kept in memory once read; listings, the settings and
 usage records are kept for 60 seconds. Usage records are read for the last `DASHBOARD_DAYS` (90) days. The sample
-trace reads two days around the run.
+trace reads two days around the run. The guardrails and quality pages ask the cost sink for sums (`aggregate`: refusals
+by team and filter; the cost of the runs shown), so their answer stays small with a million records (live test 1.1.4:
+adding up 100,000 records in Python took over 3 s); each such query carries the byte cap too. A cost sink without
+`aggregate` is read record by record and added up by the dashboard, as before. Evidence is read 16 documents at a time.
 
 ## Sign-in
 
@@ -190,7 +193,8 @@ the download links only.
 ## Security
 
 - **Read-only.** Every route is a GET; the app reaches the evidence store through `list` and `get` (and `uri`, which
-  only works out a file's name) and the cost sink through `query` only, and holds no key. Tests prove both.
+  only works out a file's name) and the cost sink through `query` and `aggregate` (both only read), and holds no key.
+  Tests prove both.
 - **Words.** Usage records hold none. `.eval` logs hold the suites' samples, which are synthetic or approved data by
   rule; a sample's input, target and answer are shown on the sample page only. Everything shown is escaped.
 - **Headers.** A content security policy (scripts from the dashboard only, no inline script; htmx is served by the

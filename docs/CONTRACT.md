@@ -115,7 +115,12 @@ A reader of version 1 ignores the newer fields.
 Where the records go (since 1.1.4): the line on stdout, as always (Cloud Logging copies it to BigQuery on the Google
 Cloud edition); and, where the deployment sets `COST_SINK` to another cost sink (`postgres`), also that sink, with the
 same fields. The record itself is unchanged. A cost sink's reader (`query`, as the gate and the dashboard use it) gives
-each record back with `_at`, the time it was written; `_at` is the reader's, not a field of the record.
+each record back with `_at`, the time it was written; `_at` is the reader's, not a field of the record. A cost sink may
+also add the records up itself (`aggregate(kind, team=, since=, prefixes=)`, optional, since 1.1.4; `bigquery` and
+`postgres` have it): `refusals` gives `{team, filter, calls}` for refused calls (a 503 `guardrail_unavailable` counts
+under that name), and `by_task_prefix` gives `{prefix, calls, cost_usd, unknown, clouds}` per eval id (the task id's
+first part), for the prefixes asked. A sink without it is read with `query` and added up by the reader, with the same
+results.
 
 A call refused at the key (`401`, `403`: before LiteLLM sets the call up) keeps its `task`, `agent` and `acting_for` in
 its record (since 1.1.4): the request filter's values are read from the request itself.

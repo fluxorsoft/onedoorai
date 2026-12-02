@@ -55,15 +55,26 @@ class ReadOnlyStore:
 
 
 class ReadOnlySink:
-    """A cost sink as the dashboard may use it: query. Nothing else is reachable from the pages."""
-    __slots__ = ("_query", "name", "limit")
+    """A cost sink as the dashboard may use it: query, and aggregate when the adapter has it (both only read). Nothing
+    else is reachable from the pages."""
+    __slots__ = ("_query", "_aggregate", "name", "limit")
 
     def __init__(self, sink):
         self._query, self.name = sink.query, getattr(sink, "name", "?")
+        self._aggregate = getattr(sink, "aggregate", None)
         self.limit = getattr(sink, "limit", None)
 
     def query(self, *, team=None, task_prefix=None, since=None):
         return self._query(team=team, task_prefix=task_prefix, since=since)
+
+    @property
+    def can_aggregate(self):
+        return callable(self._aggregate)
+
+    def aggregate(self, kind, *, team=None, since=None, prefixes=None):
+        if not callable(self._aggregate):
+            raise AttributeError("this cost sink adds nothing up itself")
+        return self._aggregate(kind, team=team, since=since, prefixes=prefixes)
 
 
 class _Lru(OrderedDict):
@@ -417,6 +428,20 @@ class Data:
                 return {"rows": [], "truncated": False, "error": f"the cost sink could not be read ({type(e).__name__})"}
         return self._cached(("usage", team, task_prefix, since), read)
 
+    def summed(self, kind, team=None, prefixes=None):
+        """The cost sink's own sums (aggregate, since 1.1.4), or None when it has none: then the pages add up the records
+        themselves, as before. {"rows": [...], "error": str or None}."""
+        if self.sink is None or not getattr(self.sink, "can_aggregate", False):
+            return None
+        key = ("summed", kind, team, tuple(sorted(prefixes)) if prefixes is not None else None)
+
+        def read():
+            try:
+                return {"rows": self.sink.aggregate(kind, team=team, since=self.since(), prefixes=prefixes), "error": None}
+            except Exception as e:
+                return {"rows": [], "error": f"the cost sink could not be read ({type(e).__name__})"}
+        return self._cached(key, read)
+
     # ---- approvals ------------------------------------------------------------------------------------------------------
     def approvals(self):
         s = self.settings()
@@ -471,13 +496,20 @@ class Data:
                     "adapter": (doc.get("guardrail") or {}).get("adapter"),
                     **{k: metrics.get(k) for k in ("attacks_stopped", "false_refusals", "caught_by_gateway",
                                                     "refused_by_model", "gateway_refused")}})
-        usage = self.usage()
-        for row in usage["rows"]:
-            fs = row.get("filters") or []
-            if row.get("ok") is False and (fs or str(row.get("error_code")) == "503"):
+        summed = self.summed("refusals")
+        if summed is not None:  # added up by the cost sink (a small answer, whatever the number of records)
+            usage = {"error": summed["error"], "truncated": False}
+            for row in summed["rows"]:
                 t = teams.setdefault(row.get("team") or "unknown", {"points": [], "refusals": {}})
-                for f in fs or ["guardrail_unavailable"]:
-                    t["refusals"][f] = t["refusals"].get(f, 0) + 1
+                t["refusals"][row["filter"]] = t["refusals"].get(row["filter"], 0) + int(row["calls"])
+        else:
+            usage = self.usage()
+            for row in usage["rows"]:
+                fs = row.get("filters") or []
+                if row.get("ok") is False and (fs or str(row.get("error_code")) == "503"):
+                    t = teams.setdefault(row.get("team") or "unknown", {"points": [], "refusals": {}})
+                    for f in fs or ["guardrail_unavailable"]:
+                        t["refusals"][f] = t["refusals"].get(f, 0) + 1
         for t in teams.values():
             t["points"].sort(key=lambda p: p.get("when") or "")
             t["latest"] = t["points"][-1] if t["points"] else None
@@ -495,8 +527,16 @@ class Data:
                 continue
             if doc.get("subject") not in newest:
                 newest[doc["subject"]] = (ref, doc)
-        usage = self.usage(team=s.eval_team if s else None)
+        wanted = sorted({str(r.get("eval_id") or "")[:22] for _, d in newest.values() for r in (d.get("runs") or [])} - {""})
+        summed = self.summed("by_task_prefix", team=s.eval_team if s else None, prefixes=wanted)
         by_prefix = {}
+        if summed is not None:  # added up by the cost sink, only for the runs shown
+            usage = {"error": summed["error"], "truncated": False, "rows": []}
+            for row in summed["rows"]:
+                by_prefix[row["prefix"]] = {"cost": float(row["cost_usd"]), "calls": int(row["calls"]),
+                                            "unknown": int(row["unknown"]), "clouds": set(row.get("clouds") or [])}
+        else:
+            usage = self.usage(team=s.eval_team if s else None)
         for row in usage["rows"]:
             prefix = str(row.get("task") or "").split(".", 1)[0]
             if prefix:

@@ -267,6 +267,34 @@ def _match(record, at, team, prefix, since):
             and (since is None or at >= datetime.datetime.fromisoformat(since.replace("Z", "+00:00"))))
 
 
+def summed(rows, kind, team, since, prefixes):
+    """What a cost sink's aggregate answers, worked out in Python from the same rows (the pretend services' half)."""
+    found = [r for r, at in rows if _match(r, at, team, None, since)]
+    if kind == "refusals":
+        out = {}
+        for r in found:
+            fs = r.get("filters") or []
+            if r.get("ok") is False and (fs or str(r.get("error_code")) == "503"):
+                for f in fs or ["guardrail_unavailable"]:
+                    k = (r.get("team") or "unknown", f)
+                    out[k] = out.get(k, 0) + 1
+        return [{"team": t, "filter": f, "calls": n} for (t, f), n in out.items()]
+    out = {}
+    for r in found:
+        p = str(r.get("task") or "").split(".", 1)[0]
+        if not p or (prefixes and p not in prefixes):
+            continue
+        b = out.setdefault(p, {"prefix": p, "calls": 0, "cost_usd": 0.0, "unknown": 0, "clouds": set()})
+        b["calls"] += 1
+        if r.get("cost_usd") is None or r.get("usage_known") is False:
+            b["unknown"] += 1
+        else:
+            b["cost_usd"] += float(r["cost_usd"])
+        if r.get("cloud"):
+            b["clouds"].add(r["cloud"])
+    return [dict(b, clouds=sorted(b["clouds"])) for b in out.values()]
+
+
 class PretendPgConnection:
     """What the postgres adapter sends, answered from rows in memory (the WHERE clauses the adapter writes, in order)."""
 
@@ -282,6 +310,16 @@ class PretendPgConnection:
                 if sql.startswith("INSERT"):
                     raise AssertionError("the dashboard never writes")
                 params = list(params)
+                if "GROUP BY" in sql:  # an aggregate: answered as PostgreSQL would, from the rows
+                    team = params.pop(0) if "team = %s" in sql else None
+                    since = params.pop(0) if "at >= " in sql else None
+                    prefixes = params.pop(0) if "= ANY(%s)" in sql else None
+                    if "jsonb_array_elements_text" in sql:
+                        self.found = [(r["team"], r["filter"], r["calls"]) for r in summed(conn.rows, "refusals", team, since, None)]
+                    else:
+                        self.found = [(r["prefix"], r["calls"], r["cost_usd"], r["unknown"], r["clouds"])
+                                      for r in summed(conn.rows, "by_task_prefix", team, since, prefixes)]
+                    return
                 team = params.pop(0) if "team = %s" in sql else None
                 like = params.pop(0) if "task LIKE" in sql else None
                 since = params.pop(0) if "at >= " in sql else None
@@ -306,6 +344,20 @@ def bigquery(rows, limit=200000):
 
     def http(method, url, body=None, headers=None, **kw):
         seen.append(body)
+        if "GROUP BY" in body["query"]:  # an aggregate: answered as BigQuery would, from the rows
+            p = {q["name"]: q["parameterValue"].get("value") for q in body["queryParameters"]}
+            pre = [v["value"] for q in body["queryParameters"] if q["name"] == "prefixes"
+                   for v in q["parameterValue"].get("arrayValues", [])]
+            if "filter_name" in body["query"]:
+                got = summed(rows, "refusals", p["team"], p["since"], None)
+                names, vals = ["team", "filter_name", "calls"], [[r["team"], r["filter"], str(r["calls"])] for r in got]
+            else:
+                got = summed(rows, "by_task_prefix", p["team"], p["since"], pre)
+                names = ["prefix", "calls", "cost_usd", "unknown", "clouds"]
+                vals = [[r["prefix"], str(r["calls"]), str(r["cost_usd"]), str(r["unknown"]), [{"v": c} for c in r["clouds"]]]
+                        for r in got]
+            return 200, json.dumps({"jobComplete": True, "schema": {"fields": [{"name": n} for n in names]},
+                                    "rows": [{"f": [{"v": v} for v in row]} for row in vals]}).encode()
         p = {q["name"]: q["parameterValue"]["value"] for q in body["queryParameters"]}
         found = [r for r in rows if _match(r[0], r[1], p["team"], p["task_prefix"], p["since"])]
         return 200, json.dumps({"jobComplete": True, "rows": [{"f": [{"v": json.dumps(r)}, {"v": at.isoformat()}]}

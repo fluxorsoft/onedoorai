@@ -123,6 +123,10 @@ class CostSink(Protocol):
 
     def query(self, *, team=None, task_prefix=None, since=None) -> Iterable: ...
 
+    # Optional (since 1.1.4, not part of the protocol check): aggregate(kind, *, team=None, since=None, prefixes=None)
+    # adds the records up in the sink ("refusals", "by_task_prefix"; docs/CONTRACT.md section 6). Readers fall back to
+    # query() and add up themselves when a sink has none.
+
 
 # ---- 5. evidence store --------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
