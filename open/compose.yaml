@@ -7,8 +7,8 @@
 #   docker compose up -d                        COMPOSE_PROFILES in .env chooses the door: standard, classifier or gpu
 #   docker compose run --rm runner keys --teams /srv/generated/runner/teams.json --wanted /srv/generated/runner/wanted.json --apply
 #
-# Every port is on 127.0.0.1: put your own TLS proxy in front (docs/OPEN-EDITION.md). Images are pinned; the door images
-# are signed (cosign verify, docs/OPEN-EDITION.md).
+# Every port is on 127.0.0.1: put your own TLS proxy in front (docs/OPEN-EDITION.md). OneDoorAI's images are pinned by version
+# tag, the third-party images by digest; the door images are signed (cosign verify, docs/OPEN-EDITION.md).
 name: onedoorai
 x-door: &door
   depends_on:

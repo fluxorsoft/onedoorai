@@ -190,7 +190,8 @@ every record and on the dashboard).
 
 ## Upgrades and backups
 
-- **Upgrades.** Pull the new release's images (pinned by version in `open/compose.yaml`), apply `clouds/vm` again, then
+- **Upgrades.** Pull the new release's images (in `open/compose.yaml`, OneDoorAI's own images are pinned by version
+  tag and the third-party images by digest), apply `clouds/vm` again, then
   `docker compose up -d` and the key step. LiteLLM's database schema is migrated by the admin service on start.
 - **Back up**:
   - the PostgreSQL volume (`pg_dump` the `litellm` and `usage` databases);

@@ -89,7 +89,8 @@ before; its plan changes the images only. LiteLLM stays at 1.110.3; Inspect at 0
   - SeaweedFS, for write-once evidence;
   - in profiles: Ollama, the runner's jobs, and the dashboard behind OIDC sign-in.
 
-  Every port is on 127.0.0.1, and images are pinned by digest. `open/setup.sh` makes the secrets with random values that
+  Every port is on 127.0.0.1. OneDoorAI's own images are pinned by version tag (`1.1.5`), the third-party images
+  (PostgreSQL, SeaweedFS, Ollama, oauth2-proxy) by digest. `open/setup.sh` makes the secrets with random values that
   are never printed. An example systemd timer runs the daily jobs.
 - **`clouds/vm`**: the settings module (`core/settings`, the same rules as on Google Cloud) in a Terraform root that only
   writes files: the door's LiteLLM config, and the runner's teams and keys lists. It refuses settings the VM cannot serve,
