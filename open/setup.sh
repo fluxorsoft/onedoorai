@@ -13,7 +13,11 @@ LITELLM_SALT_KEY=sk-$(rand)
 POSTGRES_PASSWORD=$(rand)
 EVIDENCE_BUCKET=evidence
 ENV
-mkdir -p secrets keys generated
+mkdir -p secrets keys
+# generated/ holds no secret (the door's config names its keys by reference): terraform writes it as the user who ran
+# sudo, and the containers read it, so it is not closed like the rest
+[ -d generated ] || mkdir -m 755 generated
+chown "${SUDO_UID:-0}:${SUDO_GID:-0}" generated
 w=$(rand) r=$(rand) a=$(rand) s=$(rand)
 [ -f secrets/usage-writer-password ] || { printf '%s' "$w" > secrets/usage-writer-password
   printf 'postgresql://usage_writer:%s@postgres:5432/usage' "$w" > secrets/usage-writer-dsn; }
