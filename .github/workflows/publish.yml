@@ -22,7 +22,8 @@ jobs:
         run: |
           docker system prune -af > /dev/null  # the classifier image is large: room on the runner's disk
           # door-gpu is built in its own job (publish-gpu), so its CUDA layers cannot fill this runner's disk
-          REPO="ghcr.io/${GITHUB_REPOSITORY,,}" ONLY="gateway runner app dashboard door door-classifier runner-open"             scripts/images.sh > images.json
+          REPO="ghcr.io/${GITHUB_REPOSITORY,,}" ONLY="gateway runner app dashboard door door-classifier runner-open" \
+            scripts/images.sh > images.json
           jq . images.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The gateway and door images hold no Enterprise parts, and no Llama model
         run: |

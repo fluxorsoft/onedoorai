@@ -70,8 +70,10 @@ Write-once stops OneDoorAI from replacing evidence. Retention also stops anyone 
 
 1. Make a bucket and an API token with object read and write on that bucket only.
 2. Set `EVIDENCE_S3_ENDPOINT=https://<account id>.r2.cloudflarestorage.com`, `EVIDENCE_S3_REGION=auto`, and the token's
-   access key and secret in the two secret files.
-3. Run the write-once check, then add a bucket lock rule.
+   access key and secret in the two secret files. A bucket made in the EU jurisdiction is reachable only on
+   `https://<account id>.eu.r2.cloudflarestorage.com`; the default endpoint answers 403 AccessDenied for it.
+3. Run the write-once check, then add a bucket lock rule. Inside the rule, a delete or an overwrite is refused with
+   409; outside it, a delete succeeds (tested, 1.1.5).
 
 R2's free tier includes 10 GB a month and egress at no charge; check Cloudflare's current prices.
 
