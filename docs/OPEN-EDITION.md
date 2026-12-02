@@ -87,6 +87,16 @@ Then:
 2. Make the teams and keys (next section).
 3. Call the door at `http://127.0.0.1:4001/v1` with a team's key, as on Google Cloud ([CONTRACT](CONTRACT.md)).
 
+**Links are refused until you allow their hosts.** A new install refuses every link, in questions and in answers
+(`Content blocked by rules (rules: link_not_allowed)`), because `URL_ALLOW` is empty. Add the hosts your teams may
+name, comma-separated and exact (`docs.example.com` does not allow `www.example.com`), to `open/.env`, then start the
+door again:
+
+```bash
+echo 'URL_ALLOW=docs.example.com,www.example.com' | sudo tee -a .env > /dev/null
+docker compose up -d                              # the door starts again with the new list
+```
+
 ## Teams and keys
 
 ```bash
