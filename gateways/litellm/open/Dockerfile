@@ -35,17 +35,33 @@ COPY gateways/litellm/gateway/guard.py gateways/litellm/gateway/usage.py gateway
 COPY src/onedoorai /opt/onedoorai/onedoorai
 
 FROM base AS classifier-build
-# torch for the CPU from PyTorch's own index; transformers below 5 (Prompt Guard 2 scores wrongly on 5.x)
-RUN uv pip install --constraint /tmp/litellm-held.txt --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 \
-    && uv pip install --constraint /tmp/litellm-held.txt transformers==4.57.6 \
+# torch for the CPU from PyTorch's own index; transformers below 5 (Prompt Guard 2 scores wrongly on 5.x). transformers
+# 4.57.6 needs tokenizers <= 0.23.0 and huggingface-hub < 1.0, older than the LiteLLM image's own (0.23.1, 1.32.0), so
+# these two are not held: they are pinned to the versions the classifiers were measured with (0.22.2, 0.36.2), both
+# inside LiteLLM's declared ranges (tokenizers >= 0.21, huggingface-hub >= 0.34). They are uninstalled first: an
+# in-place downgrade left the image's own metadata behind, and transformers then refused to import. Every other package
+# stays held, and LiteLLM is checked again after.
+RUN grep -viE '^(tokenizers|huggingface-hub)==' /tmp/litellm-held.txt > /tmp/classifier-held.txt \
+    && uv pip uninstall tokenizers huggingface-hub \
+    && uv pip install --constraint /tmp/classifier-held.txt --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 \
+    && uv pip install --constraint /tmp/classifier-held.txt transformers==4.57.6 tokenizers==0.22.2 huggingface-hub==0.36.2 \
+    && /app/.venv/bin/python -c "import transformers, tokenizers, huggingface_hub; assert (transformers.__version__, tokenizers.__version__, huggingface_hub.__version__) == ('4.57.6', '0.22.2', '0.36.2')" \
+    && /app/.venv/bin/python -c "import litellm.proxy.proxy_server" \
+    && test "$(uv pip show litellm | sed -n 's/^Version: //p')" = 1.110.3 \
     && /app/.venv/bin/python -c "from huggingface_hub import snapshot_download as d; d('Qwen/Qwen3Guard-Gen-0.6B', revision='fada3b2f655b89601929198343c94cd2f64d93cc', local_dir='/models/qwen3guard-gen-0.6b')" \
     && rm -rf /models/qwen3guard-gen-0.6b/.cache && chmod -R a+rX /models \
     && test -f /models/qwen3guard-gen-0.6b/LICENSE
 
 FROM base AS gpu-build
 # NVIDIA's CUDA libraries come with torch's CUDA wheels; the host needs the NVIDIA driver and the container toolkit
-RUN uv pip install --constraint /tmp/litellm-held.txt --index-url https://download.pytorch.org/whl/cu128 torch==2.15.0 \
-    && uv pip install --constraint /tmp/litellm-held.txt transformers==4.57.6 \
+# tokenizers and huggingface-hub as in classifier-build
+RUN grep -viE '^(tokenizers|huggingface-hub)==' /tmp/litellm-held.txt > /tmp/classifier-held.txt \
+    && uv pip uninstall tokenizers huggingface-hub \
+    && uv pip install --constraint /tmp/classifier-held.txt --index-url https://download.pytorch.org/whl/cu128 torch==2.15.0 \
+    && uv pip install --constraint /tmp/classifier-held.txt transformers==4.57.6 tokenizers==0.22.2 huggingface-hub==0.36.2 \
+    && /app/.venv/bin/python -c "import transformers, tokenizers, huggingface_hub; assert (transformers.__version__, tokenizers.__version__, huggingface_hub.__version__) == ('4.57.6', '0.22.2', '0.36.2')" \
+    && /app/.venv/bin/python -c "import litellm.proxy.proxy_server" \
+    && test "$(uv pip show litellm | sed -n 's/^Version: //p')" = 1.110.3 \
     && /app/.venv/bin/python -c "from huggingface_hub import snapshot_download as d; d('Qwen/Qwen3Guard-Gen-0.6B', revision='fada3b2f655b89601929198343c94cd2f64d93cc', local_dir='/models/qwen3guard-gen-0.6b')" \
     && rm -rf /models/qwen3guard-gen-0.6b/.cache && chmod -R a+rX /models
 
@@ -53,9 +69,9 @@ RUN uv pip install --constraint /tmp/litellm-held.txt --index-url https://downlo
 FROM base AS base-clean
 RUN rm -f /usr/local/bin/uv /tmp/litellm-held.txt
 FROM classifier-build AS classifier-clean
-RUN rm -f /usr/local/bin/uv /tmp/litellm-held.txt
+RUN rm -f /usr/local/bin/uv /tmp/litellm-held.txt /tmp/classifier-held.txt
 FROM gpu-build AS gpu-clean
-RUN rm -f /usr/local/bin/uv /tmp/litellm-held.txt
+RUN rm -f /usr/local/bin/uv /tmp/litellm-held.txt /tmp/classifier-held.txt
 
 FROM scratch AS door
 COPY --from=base-clean / /
@@ -84,8 +100,12 @@ CMD ["--config", "/etc/litellm/config.yaml", "--port", "8080", "--num_workers", 
 
 FROM door AS door-classifier
 USER root
+# the door's own venv goes first: COPY merges, and the door's newer tokenizers and huggingface-hub metadata would
+# stay beside the classifier's, and transformers would refuse to import
+RUN rm -rf /app/.venv
 COPY --from=classifier-clean /app/.venv /app/.venv
 COPY --from=classifier-clean /models /models
+RUN /app/.venv/bin/python -c "import transformers, torch, litellm.proxy.proxy_server; assert transformers.__version__ == '4.57.6'"
 ENV DOOR_CLASSIFIER=qwen3guard-gen \
     CLASSIFIER_MODEL_DIR=/models/qwen3guard-gen-0.6b \
     HF_HUB_OFFLINE=1 \
@@ -96,8 +116,12 @@ USER 65532:65532
 
 FROM door AS door-gpu
 USER root
+# the door's own venv goes first: COPY merges, and the door's newer tokenizers and huggingface-hub metadata would
+# stay beside the classifier's, and transformers would refuse to import
+RUN rm -rf /app/.venv
 COPY --from=gpu-clean /app/.venv /app/.venv
 COPY --from=gpu-clean /models /models
+RUN /app/.venv/bin/python -c "import transformers, torch, litellm.proxy.proxy_server; assert transformers.__version__ == '4.57.6'"
 ENV DOOR_CLASSIFIER=qwen3guard-gen \
     CLASSIFIER_MODEL_DIR=/models/qwen3guard-gen-0.6b \
     CLASSIFIER_DEVICE=cuda \
