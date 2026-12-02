@@ -89,7 +89,7 @@ except for the fixes below. LiteLLM stays at 1.110.3.
 
   Every page, one line each: [the dashboard's pictures](docs/DASHBOARD.md#pictures).
 - **A PostgreSQL cost sink and a files evidence store**, for the open edition: adapters `postgres` and `files`
-  (Community level until tested live). `COST_SINK=postgres` (off by default) makes the gateway also write each usage
+  (both Certified for 1.1.4 by a live run). `COST_SINK=postgres` (off by default) makes the gateway also write each usage
   record to PostgreSQL, on a background thread, so the database never holds up or fails a call
   ([how](docs/OPERATIONS.md#the-postgresql-cost-sink-and-the-files-evidence-store)).
 - **The BigQuery reader** gives each record its time, and takes an optional cap on the bytes a query may bill (the
@@ -714,7 +714,7 @@ and on-premises callers, embeddings with a real model, and the drift schedule (i
 They are signed. Verify with cosign 3 or newer:
 
 ```bash
-cosign verify ghcr.io/fluxorsoft/onedoorai/gateway:1.1.3 \
+cosign verify ghcr.io/fluxorsoft/onedoorai/gateway:1.1.4 \
   --certificate-identity-regexp '^https://github.com/fluxorsoft/onedoorai/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

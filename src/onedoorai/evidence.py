@@ -32,7 +32,7 @@ The summary (format 1):
     "evidence_sha256": "...",                      of the evidence JSON
     "logs": [{"uri": "gs://.../x.eval", "sha256": "..."}],
     "when": "2026-12-15T10:00:00+00:00",
-    "gateway_version": "1.1.3"
+    "gateway_version": "1.1.4"
   }
 
 Only "passed" can support approval. An infrastructure or Inspect problem is "error", "incomplete" or "cancelled": never a

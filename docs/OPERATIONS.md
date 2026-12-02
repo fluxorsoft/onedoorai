@@ -168,7 +168,9 @@ provisioned") and gives the deployer `roles/iap.admin` on the gateway project, w
 through IAP. Nothing else changes.
 
 After turning it on: open `https://dashboard.<domain>` from inside the network (a member of `members`); the first page
-after a quiet time takes a few seconds (no instance runs while nobody is looking). A person who is not a member gets
+after a quiet time takes a few seconds (no instance runs while nobody is looking). With many runs, the first request
+to a new instance that needs every run's evidence reads each run's evidence once (7 to 15 s at 1,000 runs); one minimum
+instance avoids it, at a cost; 1.1.4 has no platform setting for that ([DASHBOARD](DASHBOARD.md#google-cloud)). A person who is not a member gets
 IAP's refusal; the app itself refuses any request without IAP's signed header.
 
 Three choices, accepted for 1.1.4 (founder, 1 December 2026):

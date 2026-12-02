@@ -3,9 +3,9 @@
 One door to AI: the Python parts of [OneDoorAI](https://github.com/fluxorsoft/onedoorai), an open-source LLM gateway on
 Google Cloud built on LiteLLM.
 
-Formerly llm-gateway. 1.1.3: a refused streamed answer has its usage record; the Inspect plug-in tags every call of a
-sample with its own id; the eval gate, the guardrail scorecard and the retirement re-test; settings schema 3 (governed
-evaluation), off unless the settings use it.
+Formerly llm-gateway. 1.1.4: the read-only OneDoorAI dashboard (`onedoorai[dashboard]`); a PostgreSQL cost sink
+(`onedoorai[postgres]`) and a files evidence store; keys that follow the team file (off by default); a guardrail that
+cannot be asked refuses the call with 503 `guardrail_unavailable`; real token counts on refused streamed answers.
 
 ```bash
 pip install onedoorai            # the command line

@@ -131,9 +131,9 @@ jobs:
       pull-requests: write
       issues: write
       id-token: write
-    uses: fluxorsoft/onedoorai/.github/workflows/gate.yml@v1.1.3
+    uses: fluxorsoft/onedoorai/.github/workflows/gate.yml@v1.1.4
     with:
-      version: v1.1.3
+      version: v1.1.4
       aliases: ${{ needs.retest.outputs.aliases }}
       report: ${{ needs.retest.outputs.report }}
     secrets: inherit

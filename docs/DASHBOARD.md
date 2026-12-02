@@ -163,6 +163,14 @@ admin service, the database, Secret Manager or the LiteLLM admin API.
 
 If the primary region is down, the dashboard is down with it; the doors are not affected.
 
+**The first request to a fresh instance.** With many runs, the first request to a new instance that needs every run's
+evidence (the runs and guardrails pages) reads each run's evidence once: 7 to 15 s at 1,000 runs (live test 1.1.4).
+After that every page is fast, because evidence never changes and is kept in memory. To avoid that wait, set one minimum
+instance (a cost of its own: an instance that runs all the time). The Google Cloud edition of 1.1.4 has no setting for
+it: the platform sets the minimum to 0, and a change made by hand (`gcloud run services update <dashboard service>
+--region <primary region> --min-instances 1`) is set back to 0 by the next deploy. In Compose the dashboard runs all
+the time, so only its first request after a start waits.
+
 ## Built for more than one cloud
 
 The pages are written for any cloud, so another edition (Azure, AWS, Alibaba, Oracle, or your own servers) changes
