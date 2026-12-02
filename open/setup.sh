@@ -1,5 +1,6 @@
 #!/bin/sh
-# Makes what open/compose.yaml needs, once, with random values that are never printed: .env (0600), secrets/ (0700) and
+# Makes what open/compose.yaml needs, once, with random values that are never printed: .env (0600, owned by the user who
+# runs sudo, who runs docker compose), secrets/ (0700) and
 # keys/ (0700, owned by the containers' user 65532). Run it as root (sudo) on the VM, in this folder. It never overwrites.
 set -eu
 cd "$(dirname "$0")"
@@ -28,6 +29,9 @@ w=$(rand) r=$(rand) a=$(rand) s=$(rand)
 # the folder is closed to every other user of the VM; its files are mounted one by one into the containers, which run as
 # their own users, so the files themselves are readable (0644) inside the closed folder
 chmod 600 .env
+# docker compose reads .env as the user who runs it: the user who ran sudo (already in the docker group, so already able
+# to run anything as root through Docker); still closed to every other user
+chown "${SUDO_UID:-0}:${SUDO_GID:-0}" .env
 chmod 700 secrets keys
 chmod 644 secrets/*
 chown -R 65532:65532 keys 2>/dev/null || echo "keys/: run as root to give it to the containers' user (65532)" >&2
