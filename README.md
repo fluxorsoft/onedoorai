@@ -121,7 +121,8 @@ before and plans no change. LiteLLM stays at 1.110.3; Inspect at 0.3.292.
   - `onedoorai keys --teams` makes and updates the teams, budgets and limits from the settings;
   - `onedoorai audit --store` writes the admin record to an evidence store.
 - **New images**: `door`, `door-classifier`, `door-gpu` (the GPU profile: built and published, not tested live on a GPU; the classifier's
-  speed on a T4 measured separately, see [GUARDRAIL-FINDINGS](docs/GUARDRAIL-FINDINGS.md#on-a-gpu)) and `runner-open`. The standard `gateway` image is unchanged.
+  speed on a T4 measured separately, see [GUARDRAIL-FINDINGS](docs/GUARDRAIL-FINDINGS.md#on-a-gpu)) and `runner-open`. The standard `gateway` image changes in one setting only: `CHECKPOINT_DISABLE=1`, so Prisma's
+  command line no longer calls checkpoint.prisma.io when the door starts (the door images have it too).
 - **The dashboard's first page is faster**. It reads 64 evidence documents at once, and starts reading when it starts.
   Measured with 1,000 runs: 3.7 s before, 1.2 s now. On Google Cloud an optional `dashboard.min_instances` (default 0)
   keeps instances running.
