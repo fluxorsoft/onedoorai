@@ -6,7 +6,7 @@ Every setting is a flag or an environment variable (the flag wins):
   --settings   DASHBOARD_SETTINGS     the settings folder (catalogue.yaml, teams/, evidence/); default ./settings
   --history    DASHBOARD_HISTORY      a history file; without one, Git is read around the settings folder, if it can be
   --adapters   DASHBOARD_ADAPTERS     the adapters/ folder with each adapter's level.yaml
-  --store      EVIDENCE_STORE         the evidence store adapter: gcs (EVIDENCE_BUCKET) or files (EVIDENCE_DIR); none: off
+  --store      EVIDENCE_STORE         the evidence store adapter: gcs or s3 (EVIDENCE_BUCKET), or files (EVIDENCE_DIR); none: off
   --sink       COST_SINK              the cost sink adapter: bigquery (USAGE_DATASET) or postgres (COST_SINK_DSN or
                                       COST_SINK_DSN_FILE); none: off
   --max-bytes  DASHBOARD_MAX_BYTES    BigQuery: the most one query may bill (default 10 GiB; BigQuery refuses a bigger one)
@@ -37,7 +37,7 @@ def build(a):
 
     store = sink = None
     if a.store and a.store != "none":
-        where = _env("EVIDENCE_BUCKET") if a.store == "gcs" else _env("EVIDENCE_DIR") if a.store == "files" else None
+        where = _env("EVIDENCE_BUCKET") if a.store in ("gcs", "s3") else _env("EVIDENCE_DIR") if a.store == "files" else None
         store = load("evidence_store", a.store, **({"bucket": where} if where else {}))
     if a.sink and a.sink != "none":
         settings = {}

@@ -52,6 +52,7 @@ postgres = "onedoorai.adapters.cost_sink.postgres:Postgres"
 [project.entry-points."onedoorai.evidence_store"]
 gcs = "onedoorai.adapters.evidence_store.gcs:CloudStorage"
 files = "onedoorai.adapters.evidence_store.files:Files"
+s3 = "onedoorai.adapters.evidence_store.s3:S3"
 
 [project.entry-points."onedoorai.key_store"]
 secret-manager = "onedoorai.adapters.key_store.secret_manager:SecretManager"

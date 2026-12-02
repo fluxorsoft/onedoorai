@@ -34,7 +34,7 @@ locals {
     guardrail      = ["model-armor"]
     identity       = ["google"]
     cost_sink      = ["bigquery", "postgres"]
-    evidence_store = ["files", "gcs"]
+    evidence_store = ["files", "gcs", "s3"]
     key_store      = ["files", "secret-manager"]
   }
   default_adapters = { model_provider = "vertex", guardrail = "model-armor", identity = "google", cost_sink = "bigquery", evidence_store = "gcs", key_store = "secret-manager" }

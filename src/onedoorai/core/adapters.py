@@ -180,7 +180,8 @@ BUILT_IN = {
     "cost_sink": {"bigquery": "onedoorai.adapters.cost_sink.bigquery:BigQuery",
                   "postgres": "onedoorai.adapters.cost_sink.postgres:Postgres"},
     "evidence_store": {"gcs": "onedoorai.adapters.evidence_store.gcs:CloudStorage",
-                       "files": "onedoorai.adapters.evidence_store.files:Files"},
+                       "files": "onedoorai.adapters.evidence_store.files:Files",
+                       "s3": "onedoorai.adapters.evidence_store.s3:S3"},
     "key_store": {"secret-manager": "onedoorai.adapters.key_store.secret_manager:SecretManager",
                   "files": "onedoorai.adapters.key_store.files:Files"},
 }
