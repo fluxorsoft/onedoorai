@@ -270,6 +270,13 @@ def _match(record, at, team, prefix, since):
 def summed(rows, kind, team, since, prefixes):
     """What a cost sink's aggregate answers, worked out in Python from the same rows (the pretend services' half)."""
     found = [r for r, at in rows if _match(r, at, team, None, since)]
+    if kind == "prompt_injection":
+        out = {}
+        for r in found:
+            if "prompt_injection" in r:
+                k = (r.get("team") or "unknown", r["prompt_injection"])
+                out[k] = out.get(k, 0) + 1
+        return [{"team": t, "value": v, "calls": n} for (t, v), n in out.items()]
     if kind == "refusals":
         out = {}
         for r in found:
@@ -314,7 +321,9 @@ class PretendPgConnection:
                     team = params.pop(0) if "team = %s" in sql else None
                     since = params.pop(0) if "at >= " in sql else None
                     prefixes = params.pop(0) if "= ANY(%s)" in sql else None
-                    if "jsonb_array_elements_text" in sql:
+                    if "record ? 'prompt_injection'" in sql:
+                        self.found = [(r["team"], r["value"], r["calls"]) for r in summed(conn.rows, "prompt_injection", team, since, None)]
+                    elif "jsonb_array_elements_text" in sql:
                         self.found = [(r["team"], r["filter"], r["calls"]) for r in summed(conn.rows, "refusals", team, since, None)]
                     else:
                         self.found = [(r["prefix"], r["calls"], r["cost_usd"], r["unknown"], r["clouds"])

@@ -71,6 +71,8 @@
 <dd>Testing an approved model again, after a change or on a schedule. A retest uses the <b>retest key</b>; testing a candidate for the first time (a <b>qualification</b>) uses the <b>candidate key</b>.</dd>
 <dt id="term-guardrail">Guardrail</dt>
 <dd>A check on every request and answer that stops harmful or sensitive content, such as card numbers, attempts to trick the model, or dangerous links.</dd>
+<dt id="term-prompt-injection">Prompt injection not checked</dt>
+<dd>Some doors run a classifier, a small model that reads what the caller wrote and refuses attempts to trick the model into ignoring its instructions. It can be switched off where it would be too slow (on a machine without a graphics card it takes seconds a call). Calls through such a door are still checked for personal data and links, but not by the classifier, and each of their usage records says so. This page counts them per team, so it is clear where that check is missing.</dd>
 <dt id="term-scorecard">Scorecard</dt>
 <dd>A weekly test of the guardrail with made-up attacks and ordinary questions. <b>Attacks stopped</b> is the share of attacks refused (1.000 is all of them).</dd>
 <dt id="term-false-refusal">False refusal</dt>

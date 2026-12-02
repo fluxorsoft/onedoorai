@@ -144,7 +144,8 @@ ERROR_NAMES = {400: "BadRequestError", 401: "AuthenticationError", 403: "Permiss
                408: "Timeout", 422: "UnprocessableEntityError", 429: "RateLimitError", 500: "InternalServerError",
                502: "APIConnectionError", 503: "ServiceUnavailableError", 504: "Timeout"}
 # A refusal names the guardrail and what matched, at the end of its message: "... (modelarmor: sdp, pi_and_jailbreak)"
-NAMED = re.compile(r"\((modelarmor): ([A-Za-z0-9_., -]+)\)")
+# (the open edition's layers since 1.1.5: "(presidio: CREDIT_CARD)", "(rules: card_number)", "(classifier: prompt_injection)")
+NAMED = re.compile(r"\((modelarmor|rules|presidio|classifier): ([A-Za-z0-9_., -]+)\)")
 UNAVAILABLE = "guardrail_unavailable"  # the guardrail could not be asked (503): no filter matched
 
 
@@ -217,7 +218,16 @@ def record(kwargs, ok):
         "error": error.get("error_class"),
         "error_code": str(error.get("error_code") or "") or None,
         "filters": None if ok else filters(error.get("error_message")),  # a refusal's matched filters, by name only
+        **prompt_injection(),
     }
+
+
+def prompt_injection():
+    """The open edition's door (since 1.1.5): {"prompt_injection": "off" | the classifier's model}, so every record says
+    whether the caller's words were checked for prompt injection. Nothing on a door without the open guardrail."""
+    from . import text
+
+    return {} if text.PROMPT_INJECTION is None else {"prompt_injection": text.PROMPT_INJECTION}
 
 
 def failed_record(request_data, exception):

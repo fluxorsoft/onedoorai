@@ -31,7 +31,7 @@ locals {
   # (tests/test_adapters.py keeps the two lists equal). A kind not named in the catalogue gets the Google Cloud adapter.
   installed_adapters = {
     model_provider = ["gemini", "ollama", "vertex"]
-    guardrail      = ["model-armor"]
+    guardrail      = ["classifier", "model-armor", "presidio", "rules"]
     identity       = ["google"]
     cost_sink      = ["bigquery", "postgres"]
     evidence_store = ["files", "gcs", "s3"]

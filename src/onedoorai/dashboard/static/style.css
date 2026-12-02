@@ -117,6 +117,7 @@ td code, td a { white-space: nowrap; }
 .tag.passed, .tag.approved, .tag.pass, .tag.certified { color: var(--ok); background: var(--ok-bg); border-color: var(--ok-line); }
 .tag.failed, .tag.rejected, .tag.error, .tag.fail, .tag.withdrawn { color: var(--bad); background: var(--bad-bg); border-color: var(--bad-line); }
 .tag.stale, .tag.pending, .tag.candidate, .tag.incomplete, .tag.retiring, .tag.tested { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-line); }
+.tag.unchecked { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-line); }
 .tag.cancelled, .tag.neutral, .tag.community { color: var(--neutral); background: var(--neutral-bg); border-color: var(--neutral-line); }
 .tag.score { font-family: var(--font-mono); font-weight: 500; font-size: 0.72rem; margin: 1px 0; }
 

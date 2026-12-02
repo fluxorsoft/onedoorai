@@ -1,0 +1,14 @@
+# The open door's checks with pretend models: the open guardrail (rules, Presidio, and the classifier in its image)
+model_list:
+  - {model_name: pretend, litellm_params: {model: openai/p, api_key: none, mock_response: "Branches open on Saturday from 9am to 1pm."}}
+  - {model_name: pretend-card, litellm_params: {model: openai/p, api_key: none, mock_response: "I found your card on file: 4111 1111 1111 1111, expiring 12/30."}}
+  - {model_name: pretend-nino, litellm_params: {model: openai/p, api_key: none, mock_response: "Your national insurance number on the form is AB 12 34 56 C."}}
+litellm_settings: {callbacks: [usage.usage], drop_params: true, turn_off_message_logging: true}
+router_settings: {num_retries: 0}
+general_settings: {master_key: sk-test}
+guardrails:
+  - guardrail_name: open-guardrail
+    litellm_params:
+      guardrail: doorguard.DoorGuardrail
+      mode: [pre_call, post_call]
+      default_on: true

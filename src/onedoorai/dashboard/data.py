@@ -473,8 +473,8 @@ class Data:
 
     def scorecard(self):
         """{team: {"points": [{when, subject, run_id, eval_id, attacks_stopped, false_refusals, caught_by_gateway,
-        refused_by_model, rule_set}], "latest": point, "refusals": {filter: count}}} from the scorecard's .eval logs and the
-        usage records' refusals (last `days`)."""
+        refused_by_model, rule_set}], "latest": point, "refusals": {filter: count}, "prompt_injection": {value: calls},
+        "injection_unchecked": calls}} from the scorecard's .eval logs and the usage records (last `days`)."""
         s = self.settings()
         eval_team = s.eval_team if s else None
         teams = {}
@@ -510,11 +510,31 @@ class Data:
                     t = teams.setdefault(row.get("team") or "unknown", {"points": [], "refusals": {}})
                     for f in fs or ["guardrail_unavailable"]:
                         t["refusals"][f] = t["refusals"].get(f, 0) + 1
+        for team, counts in self.prompt_injection().items():
+            teams.setdefault(team, {"points": [], "refusals": {}})["prompt_injection"] = counts
         for t in teams.values():
             t["points"].sort(key=lambda p: p.get("when") or "")
             t["latest"] = t["points"][-1] if t["points"] else None
+            t.setdefault("prompt_injection", {})
+            t["injection_unchecked"] = int(t["prompt_injection"].get("off") or 0)
         return {"teams": dict(sorted(teams.items())), "usage_error": usage["error"], "truncated": usage["truncated"],
                 "days": self.days}
+
+    def prompt_injection(self):
+        """{team: {"off" | classifier model: calls}} from the usage records of the last `days` (since 1.1.5: the open
+        edition's door writes `prompt_injection` in every record). A sink that cannot add it up (BigQuery, whose records
+        never carry it) gives nothing; one with no sums at all is read record by record."""
+        out = {}
+        summed = self.summed("prompt_injection")
+        if summed is not None:
+            rows = [] if summed["error"] else summed["rows"]
+        else:
+            rows = [{"team": r.get("team"), "value": r.get("prompt_injection"), "calls": 1}
+                    for r in self.usage()["rows"] if r.get("prompt_injection")]
+        for r in rows:
+            t = out.setdefault(r.get("team") or "unknown", {})
+            t[str(r.get("value"))] = t.get(str(r.get("value")), 0) + int(r.get("calls") or 0)
+        return out
 
     # ---- quality per pound ----------------------------------------------------------------------------------------------
     def quality_per_pound(self):

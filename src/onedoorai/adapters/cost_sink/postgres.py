@@ -122,7 +122,8 @@ class Postgres:
     def aggregate(self, kind, *, team=None, since=None, prefixes=None):
         """Optional (1.1.4): the usage records added up in the query (see the bigquery adapter's): kind "refusals"
         [{team, filter, calls}] or "by_task_prefix" [{prefix, calls, cost_usd, unknown, clouds}], only for `prefixes`
-        when given. Filters are parameters, never pasted into the SQL."""
+        when given; since 1.1.5 "prompt_injection" [{team, value, calls}] (value: "off" or the classifier's model, from the
+        open edition's records). Filters are parameters, never pasted into the SQL."""
         where, params = [], []
         if team is not None:
             where.append("team = %s")
@@ -149,6 +150,10 @@ class Postgres:
                    f"WHERE COALESCE(task, '') <> ''" + "".join(" AND " + w for w in where) + " GROUP BY 1")
             return [{"prefix": p, "calls": int(n), "cost_usd": float(c or 0), "unknown": int(u), "clouds": sorted(cl or [])}
                     for p, n, c, u, cl in self._cursor_run(sql, tuple(params), fetch=True) or [] if p]
+        if kind == "prompt_injection":  # since 1.1.5: the open edition's door says whether it checked prompt injection
+            sql = (f"SELECT COALESCE(team, 'unknown'), record->>'prompt_injection', count(*) FROM {self.table} "
+                   f"WHERE record ? 'prompt_injection'" + "".join(" AND " + w for w in where) + " GROUP BY 1, 2")
+            return [{"team": a, "value": b, "calls": int(c)} for a, b, c in self._cursor_run(sql, tuple(params), fetch=True) or []]
         raise ValueError(f"no aggregate '{kind}'")
 
     def query(self, *, team=None, task_prefix=None, since=None):

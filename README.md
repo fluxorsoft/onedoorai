@@ -60,7 +60,10 @@ Community: conformance tests with pretend services only. The table is written by
 | model_provider | `gemini` | Community | none |
 | model_provider | `ollama` | Community | none |
 | model_provider | `vertex` | Certified | 1.1.4 (2026-12-01) |
+| guardrail | `classifier` | Community | none |
 | guardrail | `model-armor` | Certified | 1.1.4 (2026-12-02) |
+| guardrail | `presidio` | Community | none |
+| guardrail | `rules` | Community | none |
 | identity | `google` | Certified | 1.1.4 (2026-12-02) |
 | cost_sink | `bigquery` | Certified | 1.1.4 (2026-12-02) |
 | cost_sink | `postgres` | Certified | 1.1.4 (2026-12-01) |

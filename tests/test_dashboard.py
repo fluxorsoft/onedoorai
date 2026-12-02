@@ -436,6 +436,47 @@ class SumsAndFallbackTest(unittest.TestCase):
             shutil.rmtree(d, ignore_errors=True)
 
 
+class PromptInjectionNotCheckedTest(unittest.TestCase):
+    """1.1.5: the open edition's door writes prompt_injection ("off" or the classifier's model) in every usage record;
+    the guardrails page counts the calls whose door had the classifier off, per team, from the sums or the records."""
+
+    def test_counted_per_team_from_sums_or_records_and_shown_on_the_page(self):
+        d = Path(tempfile.mkdtemp())
+        try:
+            store = fx.files_store(d)
+            fx.runs(store, count=2)
+            settings = fx.settings(d)
+            at = NOW() - datetime.timedelta(days=1)
+            base = {"schema": 2, "cloud": "local", "gateway": "litellm", "ok": True, "cost_usd": 0.0, "filters": None}
+            rows = [({**base, "team": "orders", "prompt_injection": "off"}, at)] * 3 +                    [({**base, "team": "support", "prompt_injection": "qwen3guard-gen"}, at)] * 2 +                    [({**base, "team": "evals"}, at)]
+
+            class PlainSink:
+                name, limit = "plain", 200000
+
+                def query(self, **kw):
+                    return fx.postgres(rows).query(**kw)
+
+            for sink in (fx.postgres(rows), PlainSink()):
+                with self.subTest(getattr(sink, "name", "?")):
+                    data = Data(settings, store=store, sink=sink, now=NOW, cache_dir=d / "cache")
+                    self.assertEqual(data.prompt_injection(), {"orders": {"off": 3}, "support": {"qwen3guard-gen": 2}})
+                    c = _client(create_app(data, auth_mod.make("none", host="127.0.0.1")))
+                    g = c.get("/api/guardrails").json()["teams"]
+                    self.assertEqual((g["orders"]["injection_unchecked"], g["support"]["injection_unchecked"]), (3, 0))
+                    page = c.get("/guardrails").text
+                    self.assertEqual(page.count('<span class="tag unchecked">prompt injection not checked</span>'), 1)
+                    self.assertIn("3 calls in the last", page)
+            data = Data(settings, store=store, sink=fx.bigquery(rows), now=NOW, cache_dir=d / "cache")
+            self.assertEqual(data.prompt_injection(), {})  # BigQuery records never carry it: nothing, and no error shown
+        finally:
+            for p in d.rglob("*"):
+                try:
+                    p.chmod(0o755 if p.is_dir() else 0o644)
+                except OSError:
+                    pass
+            shutil.rmtree(d, ignore_errors=True)
+
+
 class CloudStorageAndBigQueryTest(PairBase, unittest.TestCase):
     @classmethod
     def make_store(cls):

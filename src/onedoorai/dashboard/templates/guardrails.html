@@ -14,6 +14,7 @@
 <div class="scroll"><table><tr><th>When</th><th>Attacks stopped</th><th>False refusals</th><th>Verdict</th></tr>
 {% for p in t.points | reverse %}{% if loop.index <= 5 %}<tr><td class="d">{{ (p.when or "")[:10] }}</td><td class="n">{{ p.attacks_stopped | num }}</td><td class="n">{{ p.false_refusals | num }}</td><td><a href="/runs/{{ p.eval_id }}">{{ tag(p.status) }}</a></td></tr>{% endif %}{% endfor %}
 </table></div>{% else %}<p class="mute">No scorecard run.</p>{% endif %}
+{% if t.injection_unchecked %}<p><span class="tag unchecked">prompt injection not checked</span> <span class="mute">{{ t.injection_unchecked | num }} calls in the last {{ g.days }} days went through a door with its prompt-injection classifier off {{ help("term-prompt-injection", "prompt injection not checked") }}</span></p>{% endif %}
 {% if t.refusals %}<p>Refusals at the door: {% for f, n in t.refusals.items() %}<span class="tag">{{ f }} {{ n }}</span> {% endfor %}</p>{% endif %}
 </div>
 {% endfor %}
