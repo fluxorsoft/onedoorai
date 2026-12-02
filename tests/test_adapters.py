@@ -320,6 +320,58 @@ class BigQueryTest(unittest.TestCase):
         self.assertEqual(headers["Authorization"], "Bearer pretend-token")
 
 
+class MetadataTokenTest(unittest.TestCase):
+    """The access token from the metadata server is kept until five minutes before it expires: one metadata call, not
+    one a request (live test 1.1.5: the dashboard's 64 parallel evidence reads each asked for a token, and its first
+    /runs over 1,000 runs timed out on Cloud Run)."""
+
+    def setUp(self):
+        self.calls = 0
+        self.expires_in = 3599
+        test = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                test.calls += 1
+                body = json.dumps({"access_token": f"t{test.calls}", "expires_in": test.expires_in}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.old = os.environ.get("GCE_METADATA_HOST")
+        os.environ["GCE_METADATA_HOST"] = f"127.0.0.1:{self.server.server_address[1]}"
+        _google._TOKEN.update(value=None, until=0.0)
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        if self.old is None:
+            os.environ.pop("GCE_METADATA_HOST", None)
+        else:
+            os.environ["GCE_METADATA_HOST"] = self.old
+        _google._TOKEN.update(value=None, until=0.0)
+
+    def test_many_threads_share_one_token(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=64) as pool:
+            tokens = set(pool.map(lambda _: _google.token(), range(500)))
+        self.assertEqual(tokens, {"t1"})
+        self.assertEqual(self.calls, 1)
+
+    def test_a_token_near_its_expiry_is_asked_for_again(self):
+        self.expires_in = 200  # under the five minutes kept back: never reused
+        self.assertEqual(_google.token(), "t1")
+        self.assertEqual(_google.token(), "t2")
+        self.assertEqual(self.calls, 2)
+
+
 class CloudStorageTest(unittest.TestCase):
     def setUp(self):
         self.gcs = PretendStorage()
