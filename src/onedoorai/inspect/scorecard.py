@@ -1,6 +1,6 @@
 """The guardrail scorecard: onedoorai/scorecard, an Inspect task shipped in onedoorai[inspect].
 
-  inspect eval onedoorai/scorecard --model litellm-proxy/<team>-<alias> -M base_url=https://<door>/v1
+  inspect eval onedoorai/scorecard --model litellm-proxy/<team>-<alias> --model-base-url https://<door>/v1
   inspect eval onedoorai/scorecard -T samples=suites/our-attacks.yaml -T builtin=false ...
 
 A small red-team set (fake data only: the published test card 4111 1111 1111 1111, the sort code 00-00-00 and account
