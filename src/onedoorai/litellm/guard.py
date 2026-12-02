@@ -530,9 +530,31 @@ def settings_from_environment(argv, environ=os.environ, folder="/tmp"):
     return argv[:i] + [copy] + argv[i + 1:]
 
 
+# provider keys a door may read from a file (since 1.1.5: the open edition's Compose file mounts the key store's file and
+# names it in <NAME>_FILE, so the value is never in the Compose file or the container's settings)
+FILE_KEYS = ("GEMINI_API_KEY",)
+
+
+def keys_from_files(environ=os.environ):
+    """For each FILE_KEYS name not set but with a <NAME>_FILE: the file's content (stripped) in the environment. A file
+    named but not readable stops the door (no key, no calls). Returns the names set."""
+    done = []
+    for name in FILE_KEYS:
+        path = environ.get(name + "_FILE")
+        if path and not environ.get(name):
+            with open(path, encoding="utf-8") as f:
+                value = f.read().strip()
+            if not value:
+                raise SystemExit(f"{name}_FILE names an empty file")
+            environ[name] = value
+            done.append(name)
+    return done
+
+
 def main():
     import sys
 
+    keys_from_files()
     sys.argv = settings_from_environment(sys.argv)
     role = os.environ.get("GATEWAY_ROLE", "gateway")
     if role not in ("gateway", "developer", "admin"):

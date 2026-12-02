@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Verifies LiteLLM's signature, builds the three images, pushes them and prints them by digest (JSON).
 # DASHBOARD=on (the platform's dashboard switch, or a release) also builds the dashboard, with the settings and their Git
-# history baked in.
+# history baked in. OPEN=on (a release) also builds the open edition's doors: door, door-classifier and door-gpu
+# (gateways/litellm/open/Dockerfile); a Google Cloud deployment never builds them.
 #   REPO=europe-docker.pkg.dev/<project>/<name> SETTINGS_DIR=settings/example scripts/images.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -22,6 +23,8 @@ build() {
     gateway) docker build -q --build-arg "LITELLM_IMAGE=$base" -t "$REPO/gateway:$tag" -f gateways/litellm/gateway/Dockerfile . ;;
     runner) docker build -q --build-arg "SETTINGS_DIR=$SETTINGS_DIR" "${gate[@]}" -t "$REPO/runner:$tag" -f gateways/litellm/runner/Dockerfile . ;;
     app) docker build -q -t "$REPO/app:$tag" apps ;;
+    door|door-classifier|door-gpu)
+      docker build -q --build-arg "LITELLM_IMAGE=$base" --target "$1" -t "$REPO/$1:$tag" -f gateways/litellm/open/Dockerfile . ;;
     dashboard)
       mkdir -p .dashboard
       PYTHONPATH=src python3 -m onedoorai dashboard history --settings "$SETTINGS_DIR" --out .dashboard/history.json >&2 ||
@@ -33,6 +36,7 @@ out="${KEEP:-}" # images to keep as they are (JSON)
 [ -n "$out" ] || out="{}"
 all="gateway runner app"
 [ "${DASHBOARD:-off}" = on ] && all="$all dashboard"
+[ "${OPEN:-off}" = on ] && all="$all door door-classifier door-gpu"
 for i in ${ONLY:-$all}; do
   build "$i" >&2
   docker push -q "$REPO/$i:$tag" >&2

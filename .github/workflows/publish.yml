@@ -1,4 +1,4 @@
-# On a v* tag: the four images (gateway, runner, app, dashboard) to GHCR, signed (keyless), and the onedoorai package to PyPI (trusted publishing,
+# On a v* tag: the images (gateway, runner, app, dashboard, and the open edition's door, door-classifier, door-gpu) to GHCR, signed (keyless), and the onedoorai package to PyPI (trusted publishing,
 # from the pypi environment: no token). Needs no cloud access.
 name: publish
 on:
@@ -20,17 +20,22 @@ jobs:
         run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
       - name: Verify, build, push
         run: |
-          REPO="ghcr.io/${GITHUB_REPOSITORY,,}" DASHBOARD=on scripts/images.sh > images.json
+          docker system prune -af > /dev/null  # the classifier images are large: room on the runner's disk
+          REPO="ghcr.io/${GITHUB_REPOSITORY,,}" DASHBOARD=on OPEN=on scripts/images.sh > images.json
           jq . images.json | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: The gateway image holds no Enterprise parts
+      - name: The gateway and door images hold no Enterprise parts, and no Llama model
         run: |
-          id="$(docker create "$(jq -r .gateway images.json)")"
-          docker export "$id" | tar -t > files.txt
-          ! grep -iE "litellm_enterprise|^app/enterprise/" files.txt
+          for i in gateway door door-classifier; do
+            id="$(docker create "$(jq -r ".$i" images.json)")"
+            docker export "$id" | tar -t > files.txt
+            ! grep -iE "litellm_enterprise|^app/enterprise/" files.txt
+            ! grep -iE "Llama-Prompt-Guard|prompt-guard-2" files.txt || { echo "::error::$i holds a Llama-licensed model"; exit 1; }
+            docker rm "$id" > /dev/null
+          done
       - name: Tag and sign
         run: |
           version="${GITHUB_REF_NAME#v}"
-          for i in gateway runner app dashboard; do
+          for i in gateway runner app dashboard door door-classifier door-gpu; do
             ref="$(jq -r ".$i" images.json)"
             docker buildx imagetools create -t "${ref%@*}:$version" "$ref"
             cosign sign --yes "$ref"

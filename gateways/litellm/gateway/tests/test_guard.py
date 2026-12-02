@@ -409,3 +409,27 @@ class ProviderToolsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KeysFromFilesTest(unittest.TestCase):
+    """1.1.5: GEMINI_API_KEY_FILE fills GEMINI_API_KEY (the open edition's key store file); never printed."""
+
+    def test_a_named_file_fills_the_key_and_a_set_key_wins(self):
+        import tempfile
+
+        from onedoorai.litellm.guard import keys_from_files
+
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "gemini-api-key"
+            p.write_text("pretend-gemini-key\n")
+            env = {"GEMINI_API_KEY_FILE": str(p)}
+            self.assertEqual(keys_from_files(env), ["GEMINI_API_KEY"])
+            self.assertEqual(env["GEMINI_API_KEY"], "pretend-gemini-key")
+            env = {"GEMINI_API_KEY_FILE": str(p), "GEMINI_API_KEY": "given"}
+            self.assertEqual((keys_from_files(env), env["GEMINI_API_KEY"]), ([], "given"))
+            self.assertEqual(keys_from_files({}), [])
+            (Path(d) / "empty").write_text("")
+            with self.assertRaises(SystemExit):
+                keys_from_files({"GEMINI_API_KEY_FILE": str(Path(d) / "empty")})
+            with self.assertRaises(OSError):
+                keys_from_files({"GEMINI_API_KEY_FILE": str(Path(d) / "missing")})

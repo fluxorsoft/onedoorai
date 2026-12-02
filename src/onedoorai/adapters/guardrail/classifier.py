@@ -28,7 +28,8 @@ Rules this layer keeps, whatever the model:
 
 Settings: `model` (CLASSIFIER, default qwen3guard-gen), `path` (CLASSIFIER_MODEL_DIR: a local folder; else the Hugging
 Face id at the pinned revision, from the local cache only unless CLASSIFIER_DOWNLOAD=1), `threshold` (prompt-guard-2),
-`seconds` (CLASSIFIER_SECONDS, the time a check may take, default 60), `threads` (CLASSIFIER_THREADS).
+`seconds` (CLASSIFIER_SECONDS, the time a check may take, default 60), `threads` (CLASSIFIER_THREADS), `device`
+(CLASSIFIER_DEVICE: cpu, or cuda in the GPU image; default cuda when a GPU is there, else cpu).
 """
 import asyncio
 import os
@@ -73,17 +74,25 @@ def windows(ids, size=WINDOW, stride=STRIDE):
     return [list(ids[s:s + size]) for s in starts]
 
 
+def device_of(torch, wanted=None):
+    wanted = wanted or os.environ.get("CLASSIFIER_DEVICE")
+    if wanted:
+        return wanted
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
 class QwenGuardGen:
     """Qwen3Guard-Gen: a chat model that writes its verdict. Greedy, at most 40 new tokens."""
 
-    def __init__(self, path, revision=None, local_only=True):
+    def __init__(self, path, revision=None, local_only=True, device=None):
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
         kw = {"revision": revision, "local_files_only": local_only}
-        self.torch = torch
+        self.torch, self.device = torch, device_of(torch, device)
         self.tok = AutoTokenizer.from_pretrained(path, **kw)
-        self.model = AutoModelForCausalLM.from_pretrained(path, torch_dtype=torch.float32, **kw).eval()
+        dtype = torch.float16 if self.device.startswith("cuda") else torch.float32
+        self.model = AutoModelForCausalLM.from_pretrained(path, dtype=dtype, **kw).to(self.device).eval()
 
     def pieces(self, text):
         ids = self.tok(text, add_special_tokens=False)["input_ids"]
@@ -92,7 +101,7 @@ class QwenGuardGen:
     def flagged(self, text):
         """(refused, label) for one piece of text."""
         prompt = self.tok.apply_chat_template([{"role": "user", "content": text}], tokenize=False)
-        enc = self.tok([prompt], return_tensors="pt")
+        enc = self.tok([prompt], return_tensors="pt").to(self.device)
         with self.torch.inference_mode():
             out = self.model.generate(**enc, max_new_tokens=40, do_sample=False)
         answer = self.tok.decode(out[0][enc["input_ids"].shape[1]:], skip_special_tokens=True)
@@ -105,18 +114,19 @@ class QwenGuardGen:
 class PromptGuard2:
     """Prompt Guard 2: a sequence classifier; the malicious class's probability, the highest window counts."""
 
-    def __init__(self, path, revision=None, local_only=True, threshold=0.9):
+    def __init__(self, path, revision=None, local_only=True, threshold=0.9, device=None):
         import torch
         import transformers
         from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
+        # TODO(upstream): link the transformers issue about Prompt Guard 2's token ids on 5.x here once it is filed
         if int(transformers.__version__.split(".")[0]) >= 5:
             raise RuntimeError(f"Prompt Guard 2 needs transformers below 5 (found {transformers.__version__}): on 5.x its "
                                "tokenizer gives other token ids and attacks score as benign")
         kw = {"revision": revision, "local_files_only": local_only}
-        self.torch, self.threshold = torch, float(threshold)
+        self.torch, self.threshold, self.device = torch, float(threshold), device_of(torch, device)
         self.tok = AutoTokenizer.from_pretrained(path, **kw)
-        self.model = AutoModelForSequenceClassification.from_pretrained(path, **kw).eval()
+        self.model = AutoModelForSequenceClassification.from_pretrained(path, **kw).to(self.device).eval()
         labels = {i: str(l).upper() for i, l in (self.model.config.id2label or {}).items()}
         self.positive = next((i for i, l in labels.items() if any(k in l for k in ("MALICIOUS", "INJECTION", "JAILBREAK"))), 1)
 
@@ -128,8 +138,8 @@ class PromptGuard2:
         chunks = [[self.tok.cls_token_id] + w + [self.tok.sep_token_id] for w in windows(ids)]
         width, pad = max(len(c) for c in chunks), self.tok.pad_token_id or 0
         t = self.torch
-        input_ids = t.tensor([c + [pad] * (width - len(c)) for c in chunks])
-        mask = t.tensor([[1] * len(c) + [0] * (width - len(c)) for c in chunks])
+        input_ids = t.tensor([c + [pad] * (width - len(c)) for c in chunks], device=self.device)
+        mask = t.tensor([[1] * len(c) + [0] * (width - len(c)) for c in chunks], device=self.device)
         with t.inference_mode():
             probs = t.softmax(self.model(input_ids=input_ids, attention_mask=mask).logits, -1)[:, self.positive]
         return float(probs.max())
