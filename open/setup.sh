@@ -19,13 +19,16 @@ mkdir -p secrets keys
 # sudo, and the containers read it, so it is not closed like the rest
 [ -d generated ] || mkdir -m 755 generated
 chown "${SUDO_UID:-0}:${SUDO_GID:-0}" generated
-w=$(rand) r=$(rand) a=$(rand) s=$(rand)
+w=$(rand) r=$(rand) a=$(rand) s=$(rand) da=$(rand) ds=$(rand)
 [ -f secrets/usage-writer-password ] || { printf '%s' "$w" > secrets/usage-writer-password
   printf 'postgresql://usage_writer:%s@postgres:5432/usage' "$w" > secrets/usage-writer-dsn; }
 [ -f secrets/usage-reader-password ] || { printf '%s' "$r" > secrets/usage-reader-password
   printf 'postgresql://usage_reader:%s@postgres:5432/usage' "$r" > secrets/usage-reader-dsn; }
+# two S3 identities: the runner's (writes evidence, makes the bucket) and the dashboard's, which may only read and list
 [ -f secrets/seaweedfs-s3.json ] || { printf '%s' "$a" > secrets/evidence-access-key; printf '%s' "$s" > secrets/evidence-secret-key
-  printf '{"identities": [{"name": "evidence", "credentials": [{"accessKey": "%s", "secretKey": "%s"}], "actions": ["Read", "Write", "List", "Admin"]}]}' "$a" "$s" > secrets/seaweedfs-s3.json; }
+  printf '%s' "$da" > secrets/dashboard-evidence-access-key; printf '%s' "$ds" > secrets/dashboard-evidence-secret-key
+  printf '{"identities": [{"name": "evidence", "credentials": [{"accessKey": "%s", "secretKey": "%s"}], "actions": ["Read", "Write", "List", "Admin"]}, {"name": "dashboard", "credentials": [{"accessKey": "%s", "secretKey": "%s"}], "actions": ["Read", "List"]}]}' "$a" "$s" "$da" "$ds" > secrets/seaweedfs-s3.json; }
+[ -f secrets/dashboard-evidence-access-key ] || echo "secrets/seaweedfs-s3.json has no read-only dashboard identity: add one (docs/OPEN-EDITION.md#security)" >&2
 # the folder is closed to every other user of the VM; its files are mounted one by one into the containers, which run as
 # their own users, so the files themselves are readable (0644) inside the closed folder
 chmod 600 .env

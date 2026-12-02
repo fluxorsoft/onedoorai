@@ -133,7 +133,12 @@ before; its plan changes the images only. LiteLLM stays at 1.110.3; Inspect at 0
     for every call (the dashboard's parallel reads, and the gcs, bigquery and model-armor adapters);
   - `onedoorai gate --summaries` writes a summary file only for a run whose evidence the store accepted (the Google
     edition's workflow already copied only stored summaries);
-  - the scorecard's usage line says `--model-base-url`, as [EVALUATING](docs/EVALUATING.md) does.
+  - the scorecard's usage line says `--model-base-url`, as [EVALUATING](docs/EVALUATING.md) does;
+  - the open edition's dashboard had the runner's evidence key, which may write, delete and administer the store.
+    `open/setup.sh` now makes a second SeaweedFS identity for the dashboard, with Read and List only, and
+    `open/compose.yaml` gives the dashboard that key (`secrets/dashboard-evidence-access-key` and
+    `secrets/dashboard-evidence-secret-key`). Tested on SeaweedFS 4.56: the dashboard's key lists and reads; a write,
+    a delete and a new bucket are refused (403); the runner's key still writes.
 
 ## New in 1.1.4
 

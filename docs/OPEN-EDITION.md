@@ -168,6 +168,11 @@ every record and on the dashboard).
   --certificate-identity-regexp '^https://github.com/fluxorsoft/onedoorai/' --certificate-oidc-issuer
   https://token.actions.githubusercontent.com`.
 - **Usage records.** The door's database role may only insert usage records, and the dashboard's may only read them.
+- **Evidence.** The dashboard has its own evidence key, which may only read and list. `setup.sh` makes two SeaweedFS
+  identities in `secrets/seaweedfs-s3.json`: the runner's (`evidence-access-key`, `evidence-secret-key`: Read, Write,
+  List, Admin) and the dashboard's (`dashboard-evidence-access-key`, `dashboard-evidence-secret-key`: Read and List).
+  With R2 or another hosted store, put a read-only token in the dashboard's two files (R2: an API token with "Object
+  Read only", for the evidence bucket only) and the read and write token in the runner's ([EVIDENCE-S3](EVIDENCE-S3.md)).
 - **Nothing at start-up.** Presidio's spaCy model and the classifier's model are in the images, so nothing is
   downloaded when the door starts. The Gemini API and Ollama are the door's only outbound calls.
 

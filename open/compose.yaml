@@ -162,11 +162,11 @@ services:
       EVIDENCE_BUCKET: ${EVIDENCE_BUCKET:-evidence}
       EVIDENCE_S3_ENDPOINT: ${EVIDENCE_S3_ENDPOINT:-http://seaweedfs:8333}
       EVIDENCE_S3_REGION: ${EVIDENCE_S3_REGION:-us-east-1}
-      EVIDENCE_S3_ACCESS_KEY_FILE: /run/secrets/evidence-access-key
-      EVIDENCE_S3_SECRET_KEY_FILE: /run/secrets/evidence-secret-key
+      EVIDENCE_S3_ACCESS_KEY_FILE: /run/secrets/dashboard-evidence-access-key   # read and list only (setup.sh)
+      EVIDENCE_S3_SECRET_KEY_FILE: /run/secrets/dashboard-evidence-secret-key
       COST_SINK: postgres
       COST_SINK_DSN_FILE: /run/secrets/usage-reader-dsn
-    secrets: [evidence-access-key, evidence-secret-key, usage-reader-dsn]
+    secrets: [dashboard-evidence-access-key, dashboard-evidence-secret-key, usage-reader-dsn]
     volumes: ["${ONEDOORAI_REPO:-..}:/srv/repo:ro"]
     networks:
       door: {}
@@ -200,6 +200,8 @@ secrets:
   seaweedfs-s3.json: {file: ./secrets/seaweedfs-s3.json}
   evidence-access-key: {file: ./secrets/evidence-access-key}
   evidence-secret-key: {file: ./secrets/evidence-secret-key}
+  dashboard-evidence-access-key: {file: ./secrets/dashboard-evidence-access-key}
+  dashboard-evidence-secret-key: {file: ./secrets/dashboard-evidence-secret-key}
 
 volumes:
   postgres-data: {}

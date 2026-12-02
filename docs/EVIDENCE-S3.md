@@ -80,7 +80,8 @@ R2's free tier includes 10 GB a month and egress at no charge; check Cloudflare'
 ## The dashboard and the admin record
 
 - The dashboard reads the same store (`EVIDENCE_STORE=s3` with the same settings). Give it credentials that can only
-  read.
+  read and list. On SeaweedFS, `open/setup.sh` makes them (an identity with Read and List only). On R2, make a second
+  API token with "Object Read only", for the evidence bucket only, and put it in the dashboard's secret files.
 - The admin record of the open edition (`onedoorai audit --store s3`) goes into the same store, beside the
   runs (`evidence/audit/<UTC time>/record.json` in the bucket), write-once and chained day to day. The dashboard does
   not list these as runs.
