@@ -174,7 +174,9 @@ PROTOCOLS = {"model_provider": ModelProvider, "guardrail": Guardrail, "identity"
 # the adapters that ship with onedoorai, as pyproject.toml registers them; also found where the package runs from its source
 # (the gateway image puts src/onedoorai on the path without installing it)
 BUILT_IN = {
-    "model_provider": {"vertex": "onedoorai.adapters.model_provider.vertex:Vertex"},
+    "model_provider": {"vertex": "onedoorai.adapters.model_provider.vertex:Vertex",
+                       "gemini": "onedoorai.adapters.model_provider.gemini:Gemini",
+                       "ollama": "onedoorai.adapters.model_provider.ollama:Ollama"},
     "guardrail": {"model-armor": "onedoorai.adapters.guardrail.model_armor:ModelArmor"},
     "identity": {"google": "onedoorai.adapters.identity.google:GoogleIdentity"},
     "cost_sink": {"bigquery": "onedoorai.adapters.cost_sink.bigquery:BigQuery",

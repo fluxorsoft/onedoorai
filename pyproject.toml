@@ -38,6 +38,8 @@ onedoorai = "onedoorai.inspect._registry"
 # same names as installed in this release (tests/test_adapters.py keeps the two equal).
 [project.entry-points."onedoorai.model_provider"]
 vertex = "onedoorai.adapters.model_provider.vertex:Vertex"
+gemini = "onedoorai.adapters.model_provider.gemini:Gemini"
+ollama = "onedoorai.adapters.model_provider.ollama:Ollama"
 
 [project.entry-points."onedoorai.guardrail"]
 model-armor = "onedoorai.adapters.guardrail.model_armor:ModelArmor"

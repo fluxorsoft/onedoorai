@@ -30,7 +30,7 @@ locals {
   # adapters (schema 3): the ones installed in this release, by kind; the same names as the entry points in pyproject.toml
   # (tests/test_adapters.py keeps the two lists equal). A kind not named in the catalogue gets the Google Cloud adapter.
   installed_adapters = {
-    model_provider = ["vertex"]
+    model_provider = ["gemini", "ollama", "vertex"]
     guardrail      = ["model-armor"]
     identity       = ["google"]
     cost_sink      = ["bigquery", "postgres"]
