@@ -20,8 +20,9 @@ jobs:
         run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
       - name: Verify, build, push
         run: |
-          docker system prune -af > /dev/null  # the classifier images are large: room on the runner's disk
-          REPO="ghcr.io/${GITHUB_REPOSITORY,,}" DASHBOARD=on OPEN=on scripts/images.sh > images.json
+          docker system prune -af > /dev/null  # the classifier image is large: room on the runner's disk
+          # door-gpu is built in its own job (publish-gpu), so its CUDA layers cannot fill this runner's disk
+          REPO="ghcr.io/${GITHUB_REPOSITORY,,}" ONLY="gateway runner app dashboard door door-classifier runner-open"             scripts/images.sh > images.json
           jq . images.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The gateway and door images hold no Enterprise parts, and no Llama model
         run: |
@@ -35,11 +36,40 @@ jobs:
       - name: Tag and sign
         run: |
           version="${GITHUB_REF_NAME#v}"
-          for i in gateway runner app dashboard door door-classifier door-gpu runner-open; do
+          for i in gateway runner app dashboard door door-classifier runner-open; do
             ref="$(jq -r ".$i" images.json)"
             docker buildx imagetools create -t "${ref%@*}:$version" "$ref"
             cosign sign --yes "$ref"
           done
+
+  publish-gpu:
+    # door-gpu (CUDA torch, several GB) on a runner of its own, so the other images keep their disk room
+    if: github.repository == 'fluxorsoft/onedoorai'  # the private dev repo never publishes
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - name: Log in to GHCR
+        run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Verify, build, push
+        run: |
+          docker system prune -af > /dev/null
+          REPO="ghcr.io/${GITHUB_REPOSITORY,,}" ONLY=door-gpu scripts/images.sh > images.json
+          jq . images.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The image holds no Enterprise parts, and no Llama model
+        run: |
+          id="$(docker create "$(jq -r '.["door-gpu"]' images.json)")"
+          docker export "$id" | tar -t > files.txt
+          ! grep -iE "litellm_enterprise|^app/enterprise/" files.txt
+          ! grep -iE "Llama-Prompt-Guard|prompt-guard-2" files.txt || { echo "::error::door-gpu holds a Llama-licensed model"; exit 1; }
+          docker rm "$id" > /dev/null
+      - name: Tag and sign
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          ref="$(jq -r '.["door-gpu"]' images.json)"
+          docker buildx imagetools create -t "${ref%@*}:$version" "$ref"
+          cosign sign --yes "$ref"
 
   package:
     # the onedoorai package: built and checked here, with no publishing rights
@@ -72,7 +102,7 @@ jobs:
 
   pypi:
     # PyPI's trusted publishing: no token; PyPI trusts this repository's publish.yml in the pypi environment
-    needs: [publish, package]
+    needs: [publish, publish-gpu, package]
     if: github.repository == 'fluxorsoft/onedoorai'  # the private dev repo never publishes
     runs-on: ubuntu-latest
     timeout-minutes: 15
