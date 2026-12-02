@@ -61,19 +61,19 @@ Community: conformance tests with pretend services only. The table is written by
 | Kind | Adapter | Level | Last live pass |
 |---|---|---|---|
 | model_provider | `gemini` | Community | none |
-| model_provider | `ollama` | Community | none |
+| model_provider | `ollama` | Certified | 1.1.5 (2026-12-02) |
 | model_provider | `vertex` | Certified | 1.1.4 (2026-12-01) |
-| guardrail | `classifier` | Community | none |
+| guardrail | `classifier` | Certified | 1.1.5 (2026-12-02) |
 | guardrail | `model-armor` | Certified | 1.1.4 (2026-12-02) |
-| guardrail | `presidio` | Community | none |
-| guardrail | `rules` | Community | none |
+| guardrail | `presidio` | Certified | 1.1.5 (2026-12-02) |
+| guardrail | `rules` | Certified | 1.1.5 (2026-12-02) |
 | identity | `google` | Certified | 1.1.4 (2026-12-02) |
 | cost_sink | `bigquery` | Certified | 1.1.4 (2026-12-02) |
 | cost_sink | `postgres` | Certified | 1.1.4 (2026-12-01) |
 | evidence_store | `files` | Certified | 1.1.4 (2026-12-01) |
 | evidence_store | `gcs` | Certified | 1.1.4 (2026-12-02) |
-| evidence_store | `s3` | Community | none |
-| key_store | `files` | Community | none |
+| evidence_store | `s3` | Certified | 1.1.5 (2026-12-02) |
+| key_store | `files` | Certified | 1.1.5 (2026-12-02) |
 | key_store | `secret-manager` | Community | none |
 <!-- adapter-levels:end -->
 
