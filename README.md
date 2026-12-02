@@ -80,7 +80,7 @@ Community: conformance tests with pretend services only. The table is written by
 ## New in 1.1.5: the open edition
 
 Additions that are off unless chosen: a 1.1.4 deployment on Google Cloud upgraded with the same settings behaves as
-before and plans no change. LiteLLM stays at 1.110.3; Inspect at 0.3.292.
+before; its plan changes the images only. LiteLLM stays at 1.110.3; Inspect at 0.3.292.
 
 - **The open edition on one VM** ([OPEN-EDITION](docs/OPEN-EDITION.md)). `open/compose.yaml` runs:
   - the door, with the open guardrail on every question and answer;
@@ -110,22 +110,30 @@ before and plans no change. LiteLLM stays at 1.110.3; Inspect at 0.3.292.
 - **What we measured, and why these defaults**: [GUARDRAIL-FINDINGS](docs/GUARDRAIL-FINDINGS.md). It covers 154
   synthetic cases, seven candidate models, the recommended stack's results, the lessons, and the choice of write-once
   storage.
-- **New adapters** (Community until a live run records them):
+- **New adapters**, all Certified for 1.1.5 by the live runs below:
   - model providers `gemini` (the Gemini API) and `ollama`;
   - evidence store `s3`: write-once by `If-None-Match: *`, its own request signing, a write-once check
     ([EVIDENCE-S3](docs/EVIDENCE-S3.md));
   - a new kind, the key store: `secret-manager` (the default: the key step's own code, unchanged) and `files`
     ([KEY-STORE](docs/KEY-STORE.md));
   - guardrails `rules`, `presidio` and `classifier`.
+
+  The key store `secret-manager` stays Community: it is the key step's existing code behind the new interface.
 - **The runner's jobs on the VM**:
   - `onedoorai keys --teams` makes and updates the teams, budgets and limits from the settings;
   - `onedoorai audit --store` writes the admin record to an evidence store.
 - **New images**: `door`, `door-classifier`, `door-gpu` (the GPU profile: built and published, not tested live on a GPU; the classifier's
-  speed on a T4 measured separately, see [GUARDRAIL-FINDINGS](docs/GUARDRAIL-FINDINGS.md#on-a-gpu)) and `runner-open`. The standard `gateway` image changes in one setting only: `CHECKPOINT_DISABLE=1`, so Prisma's
-  command line no longer calls checkpoint.prisma.io when the door starts (the door images have it too).
+  speed on a T4 measured separately, see [GUARDRAIL-FINDINGS](docs/GUARDRAIL-FINDINGS.md#on-a-gpu)) and `runner-open`. The standard `gateway` image sets `CHECKPOINT_DISABLE=1`, so Prisma's command
+  line no longer calls checkpoint.prisma.io when the door starts (the door images have it too).
 - **The dashboard's first page is faster**. It reads 64 evidence documents at once, and starts reading when it starts.
   Measured with 1,000 runs: 3.7 s before, 1.2 s now (on Cloud Run, live: 16.9 s with 1.1.4, 6.6 to 10.5 s now). On
   Google Cloud an optional `dashboard.min_instances` (default 0) keeps instances running.
+- **Fixed** (found by the release tests):
+  - on Google Cloud, a token from the metadata server is kept until 5 minutes before it expires, instead of being fetched
+    for every call (the dashboard's parallel reads, and the gcs, bigquery and model-armor adapters);
+  - `onedoorai gate --summaries` writes a summary file only for a run whose evidence the store accepted (the Google
+    edition's workflow already copied only stored summaries);
+  - the scorecard's usage line says `--model-base-url`, as [EVALUATING](docs/EVALUATING.md) does.
 
 ## New in 1.1.4
 
@@ -762,19 +770,33 @@ models and the real Model Armor; a streamed answer with a card number is blocked
 plan finds no change. The failover, drift, rotation, alert and load tests above ran on the first build, and were not
 repeated.
 
-**1.1.5, before release, on a laptop** (no cloud):
-- **The open guardrail with its real models on a CPU**: Presidio with `en_core_web_sm`, Prompt Guard 2 86M and
-  Qwen3Guard-Gen-0.6B, through OneDoorAI's own adapters (`tests/test_guardrail_models.py`).
-- **The bridge inside a real LiteLLM 1.110.3 proxy**:
-  - a card number in a streamed answer was refused before any part of it reached the caller;
-  - every refusal named its layer and filter, and every usage record said `prompt_injection: "off"`.
-- **The `s3` evidence store against SeaweedFS 4.56**:
-  - a second write was refused (412);
-  - of 10 racing writers, 1 stored and 9 were refused;
-  - a bucket with Object Lock refused deleting a stored object.
-- **The Compose file was checked for each door** with `docker compose config`.
-- **Not tested live**: the GPU profile. The `door-gpu` image is built and published, not tested live on a GPU; the
-  classifier's speed on a T4 was measured separately ([GUARDRAIL-FINDINGS](docs/GUARDRAIL-FINDINGS.md#on-a-gpu)).
+**1.1.5, the open edition, live** on 2 December 2026: one Linux VM (4 vCPU, 16 GB, no GPU) with `open/compose.yaml`
+and the published image recipes, built on the VM:
+- **The door with the classifier on a CPU**: all three layers on, the start-up self-test passed, 3.3 GB of memory, no
+  outbound connection at start. A card number and personal data refused by name; injection attempts refused by the
+  classifier and the rule check; a streamed answer carrying a National Insurance number refused with nothing sent; normal
+  questions answered. About 5 seconds a check on that CPU. One attack passed every layer
+  ([GUARDRAIL-FINDINGS](docs/GUARDRAIL-FINDINGS.md#known-limit-seen-in-the-release-test)).
+- **The standard door** (classifier off): every record says `prompt_injection: "off"`, and the dashboard says so.
+- **Models**: Ollama (`qwen3:0.6b`, cost 0); a fallback from a failing model to the local one; Gemini through the Gemini
+  API (synthetic data), its cost in every record equal to the catalogue price for its tokens; a gate run with a Gemini
+  candidate and judge.
+- **Keys and settings**: `clouds/vm` writes the files; the files key store (folders 0700, files 0600); a second plan
+  changes nothing; settings meant for Google Cloud refused with their reasons.
+- **Evidence**: SeaweedFS and Cloudflare R2: a second write refused (412), of two racing writes one stored, a multipart
+  upload's second Complete refused; Object Lock (SeaweedFS) and R2's bucket lock refuse a delete. The gate's evidence
+  stored write-once; the same run id again refused.
+- **PostgreSQL** usage records (the writer cannot read, the reader cannot write); the admin records chained; budgets
+  and the systemd timer; the dashboard behind oauth2-proxy with OIDC sign-in, a forged email header replaced.
+
+**1.1.5, the Google edition, live** the same day: a v1.1.4 deployment upgraded to 1.1.5 (its plan changed the images
+only; a second plan found nothing). Vertex AI, PostgreSQL, the files and Cloud Storage evidence stores, BigQuery, Model
+Armor and the Google identity adapter passed again; the gateway no longer calls `checkpoint.prisma.io` when it starts;
+the dashboard's first `/runs` over 1,000 runs took 6.6 to 10.5 s (16.9 s with 1.1.4); `dashboard.min_instances` keeps
+instances running and goes back to 0.
+
+**Not tested live**: the GPU profile. The `door-gpu` image is built and published, not tested live on a GPU; the
+classifiers' speed on a T4 was measured separately ([GUARDRAIL-FINDINGS](docs/GUARDRAIL-FINDINGS.md#on-a-gpu)).
 
 Not tested: the loss of a whole Google Cloud region, production sizes, sustained load, your own certificates, Shared VPC
 and on-premises callers, embeddings with a real model, and the drift schedule (its job was run by hand).
@@ -795,7 +817,7 @@ and on-premises callers, embeddings with a real model, and the drift schedule (i
 They are signed. Verify with cosign 3 or newer:
 
 ```bash
-cosign verify ghcr.io/fluxorsoft/onedoorai/gateway:1.1.4 \
+cosign verify ghcr.io/fluxorsoft/onedoorai/gateway:1.1.5 \
   --certificate-identity-regexp '^https://github.com/fluxorsoft/onedoorai/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

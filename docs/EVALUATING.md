@@ -2,7 +2,7 @@
 
 [Inspect](https://inspect.aisi.org.uk/) can run its evaluations through the gateway's apps' door, with a team's key, the
 same way an app calls it: the calls are checked by the request filter and the guardrail, counted against the key's budget
-and limits, and written to the usage record. This page gives the commands that work with OneDoorAI 1.1.4 and Inspect's
+and limits, and written to the usage record. This page gives the commands that work with OneDoorAI 1.1.5 and Inspect's
 built-in `litellm-proxy` provider (tested with `inspect_ai` 0.3.292). Inspect is a project of the UK AI Security
 Institute; OneDoorAI is not affiliated with it.
 
@@ -58,7 +58,7 @@ Compose's pretend models have. Without it Inspect stops before the first call wi
 LiteLLM proxy model '<alias>'`; `-M require_model_info=false` runs it anyway.
 
 In the local Compose (`local/compose.yaml`), add `MODEL_INFO_ON: "1"` to the `gateway` service's environment. Both
-switches on this page are environment settings of the gateway; the Google Cloud Terraform (1.1.4) does not set them, so
+switches on this page are environment settings of the gateway; the Google Cloud Terraform (1.1.5) does not set them, so
 there keep `-M model_info=false`.
 
 ## A judge with its own key

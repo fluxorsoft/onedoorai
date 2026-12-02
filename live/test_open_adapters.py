@@ -100,7 +100,7 @@ def main(only=()):
             say(adapter=name, error=f"{type(e).__name__}: {str(e)[:200]}")
             ok = False
         results.append({"kind": kind, "name": name, "test": "live/test_open_adapters.py", "result": "pass" if ok else "fail"})
-    out = {"live": True, "release": os.environ.get("LIVE_RELEASE", "1.1.4"), "date": datetime.date.today().isoformat(),
+    out = {"live": True, "release": os.environ.get("LIVE_RELEASE", "1.1.5"), "date": datetime.date.today().isoformat(),
            "region": os.environ.get("LIVE_REGION", ""), "run": os.environ.get("LIVE_RUN", ""), "adapters": results}
     print("LIVE_RESULTS " + json.dumps(out), flush=True)
     return 0 if all(r["result"] == "pass" for r in results) else 1

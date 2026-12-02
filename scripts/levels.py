@@ -7,7 +7,7 @@
 The level is never typed by hand: it follows from the records, and `check` fails when a file says more than its records
 show. Records are added only from a live run's results, by `record`:
 
-  python3 scripts/levels.py check [--release 1.1.4]
+  python3 scripts/levels.py check [--release 1.1.5]
   python3 scripts/levels.py record --results live-results.json
   python3 scripts/levels.py table      README.md's adapter table, between its markers, from the level files
 

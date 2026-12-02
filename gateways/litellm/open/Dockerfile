@@ -5,7 +5,7 @@
 #   door             the guardrail's rule check and Presidio with spaCy en_core_web_sm (baked in: no download at start-up)
 #   door-classifier  the same, plus the prompt-injection classifier: torch (CPU) and transformers 4.57.6, and the
 #                    Qwen3Guard-Gen-0.6B model (Apache-2.0) at a pinned revision, about 2.3 GB more
-#   door-gpu         the classifier image with torch built for NVIDIA GPUs (CUDA 12.8): the GPU profile; not tested live
+#   door-gpu         the classifier image with torch built for NVIDIA GPUs (CUDA 13.0, torch 2.14.1 as measured on a T4): the GPU profile; not tested live
 #
 #   docker build --build-arg LITELLM_IMAGE=<digest> --target door -f gateways/litellm/open/Dockerfile .
 #
@@ -13,7 +13,7 @@
 # file made from it), so the door's LiteLLM is exactly the signed one. Prompt Guard 2 (Llama licence) is never in these
 # images: the operator mounts it and points CLASSIFIER_MODEL_DIR at it (docs/GUARDRAILS.md).
 ARG LITELLM_IMAGE
-ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.10.0
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.10.0@sha256:78a7ff97cd27b7124a5f3c2aefe146170793c56a1e03321dd31a289f6d82a04f
 
 FROM ${UV_IMAGE} AS uv
 
@@ -53,11 +53,12 @@ RUN grep -viE '^(tokenizers|huggingface-hub)==' /tmp/litellm-held.txt > /tmp/cla
     && test -f /models/qwen3guard-gen-0.6b/LICENSE
 
 FROM base AS gpu-build
-# NVIDIA's CUDA libraries come with torch's CUDA wheels; the host needs the NVIDIA driver and the container toolkit
+# NVIDIA's CUDA libraries come with torch's CUDA wheels; the host needs the NVIDIA driver (580 or newer for CUDA 13) and
+# the container toolkit. torch 2.14.1: the newest CUDA build of torch, and the one the T4 measurements used
 # tokenizers and huggingface-hub as in classifier-build
 RUN grep -viE '^(tokenizers|huggingface-hub)==' /tmp/litellm-held.txt > /tmp/classifier-held.txt \
     && uv pip uninstall tokenizers huggingface-hub \
-    && uv pip install --constraint /tmp/classifier-held.txt --index-url https://download.pytorch.org/whl/cu128 torch==2.15.0 \
+    && uv pip install --constraint /tmp/classifier-held.txt --index-url https://download.pytorch.org/whl/cu130 torch==2.14.1 \
     && uv pip install --constraint /tmp/classifier-held.txt transformers==4.57.6 tokenizers==0.22.2 huggingface-hub==0.36.2 \
     && /app/.venv/bin/python -c "import transformers, tokenizers, huggingface_hub; assert (transformers.__version__, tokenizers.__version__, huggingface_hub.__version__) == ('4.57.6', '0.22.2', '0.36.2')" \
     && /app/.venv/bin/python -c "import litellm.proxy.proxy_server" \

@@ -35,9 +35,9 @@ jobs:
       pull-requests: write
       issues: write
       id-token: write
-    uses: fluxorsoft/onedoorai/.github/workflows/gate.yml@v1.1.4
+    uses: fluxorsoft/onedoorai/.github/workflows/gate.yml@v1.1.5
     with:
-      version: v1.1.4
+      version: v1.1.5
       # the trigger in the evidence and the .eval log: scheduled on Mondays, manual_revalidation when started by hand
       aliases: ${{ github.event_name == 'schedule' && 'all#scheduled' || 'all#manual_revalidation' }}
       tasks: onedoorai/scorecard

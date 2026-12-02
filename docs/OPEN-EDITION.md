@@ -143,10 +143,10 @@ Cloud: a team model's `fallback` is another of its models (the example's `suppor
 
 ## The GPU profile
 
-`COMPOSE_PROFILES=gpu,...` runs `door-gpu`. That is the classifier with torch built for CUDA 12.8, on one NVIDIA GPU
+`COMPOSE_PROFILES=gpu,...` runs `door-gpu`. That is the classifier with torch 2.14.1 built for CUDA 13.0, on one NVIDIA GPU
 reserved through Compose's `deploy.resources.reservations.devices`.
 
-- **The host needs** the NVIDIA driver and the NVIDIA Container Toolkit.
+- **The host needs** the NVIDIA driver, version 580 or newer (CUDA 13), and the NVIDIA Container Toolkit.
 - **Built and published, not tested live on a GPU.** The `door-gpu` image is built and published with each release,
   but no release test has run it on a GPU. The classifier's speed on a T4 was measured separately (next point).
 - **Speed**: the classifier measured on GPU: Qwen3Guard-Gen-0.6B took 359 ms a check at the median (529 ms at p95) on
