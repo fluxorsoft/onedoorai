@@ -1,0 +1,213 @@
+# OneDoorAI, the open edition, on one Linux VM (docs/OPEN-EDITION.md). No Google Cloud project: the door (LiteLLM behind
+# the request filter, with the open guardrail on every question and answer), PostgreSQL for LiteLLM and the usage records,
+# SeaweedFS for write-once evidence, the runner's jobs, and (profiles) Ollama and the read-only dashboard.
+#
+#   ./setup.sh                                  once: .env, secrets/ and keys/ with random values (never printed)
+#   terraform -chdir=../clouds/vm apply -var settings_dir=$PWD/../settings/open-example     the door's config, from the settings
+#   docker compose up -d                        COMPOSE_PROFILES in .env chooses the door: standard, classifier or gpu
+#   docker compose run --rm runner keys --teams /srv/generated/runner/teams.json --wanted /srv/generated/runner/wanted.json --apply
+#
+# Every port is on 127.0.0.1: put your own TLS proxy in front (docs/OPEN-EDITION.md). Images are pinned; the door images
+# are signed (cosign verify, docs/OPEN-EDITION.md).
+name: onedoorai
+x-door: &door
+  depends_on:
+    postgres: {condition: service_healthy}
+  volumes:
+    - ./generated/door/config.yaml:/etc/litellm/config.yaml:ro
+    - ./keys:/srv/keys:ro
+  secrets: [usage-writer-dsn]
+  environment: &door-env
+    GATEWAY_ROLE: gateway
+    GATEWAY_CLOUD: vm
+    DATABASE_URL: postgresql://litellm:${POSTGRES_PASSWORD}@postgres:5432/litellm
+    LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+    LITELLM_SALT_KEY: ${LITELLM_SALT_KEY}
+    DISABLE_SCHEMA_UPDATE: "true"
+    KEY_STORE_DIR: /srv/keys
+    GEMINI_API_KEY_SECRET: platform/gemini-api-key    # the key store's file; never in this file
+    OLLAMA_API_BASE: http://ollama:11434
+    COST_SINK: postgres
+    COST_SINK_DSN_FILE: /run/secrets/usage-writer-dsn
+    URL_ALLOW: ${URL_ALLOW:-}
+    DOOR_GUARDRAILS: rules,presidio
+  ports: ["127.0.0.1:4001:8080"]
+  restart: unless-stopped
+  networks: [door]
+
+services:
+  postgres:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: litellm
+    secrets: [usage-writer-password, usage-reader-password]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/10-usage.sh:ro
+      - ../src/onedoorai/adapters/cost_sink/postgres.sql:/docker-entrypoint-initdb.d/usage.sql.txt:ro
+    healthcheck: {test: ["CMD", "pg_isready", "-U", "litellm"], interval: 2s, retries: 30}
+    restart: unless-stopped
+    networks: [door]
+
+  # SeaweedFS 4.56 in one process (master, volume, filer, S3 on 8333): write-once evidence by conditional PUT; make the
+  # bucket with Object Lock for retention (docs/EVIDENCE-S3.md). Its S3 keys are in secrets/seaweedfs-s3.json.
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
+    command: ["mini", "-dir=/data", "-s3.config=/run/secrets/seaweedfs-s3.json", "-admin.allowInsecureBind=false"]
+    secrets: [seaweedfs-s3.json]
+    volumes: [seaweedfs-data:/data]
+    restart: unless-stopped
+    networks: [door]
+
+  # the admin service: the runner's way to LiteLLM's admin API (teams, keys, budgets); no guardrail, no inference
+  door-admin:
+    <<: *door
+    image: ghcr.io/fluxorsoft/onedoorai/door:1.1.5
+    environment:
+      <<: *door-env
+      GATEWAY_ROLE: admin
+      DISABLE_SCHEMA_UPDATE: "false"
+    ports: ["127.0.0.1:4000:8080"]
+
+  # the door: one of three, chosen by COMPOSE_PROFILES (.env)
+  door:                                     # standard: the rule check and Presidio; prompt injection not checked
+    <<: *door
+    image: ghcr.io/fluxorsoft/onedoorai/door:1.1.5
+    profiles: [standard]
+    depends_on:
+      postgres: {condition: service_healthy}
+      door-admin: {condition: service_started}
+    environment:
+      <<: *door-env
+      DOOR_CLASSIFIER: "off"
+  door-classifier:                          # classifier: the same plus Qwen3Guard-Gen-0.6B on the CPU (seconds a call)
+    <<: *door
+    image: ghcr.io/fluxorsoft/onedoorai/door-classifier:1.1.5
+    profiles: [classifier]
+    depends_on:
+      postgres: {condition: service_healthy}
+      door-admin: {condition: service_started}
+    environment:
+      <<: *door-env
+      DOOR_CLASSIFIER: qwen3guard-gen
+      CLASSIFIER_SECONDS: "120"
+    networks:
+      door: {aliases: [door]}
+  door-gpu:                                 # gpu: the classifier on an NVIDIA GPU (docs/OPEN-EDITION.md); not tested live
+    <<: *door
+    image: ghcr.io/fluxorsoft/onedoorai/door-gpu:1.1.5
+    profiles: [gpu]
+    depends_on:
+      postgres: {condition: service_healthy}
+      door-admin: {condition: service_started}
+    environment:
+      <<: *door-env
+      DOOR_CLASSIFIER: qwen3guard-gen
+      CLASSIFIER_DEVICE: cuda
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+    networks:
+      door: {aliases: [door]}
+
+  # local models (profile ollama): ollama pull qwen3:0.6b && ollama cp qwen3:0.6b qwen3-0.6b (docker compose exec ollama ...)
+  ollama:
+    image: ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4
+    profiles: [ollama]
+    volumes: [ollama-data:/root/.ollama]
+    restart: unless-stopped
+    networks: [door]
+
+  # the jobs (never started by `up`): docker compose run --rm runner <keys | budgets | audit | gate | retest> ...
+  runner:
+    image: ghcr.io/fluxorsoft/onedoorai/runner-open:1.1.5
+    profiles: [jobs]
+    entrypoint: ["python", "-m", "onedoorai"]
+    environment:
+      PYTHONPATH: ""
+      ADMIN_PROXY: http://door-admin:8080
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      KEY_STORE: files
+      KEY_STORE_DIR: /srv/keys
+      GATE_DOOR: http://door:8080/v1
+      GATE_KEYS: files
+      GATE_SETTINGS: /srv/repo/${ONEDOORAI_SETTINGS:-settings/open-example}
+      EVIDENCE_STORE: s3
+      AUDIT_STORE: s3
+      EVIDENCE_BUCKET: ${EVIDENCE_BUCKET:-evidence}
+      EVIDENCE_S3_ENDPOINT: ${EVIDENCE_S3_ENDPOINT:-http://seaweedfs:8333}
+      EVIDENCE_S3_REGION: ${EVIDENCE_S3_REGION:-us-east-1}
+      EVIDENCE_S3_ACCESS_KEY_FILE: /run/secrets/evidence-access-key
+      EVIDENCE_S3_SECRET_KEY_FILE: /run/secrets/evidence-secret-key
+    secrets: [evidence-access-key, evidence-secret-key]
+    volumes:
+      - ${ONEDOORAI_REPO:-..}:/srv/repo:ro
+      - ./generated:/srv/generated:ro
+      - ./keys:/srv/keys
+    networks: [door]
+
+  # the read-only dashboard (profile dashboard), behind OIDC sign-in: oauth2-proxy on 127.0.0.1:4002 is the only way in
+  dashboard:
+    image: ghcr.io/fluxorsoft/onedoorai/dashboard:1.1.5
+    profiles: [dashboard]
+    environment:
+      DASHBOARD_AUTH: proxy
+      DASHBOARD_PROXY_FROM: 172.31.251.10
+      DASHBOARD_SETTINGS: /srv/repo/${ONEDOORAI_SETTINGS:-settings/open-example}
+      DASHBOARD_HISTORY: ""
+      EVIDENCE_STORE: s3
+      EVIDENCE_BUCKET: ${EVIDENCE_BUCKET:-evidence}
+      EVIDENCE_S3_ENDPOINT: ${EVIDENCE_S3_ENDPOINT:-http://seaweedfs:8333}
+      EVIDENCE_S3_REGION: ${EVIDENCE_S3_REGION:-us-east-1}
+      EVIDENCE_S3_ACCESS_KEY_FILE: /run/secrets/evidence-access-key
+      EVIDENCE_S3_SECRET_KEY_FILE: /run/secrets/evidence-secret-key
+      COST_SINK: postgres
+      COST_SINK_DSN_FILE: /run/secrets/usage-reader-dsn
+    secrets: [evidence-access-key, evidence-secret-key, usage-reader-dsn]
+    volumes: ["${ONEDOORAI_REPO:-..}:/srv/repo:ro"]
+    networks:
+      door: {}
+      dash: {ipv4_address: 172.31.251.20}
+  dashboard-signin:
+    profiles: [dashboard]
+    # v7.7.1 pinned by its multi-platform index digest (amd64 and arm64 included): a moved tag cannot change it
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.7.1@sha256:f6a4aa83a27e316114bf79664302b1ffb2cc8ce697fb479273af4feb3fb16fe3
+    ports: ["127.0.0.1:4002:4180"]
+    environment:
+      OAUTH2_PROXY_PROVIDER: oidc
+      OAUTH2_PROXY_OIDC_ISSUER_URL: ${OIDC_ISSUER:-}
+      OAUTH2_PROXY_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OAUTH2_PROXY_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OAUTH2_PROXY_COOKIE_SECRET: ${DASHBOARD_COOKIE_SECRET:-}
+      OAUTH2_PROXY_COOKIE_SECURE: ${DASHBOARD_COOKIE_SECURE:-true}  # false only for http on your own machine
+      OAUTH2_PROXY_EMAIL_DOMAINS: ${DASHBOARD_EMAIL_DOMAINS:-}
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_REDIRECT_URL: ${DASHBOARD_URL:-http://127.0.0.1:4002}/oauth2/callback
+      OAUTH2_PROXY_UPSTREAMS: http://172.31.251.20:8080
+      OAUTH2_PROXY_PASS_USER_HEADERS: "true"  # X-Forwarded-Email, set by the proxy (a caller's own is replaced)
+    depends_on: [dashboard]
+    networks:
+      dash: {ipv4_address: 172.31.251.10}
+
+secrets:
+  usage-writer-dsn: {file: ./secrets/usage-writer-dsn}
+  usage-reader-dsn: {file: ./secrets/usage-reader-dsn}
+  usage-writer-password: {file: ./secrets/usage-writer-password}
+  usage-reader-password: {file: ./secrets/usage-reader-password}
+  seaweedfs-s3.json: {file: ./secrets/seaweedfs-s3.json}
+  evidence-access-key: {file: ./secrets/evidence-access-key}
+  evidence-secret-key: {file: ./secrets/evidence-secret-key}
+
+volumes:
+  postgres-data: {}
+  seaweedfs-data: {}
+  ollama-data: {}
+
+networks:
+  door: {}
+  dash:
+    ipam:
+      config: [{subnet: 172.31.251.0/24}]

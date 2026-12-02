@@ -1,0 +1,12 @@
+# An example: run onedoorai-jobs.service once a day (keys made, kept and rotated as the settings say; budget levels; the
+# day's admin record). The eval gate and the re-test run when the settings change: docker compose run --rm runner gate ...
+[Unit]
+Description=OneDoorAI scheduled jobs, daily
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

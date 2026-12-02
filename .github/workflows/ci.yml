@@ -185,6 +185,14 @@ jobs:
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8080/health/liveliness > /dev/null && break; sleep 2; done
           curl -sf http://127.0.0.1:8080/health/liveliness > /dev/null || { docker logs door | tail -40; exit 1; }
           docker logs door 2>&1 | grep -q '"layers": \["rules", "presidio"\], "prompt_injection": "off"'
+      - name: The open edition's Compose file is valid for each door, every port on 127.0.0.1
+        run: |
+          cd open
+          for p in standard classifier gpu standard,ollama,dashboard,jobs; do
+            LITELLM_MASTER_KEY=x LITELLM_SALT_KEY=x POSTGRES_PASSWORD=x COMPOSE_PROFILES=$p docker compose config --quiet
+          done
+          LITELLM_MASTER_KEY=x LITELLM_SALT_KEY=x POSTGRES_PASSWORD=x COMPOSE_PROFILES=standard,ollama,dashboard,jobs             docker compose config --format json | jq -e '[.services[].ports[]?.host_ip] | all(. == "127.0.0.1")'
+          sh -n setup.sh && sh -n postgres/init.sh
       - name: Every question and answer through the open guardrail, streams held
         run: DOOR=http://127.0.0.1:8080 python3 gateways/litellm/open/tests/test_open_door.py
       - name: The bridge, the layers and the usage record inside the image

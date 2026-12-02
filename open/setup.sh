@@ -1,0 +1,30 @@
+#!/bin/sh
+# Makes what open/compose.yaml needs, once, with random values that are never printed: .env (0600), secrets/ (0700) and
+# keys/ (0700, owned by the containers' user 65532). Run it as root (sudo) on the VM, in this folder. It never overwrites.
+set -eu
+cd "$(dirname "$0")"
+umask 077
+rand() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+[ -f .env ] || cat > .env <<ENV
+# COMPOSE_PROFILES: one door (standard | classifier | gpu), and any of ollama, dashboard
+COMPOSE_PROFILES=standard,ollama
+LITELLM_MASTER_KEY=sk-$(rand)
+LITELLM_SALT_KEY=sk-$(rand)
+POSTGRES_PASSWORD=$(rand)
+EVIDENCE_BUCKET=evidence
+ENV
+mkdir -p secrets keys generated
+w=$(rand) r=$(rand) a=$(rand) s=$(rand)
+[ -f secrets/usage-writer-password ] || { printf '%s' "$w" > secrets/usage-writer-password
+  printf 'postgresql://usage_writer:%s@postgres:5432/usage' "$w" > secrets/usage-writer-dsn; }
+[ -f secrets/usage-reader-password ] || { printf '%s' "$r" > secrets/usage-reader-password
+  printf 'postgresql://usage_reader:%s@postgres:5432/usage' "$r" > secrets/usage-reader-dsn; }
+[ -f secrets/seaweedfs-s3.json ] || { printf '%s' "$a" > secrets/evidence-access-key; printf '%s' "$s" > secrets/evidence-secret-key
+  printf '{"identities": [{"name": "evidence", "credentials": [{"accessKey": "%s", "secretKey": "%s"}], "actions": ["Read", "Write", "List", "Admin"]}]}' "$a" "$s" > secrets/seaweedfs-s3.json; }
+# the folder is closed to every other user of the VM; its files are mounted one by one into the containers, which run as
+# their own users, so the files themselves are readable (0644) inside the closed folder
+chmod 600 .env
+chmod 700 secrets keys
+chmod 644 secrets/*
+chown -R 65532:65532 keys 2>/dev/null || echo "keys/: run as root to give it to the containers' user (65532)" >&2
+echo "done: .env, secrets/ and keys/ (values not shown). Next: the Gemini API key into the key store (docs/KEY-STORE.md)."

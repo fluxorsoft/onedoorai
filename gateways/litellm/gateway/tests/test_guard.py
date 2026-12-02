@@ -433,3 +433,19 @@ class KeysFromFilesTest(unittest.TestCase):
                 keys_from_files({"GEMINI_API_KEY_FILE": str(Path(d) / "empty")})
             with self.assertRaises(OSError):
                 keys_from_files({"GEMINI_API_KEY_FILE": str(Path(d) / "missing")})
+
+    def test_a_key_store_reference_reads_its_newest_version(self):
+        import tempfile
+
+        from onedoorai.adapters.key_store.files import Files
+        from onedoorai.litellm.guard import keys_from_files
+
+        with tempfile.TemporaryDirectory() as d:
+            store = Files(root=d)
+            store.write("platform", "pretend-old", "gemini-api-key")
+            store.write("platform", "pretend-new", "gemini-api-key")
+            env = {"GEMINI_API_KEY_SECRET": "platform/gemini-api-key", "KEY_STORE_DIR": d}
+            self.assertEqual(keys_from_files(env), ["GEMINI_API_KEY"])
+            self.assertEqual(env["GEMINI_API_KEY"], "pretend-new")
+            with self.assertRaises(SystemExit):
+                keys_from_files({"GEMINI_API_KEY_SECRET": "platform/missing", "KEY_STORE_DIR": d})

@@ -1,0 +1,15 @@
+# An example: the open edition's scheduled jobs, run by systemd on the VM (onedoorai-jobs.timer starts it).
+# Copy both files to /etc/systemd/system/, set WorkingDirectory to your open/ folder, then:
+#   systemctl daemon-reload && systemctl enable --now onedoorai-jobs.timer
+# Each job is one `docker compose run --rm runner ...`; their lines go to the journal (journalctl -u onedoorai-jobs).
+[Unit]
+Description=OneDoorAI scheduled jobs: keys, budget levels, admin record
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/onedoorai/open
+ExecStart=/usr/bin/docker compose run --rm runner keys --teams /srv/generated/runner/teams.json --wanted /srv/generated/runner/wanted.json --apply
+ExecStart=/usr/bin/docker compose run --rm runner budgets
+ExecStart=/usr/bin/docker compose run --rm runner audit

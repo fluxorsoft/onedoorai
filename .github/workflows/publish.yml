@@ -1,4 +1,4 @@
-# On a v* tag: the images (gateway, runner, app, dashboard, and the open edition's door, door-classifier, door-gpu) to GHCR, signed (keyless), and the onedoorai package to PyPI (trusted publishing,
+# On a v* tag: the images (gateway, runner, app, dashboard, and the open edition's door, door-classifier, door-gpu, runner-open) to GHCR, signed (keyless), and the onedoorai package to PyPI (trusted publishing,
 # from the pypi environment: no token). Needs no cloud access.
 name: publish
 on:
@@ -35,7 +35,7 @@ jobs:
       - name: Tag and sign
         run: |
           version="${GITHUB_REF_NAME#v}"
-          for i in gateway runner app dashboard door door-classifier door-gpu; do
+          for i in gateway runner app dashboard door door-classifier door-gpu runner-open; do
             ref="$(jq -r ".$i" images.json)"
             docker buildx imagetools create -t "${ref%@*}:$version" "$ref"
             cosign sign --yes "$ref"

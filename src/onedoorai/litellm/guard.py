@@ -530,24 +530,34 @@ def settings_from_environment(argv, environ=os.environ, folder="/tmp"):
     return argv[:i] + [copy] + argv[i + 1:]
 
 
-# provider keys a door may read from a file (since 1.1.5: the open edition's Compose file mounts the key store's file and
-# names it in <NAME>_FILE, so the value is never in the Compose file or the container's settings)
+# provider keys a door may read at start (since 1.1.5, the open edition), so the value is never in the Compose file or the
+# container's settings: <NAME>_FILE names a file, or <NAME>_SECRET names "<place>/<secret>" in the files key store
+# (KEY_STORE_DIR; its newest version)
 FILE_KEYS = ("GEMINI_API_KEY",)
 
 
 def keys_from_files(environ=os.environ):
-    """For each FILE_KEYS name not set but with a <NAME>_FILE: the file's content (stripped) in the environment. A file
-    named but not readable stops the door (no key, no calls). Returns the names set."""
+    """For each FILE_KEYS name not set: the value from <NAME>_FILE or <NAME>_SECRET, in the environment. One that is named
+    but cannot be read stops the door (no key, no calls). Returns the names set."""
     done = []
     for name in FILE_KEYS:
-        path = environ.get(name + "_FILE")
-        if path and not environ.get(name):
-            with open(path, encoding="utf-8") as f:
-                value = f.read().strip()
-            if not value:
-                raise SystemExit(f"{name}_FILE names an empty file")
-            environ[name] = value
-            done.append(name)
+        if environ.get(name):
+            continue
+        value = None
+        if environ.get(name + "_FILE"):
+            with open(environ[name + "_FILE"], encoding="utf-8") as f:
+                value = f.read()
+        elif environ.get(name + "_SECRET"):
+            from ..adapters.key_store.files import Files
+
+            where, _, secret = environ[name + "_SECRET"].partition("/")
+            value = Files(root=environ.get("KEY_STORE_DIR")).read(where, secret)
+        else:
+            continue
+        if not (value or "").strip():
+            raise SystemExit(f"{name}: the key named by {name}_FILE or {name}_SECRET is empty or not stored")
+        environ[name] = value.strip()
+        done.append(name)
     return done
 
 
