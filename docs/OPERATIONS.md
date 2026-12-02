@@ -169,7 +169,8 @@ through IAP. Nothing else changes.
 
 After turning it on: open `https://dashboard.<domain>` from inside the network (a member of `members`); the first page
 after a quiet time takes a few seconds (no instance runs while nobody is looking). With many runs, the first request
-to a new instance that needs every run's evidence reads each run's evidence once (7 to 15 s at 1,000 runs); since 1.1.5
+to a new instance that needs every run's evidence reads each run's evidence once (on Cloud Run, 1,000 runs: 16.9 s with 1.1.4, 6.6 to
+10.5 s with 1.1.5; [DASHBOARD](DASHBOARD.md#google-cloud)); since 1.1.5
 `dashboard.min_instances` keeps instances running, which saves their start but not that first read (Cloud Run gives
 an idle instance no CPU; [DASHBOARD](DASHBOARD.md#google-cloud)). A person who is not a member gets
 IAP's refusal; the app itself refuses any request without IAP's signed header.
