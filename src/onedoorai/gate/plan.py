@@ -83,6 +83,12 @@ class Settings:
     def eval_team_file(self):
         return self.teams.get(self.eval_team) or {}
 
+    @property
+    def eval_team_project(self):
+        """Where the eval keys are kept: the team's project, or (a cloud: vm team naming none) the team's name, as
+        core/settings defaults it and the key step writes there (live test, 1.1.5)."""
+        return self.eval_team_file.get("project") or self.eval_team
+
     def model_entry(self, model):
         return (self.catalogue.get("models") or {}).get(model) or {}
 

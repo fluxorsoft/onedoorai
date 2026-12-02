@@ -131,7 +131,7 @@ def main(argv=None, *, store=None, keys=None, eval_fn=None, read_fn=None, versio
                 key_store, keys = load("key_store", "files"), {}
                 for r in roles:
                     try:
-                        keys.update(k.from_key_store(key_store, settings.eval_team_file.get("project"), roles=[r]))
+                        keys.update(k.from_key_store(key_store, settings.eval_team_project, roles=[r]))
                     except RuntimeError as e:
                         problems[r] = str(e)
             else:  # one role at a time (live test, 1 December 2026: an unreadable judge key stopped the run with no record)

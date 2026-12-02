@@ -185,6 +185,14 @@ class GateReadsTheKeyStoreTest(unittest.TestCase):
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
+    def test_a_vm_eval_team_without_a_project_reads_its_keys_where_the_key_step_wrote_them(self):
+        # live test, 1.1.5: a cloud: vm team names no project; core/settings uses the team's name, and so must the gate
+        from onedoorai.gate.plan import Settings
+
+        cat = {"evals": {"team": "evals", "judge": "judge"}}
+        self.assertEqual(Settings(cat, {"evals": {"cloud": "vm"}}).eval_team_project, "evals")
+        self.assertEqual(Settings(cat, {"evals": {"project": "evals-project-id"}}).eval_team_project, "evals-project-id")
+
 
 if __name__ == "__main__":
     unittest.main()
