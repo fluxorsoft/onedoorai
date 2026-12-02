@@ -363,6 +363,15 @@ class DoorCase(unittest.TestCase):
 @unittest.skipIf(inspect_ai is None or yaml is None, "inspect_ai is not installed (pip install onedoorai[inspect])")
 class GateRunTest(DoorCase):
 
+    def test_a_run_whose_evidence_is_refused_writes_no_summary_file(self):
+        # live test, 1.1.5: a second run with the same run id was refused by the store (exit 2), yet --summaries wrote
+        # a "passed" summary naming evidence the store does not hold; it goes to the job's log line only
+        Door.allowed = {KEYS["candidate"]: {"evals-next"}, KEYS["judge"]: {"evals-judge"}}
+        self.assertEqual(self.gate(settings_folder()), 0)
+        shutil.rmtree(self.out / "evidence")
+        self.assertEqual(self.gate(settings_folder()), 2)
+        self.assertEqual(list(self.out.rglob("*.json")), [])
+
     def test_a_pass_stores_evidence_and_a_summary_with_its_provenance_and_key_names_never_values(self):
         Door.allowed = {KEYS["candidate"]: {"evals-next"}, KEYS["judge"]: {"evals-judge"}}  # LiteLLM's key model lists
         self.assertEqual(self.gate(settings_folder()), 0)

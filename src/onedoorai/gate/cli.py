@@ -20,7 +20,8 @@ def _store(name, bucket, endpoint=None):
 
 def _write_summaries(results, folder):
     for r in results.values():
-        if r.get("summary") and r.get("summary_path"):
+        # only a summary whose evidence the store holds (live test, 1.1.5): a refused one is in the job's log line only
+        if r.get("summary") and r.get("summary_path") and r.get("stored"):
             path = Path(folder) / r["summary_path"]
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(r["summary"], indent=2) + "\n", encoding="utf-8")
