@@ -3,6 +3,8 @@ value), written to a bucket that keeps every object unchanged for its retention 
 previous day's fingerprint, so a missing or edited day shows.
 
   onedoorai audit --bucket <bucket>        (in the runner, through `onedoorai admin`)
+  onedoorai audit --store s3|files         (since 1.1.5, the open edition: an evidence store adapter, write-once,
+                                            <store>/audit/<UTC time>/record.json; EVIDENCE_BUCKET or EVIDENCE_DIR)
 """
 import datetime
 import hashlib
@@ -72,13 +74,39 @@ def write(bucket, name, body, token):
     urllib.request.urlopen(r, timeout=30)
 
 
+def latest_in(store):
+    """The newest record in an evidence store adapter's audit/ folder, or None."""
+    refs = sorted(store.list("audit"), key=lambda r: r.run_id)
+    return json.loads(store.get(refs[-1].uri + "record.json")) if refs else None
+
+
+def to_store(store, admin, now=None):
+    """The open edition's admin record: in an evidence store adapter (write-once: a second record of the same second is
+    refused, never replaced). Returns the line to print."""
+    before = latest_in(store)
+    now = now or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H%M%SZ")
+    rec = record(read_settings(admin), before and before.get("digest"), now)
+    store.put("audit", now, {"record.json": json.dumps(rec, indent=1)})
+    return {"message": "llm audit", "digest": rec["digest"], "previous": rec["previous"],
+            "changed": before is None or before.get("settings") != rec["settings"], "store": store.name}
+
+
 def main(argv=None):
     import argparse
     p = argparse.ArgumentParser(prog="onedoorai audit")
-    p.add_argument("--bucket", default=os.environ.get("AUDIT_BUCKET"), required=not os.environ.get("AUDIT_BUCKET"))
+    p.add_argument("--store", default=os.environ.get("AUDIT_STORE"), help="an evidence store adapter (s3, files)")
+    p.add_argument("--bucket", default=os.environ.get("AUDIT_BUCKET"))
     a = p.parse_args(argv)
     master = os.environ.get("TF_VAR_master_key") or os.environ.get("LITELLM_MASTER_KEY")
     admin = Admin(os.environ.get("ADMIN_PROXY", "http://127.0.0.1:9000"), master)
+    if a.store:
+        from .core.adapters import load
+
+        store = load("evidence_store", a.store, **({"bucket": a.bucket} if a.bucket else {}))
+        print(json.dumps(to_store(store, admin)), flush=True)
+        return 0
+    if not a.bucket:
+        p.error("the record's bucket is needed: --bucket or AUDIT_BUCKET (or --store on the open edition)")
     token = _token()
     before = latest(a.bucket, token)
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H%M%SZ")

@@ -78,6 +78,38 @@ class OllamaTest(unittest.TestCase):
         self.assertIn("not ollama", self.p.check("gemini-3.5-flash", ["local"])[0])
 
 
+class SameRowsAsCloudsVmTest(unittest.TestCase):
+    """The adapters and clouds/vm (Terraform) make the same rows for settings/open-example: both are compared with
+    clouds/vm/files/tests/rows.json (the Terraform side in clouds/vm/files/files.tftest.hcl)."""
+
+    def test_the_example_settings_rows(self):
+        import yaml
+
+        folder = ROOT / "settings" / "open-example"
+        catalogue = yaml.safe_load((folder / "catalogue.yaml").read_text(encoding="utf-8"))
+        rows = {}
+        for f in sorted((folder / "teams").glob("*.yaml")):
+            team = yaml.safe_load(f.read_text(encoding="utf-8"))
+            for alias, m in team["models"].items():
+                provider = core.load("model_provider", catalogue["models"][m["model"]]["provider"], catalogue=catalogue)
+                self.assertEqual(provider.check(m["model"], m["locations"]), [])
+                for d in provider.deployments(f.stem, alias, m["model"], m["locations"]):
+                    rows[d.model_name] = {"model_name": d.model_name, "litellm_params": dict(d.litellm_params),
+                                          "model_info": dict(d.model_info)}
+        want = {r["model_name"]: r for r in json.loads((ROOT / "clouds/vm/files/tests/rows.json").read_text(encoding="utf-8"))}
+        self.assertEqual(set(rows), set(want))
+        for name, row in want.items():
+            for part in ("litellm_params", "model_info"):
+                with self.subTest(name=name, part=part):
+                    got = rows[name][part]
+                    self.assertEqual(set(got), set(row[part]))
+                    for k, v in row[part].items():
+                        if isinstance(v, float):
+                            self.assertAlmostEqual(got[k], v, places=15)
+                        else:
+                            self.assertEqual(got[k], v)
+
+
 # ---- through LiteLLM -------------------------------------------------------------------------------------------------------
 class Pretend(BaseHTTPRequestHandler):
     """The Gemini API's generateContent and Ollama's /api/chat, as far as LiteLLM calls them."""

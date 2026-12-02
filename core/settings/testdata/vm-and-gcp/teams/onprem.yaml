@@ -1,0 +1,7 @@
+owner: a@example.com
+residency: here
+models: {local: {model: qwen3-0.6b, locations: [local]}}
+budget_monthly_usd: 10
+limits: {rpm: 1, tpm: 1}
+keys: [1]
+key_days: 30

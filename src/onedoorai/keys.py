@@ -11,6 +11,10 @@ Who chooses the value (`key_maker` in the catalogue):
   onedoorai keys --wanted wanted.json [--apply]     wanted.json is the settings step's `keys` output
 Without --apply it only reports what it would do, and exits 2 when anything differs (the drift check).
 
+Teams (since 1.1.5, the open edition): `--teams teams.json` (clouds/vm's runner/teams.json) first makes the teams that
+are missing and updates those whose models, budget or limits differ from the settings, as gateways/litellm/config does
+with Terraform on Google Cloud. A team that is not in the settings is reported, never deleted.
+
 Where values are written (since 1.1.5): the key store adapter named by --key-store (KEY_STORE): secret-manager (the
 default, as before: the team's `project` in Secret Manager) or files (the open edition: <KEY_STORE_DIR>/<project>/<secret>,
 folders 0700, files 0600). The step calls the store's write, read and retire, nothing else.
@@ -421,6 +425,41 @@ def run(wanted, admin, write=write_secret, apply=False, say=print, agents_secret
     return changes
 
 
+TEAM_FIELDS = ("models", "max_budget", "budget_duration", "rpm_limit", "tpm_limit", "team_member_budget", "model_aliases")
+
+
+def sync_teams(wanted, admin, apply=False, say=print):
+    """The teams as the settings say (clouds/vm's teams.json: {team: {models, max_budget, budget_duration, rpm_limit,
+    tpm_limit, metadata, team_member_budget, model_aliases}}): missing ones made, changed ones updated, others reported.
+    Returns how many steps change something."""
+    have = admin.teams()
+    changes = 0
+    for name, w in sorted(wanted.items()):
+        body = {k: v for k, v in w.items() if v is not None}
+        line = {"message": "teams", "team": name}
+        if name not in have:
+            action, differ = "create", sorted(body)
+        else:
+            t = have[name]
+            differ = [k for k in TEAM_FIELDS if k in body and (sorted(t.get(k) or []) != sorted(body[k]) if k == "models" else t.get(k) != body[k])]
+            if (t.get("metadata") or {}).get("owner") != (body.get("metadata") or {}).get("owner"):
+                differ.append("metadata")
+            action = "update" if differ else "keep"
+        line["action"] = action if apply or action == "keep" else "would " + action
+        if differ and action == "update":
+            line["fields"] = differ
+        if action != "keep":
+            changes += 1
+            if apply and action == "create":
+                admin.call("POST", "/team/new", {"team_alias": name, **body})
+            elif apply:
+                admin.call("POST", "/team/update", {"team_id": have[name]["team_id"], **body})
+        say(json.dumps(line), flush=True)
+    for name in sorted(set(have) - set(wanted)):
+        say(json.dumps({"message": "teams", "team": name, "action": "not in the settings: left as it is"}), flush=True)
+    return changes
+
+
 def probe(admin):
     """True when LiteLLM still accepts a key value we choose. Makes one short-lived key and deletes it."""
     team = next(iter(admin.teams().values()), None)
@@ -444,6 +483,7 @@ def main(argv=None):
     p.add_argument("--probe", action="store_true", help="only check that LiteLLM accepts the keys' way of making values")
     p.add_argument("--apply", action="store_true", help="make the changes (default: report only)")
     p.add_argument("--admin", default=os.environ.get("ADMIN_PROXY", "http://127.0.0.1:9000"))
+    p.add_argument("--teams", help="JSON: the teams (clouds/vm's teams.json); made or updated first (the open edition)")
     p.add_argument("--key-store", default=os.environ.get("KEY_STORE") or "secret-manager",
                    help="the key store adapter: secret-manager (default) or files (KEY_STORE_DIR)")
     a = p.parse_args(argv)
@@ -458,6 +498,12 @@ def main(argv=None):
             return 3
         print(json.dumps({"message": "keys", "action": "probe passed"}), flush=True)
         return 0
+    team_changes = 0
+    if a.teams:
+        with open(a.teams, encoding="utf-8") as f:
+            team_changes = sync_teams(json.load(f), admin, apply=a.apply)
+        if team_changes and not a.apply:  # the keys cannot be planned against teams that do not exist yet
+            return 2
     if a.key_store == "secret-manager":  # as before 1.1.5: the functions above, called directly
         changes = run(wanted, admin, apply=a.apply, agents_secret=os.environ.get("AGENTS_SECRET"))
     else:

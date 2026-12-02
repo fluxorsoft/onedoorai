@@ -57,6 +57,13 @@ resource "litellm_model" "this" {
     timeout        = tostring(each.value.timeout)
     stream_timeout = tostring(each.value.timeout)
   }
+  lifecycle {
+    # since 1.1.5 the settings may name the open edition's providers (gemini, ollama): those rows are made by clouds/vm
+    precondition {
+      condition     = try(each.value.provider, "vertex") == "vertex"
+      error_message = "${each.value.name}: model '${each.value.model}' has provider '${try(each.value.provider, "vertex")}'; the Google Cloud edition serves vertex models (the open edition's are written by clouds/vm)"
+    }
+  }
 }
 
 resource "litellm_fallback" "this" {
@@ -81,6 +88,12 @@ resource "litellm_team" "this" {
   model_aliases               = length(try(each.value.tool_models, {})) == 0 ? null : { for n, a in each.value.tool_models : n => "${each.key}-${a}" }
   team_member_budget_duration = try(each.value.member_monthly_usd, null) == null ? null : "1mo"
   depends_on                  = [litellm_model.this]
+  lifecycle {
+    precondition {
+      condition     = each.value.cloud == "gcp"
+      error_message = "${each.key}: cloud '${each.value.cloud}': this settings folder's team is for the open edition (clouds/vm), not Google Cloud"
+    }
+  }
 }
 
 # Keys are made by the key step after this one (onedoorai keys, run by the runner), so a key's value is never in Terraform

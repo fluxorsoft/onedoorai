@@ -22,10 +22,13 @@ locals {
 
   # The settings name no cloud and no gateway unless they must. Every field below defaults to what 1.0.0 did, so its files
   # plan unchanged. A value this version cannot serve yet is refused here, with the reason, rather than half-applied.
-  schema    = try(local.catalogue.schema, 1)
-  readable  = 3 # the newest settings schema this version reads
-  clouds    = ["gcp"]
-  providers = local.installed_adapters.model_provider
+  schema   = try(local.catalogue.schema, 1)
+  readable = 3 # the newest settings schema this version reads
+  clouds   = ["gcp", "vm"]
+  # a team on the open edition's VM (cloud: vm, since 1.1.5) has no Google Cloud project or service account: its project,
+  # when not given, is its own name (the folder of its keys in the files key store)
+  vm_optional = ["project", "app_service_account"]
+  providers   = local.installed_adapters.model_provider
 
   # adapters (schema 3): the ones installed in this release, by kind; the same names as the entry points in pyproject.toml
   # (tests/test_adapters.py keeps the two lists equal). A kind not named in the catalogue gets the Google Cloud adapter.
@@ -88,7 +91,8 @@ locals {
   keys_follow_team = try(local.catalogue.keys_follow_team, false)
 
   # a file with a missing field is reported once, and left out of the other checks
-  whole = { for t, v in local.teams : t => v if alltrue([for f in local.required : contains(keys(v), f)]) }
+  whole = { for t, v in local.teams : t => merge(v, try(v.cloud, "gcp") == "vm" && !can(v.project) ? { project = t } : {})
+  if alltrue([for f in local.required : contains(keys(v), f) || (try(v.cloud, "gcp") == "vm" && contains(local.vm_optional, f))]) }
 
   models = merge([for t, v in local.whole : { for a, m in v.models : "${t}/${a}" => {
     team        = t
@@ -347,7 +351,7 @@ locals {
     local.schema > local.readable ? ["catalogue: settings schema ${local.schema} needs a newer gateway; this version reads up to ${local.readable}"] : [],
     [for t, v in local.whole : "${t}: cloud '${try(v.cloud, "gcp")}' is not available (available: ${join(", ", local.clouds)})" if !contains(local.clouds, try(v.cloud, "gcp"))],
     [for m, c in local.catalogue.models : "catalogue: model '${m}' has provider '${try(c.provider, "vertex")}', not available (available: ${join(", ", local.providers)})" if !contains(local.providers, try(c.provider, "vertex"))],
-    [for t, v in local.teams : "${t}: missing ${join(", ", setsubtract(local.required, keys(v)))}" if !contains(keys(local.whole), t)],
+    [for t, v in local.teams : "${t}: missing ${join(", ", setsubtract(setsubtract(local.required, keys(v)), try(v.cloud, "gcp") == "vm" ? local.vm_optional : []))}" if !contains(keys(local.whole), t)],
     [for t in keys(local.teams) : "${t}: a team name is 2 to 20 lower-case letters, digits and hyphens" if !can(regex("^[a-z][a-z0-9-]{1,19}$", t))],
     [for t, v in local.whole : "${t}: residency '${v.residency}' is not in the catalogue" if !contains(keys(local.catalogue.residency), v.residency)],
     [for t, v in local.whole : "${t}: residency '${v.residency}' needs the team in approved_teams" if !contains(try(local.catalogue.residency[v.residency].approved_teams, [t]), t)],
@@ -452,6 +456,7 @@ output "deployments" {
     order    = i + 1
     project  = local.whole[m.team].project
     timeout  = try(local.catalogue.models[m.model].timeout_seconds, 45)
+    provider = try(tostring(local.catalogue.models[m.model].provider), "vertex") # since 1.1.5: which adapter makes its row
   } }]...)
   precondition {
     condition     = length(local.errors) == 0

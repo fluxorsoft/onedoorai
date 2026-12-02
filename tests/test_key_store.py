@@ -14,6 +14,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from onedoorai import keys  # noqa: E402
 from onedoorai.adapters.key_store.files import Files  # noqa: E402
 from onedoorai.adapters.key_store.secret_manager import SecretManager  # noqa: E402
@@ -187,3 +188,53 @@ class GateReadsTheKeyStoreTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TeamsFromTheSettingsTest(unittest.TestCase):
+    """onedoorai keys --teams (the open edition): teams made and updated as the settings say; others left alone."""
+
+    WANTED = {"orders": {"models": ["orders-local"], "max_budget": 10, "budget_duration": "monthly", "rpm_limit": 60,
+                         "tpm_limit": 100000, "metadata": {"owner": "orders-leads@example.com"}, "team_member_budget": None,
+                         "model_aliases": None},
+              "support": {"models": ["support-chat", "support-local"], "max_budget": 20, "budget_duration": "monthly",
+                          "rpm_limit": 60, "tpm_limit": 200000, "metadata": {"owner": "support-leads@example.com"},
+                          "team_member_budget": None, "model_aliases": None}}
+
+    class Admin:
+        def __init__(self, teams):
+            self.have, self.calls = teams, []
+
+        def teams(self):
+            return self.have
+
+        def call(self, method, path, body=None):
+            self.calls.append((method, path, body))
+            return {}
+
+    def run_sync(self, have, apply):
+        out = io.StringIO()
+        a = self.Admin(have)
+        n = keys.sync_teams(self.WANTED, a, apply=apply, say=lambda s, flush=False: out.write(s + "\n"))
+        return n, a.calls, [json.loads(x) for x in out.getvalue().splitlines()]
+
+    def test_missing_teams_are_made_changed_ones_updated_others_left(self):
+        have = {"support": {"team_id": "id-s", "models": ["support-local", "support-chat"], "max_budget": 20,
+                            "budget_duration": "monthly", "rpm_limit": 30, "tpm_limit": 200000,
+                            "metadata": {"owner": "support-leads@example.com"}},
+                "old": {"team_id": "id-o"}}
+        n, calls, lines = self.run_sync(have, apply=True)
+        self.assertEqual(n, 2)
+        self.assertEqual(calls[0], ("POST", "/team/new", {"team_alias": "orders", **{k: v for k, v in self.WANTED["orders"].items() if v is not None}}))
+        self.assertEqual(calls[1][1], "/team/update")
+        self.assertEqual(calls[1][2]["team_id"], "id-s")
+        self.assertEqual([(x["team"], x["action"]) for x in lines], [("orders", "create"), ("support", "update"),
+                                                                    ("old", "not in the settings: left as it is")])
+        self.assertEqual(lines[1]["fields"], ["rpm_limit"])
+
+    def test_without_apply_nothing_is_called_and_the_same_teams_keep(self):
+        n, calls, lines = self.run_sync({}, apply=False)
+        self.assertEqual((n, calls), (2, []))
+        self.assertEqual({x["action"] for x in lines}, {"would create"})
+        same = {t: {"team_id": "id-" + t, **{k: v for k, v in w.items() if v is not None}} for t, w in self.WANTED.items()}
+        n, calls, lines = self.run_sync(same, apply=True)
+        self.assertEqual((n, calls), (0, []))

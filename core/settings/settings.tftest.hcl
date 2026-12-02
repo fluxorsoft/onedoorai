@@ -396,3 +396,29 @@ run "adapters_need_schema_3" {
     error_message = join("\n", output.errors)
   }
 }
+
+run "teams_on_the_vm_need_no_google_project" {
+  command = plan
+  variables {
+    dir = "../../settings/open-example"
+  }
+  assert {
+    condition = (length(output.errors) == 0 && output.teams["orders"].cloud == "vm" && output.teams["orders"].project == "orders"
+      && output.deployments["support/chat/global"].provider == "gemini" && output.deployments["orders/local/local"].provider == "ollama"
+    && output.adapters.key_store == "files" && output.adapters.evidence_store == "s3")
+    error_message = jsonencode([output.errors, output.deployments])
+  }
+}
+
+run "a_google_team_still_needs_its_project_and_service_account" {
+  command = plan
+  variables {
+    dir = "./testdata/vm-and-gcp"
+  }
+  expect_failures = [output.teams, output.deployments]
+  assert {
+    condition = (anytrue([for e in output.errors : strcontains(e, "onprem: missing app_service_account, project")])
+    && !anytrue([for e in output.errors : strcontains(e, "onvm:")]))
+    error_message = join("\n", output.errors)
+  }
+}

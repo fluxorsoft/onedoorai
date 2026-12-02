@@ -57,7 +57,7 @@ jobs:
       - name: Terraform is formatted and valid
         run: |
           terraform fmt -check -recursive core clouds gateways
-          for d in core/settings clouds/gcp/team clouds/gcp/platform gateways/litellm/config clouds/gcp/apps; do
+          for d in core/settings clouds/gcp/team clouds/gcp/platform gateways/litellm/config clouds/gcp/apps clouds/vm clouds/vm/files; do
             terraform -chdir=$d init -backend=false -input=false > /dev/null
             terraform -chdir=$d validate -no-color
           done
@@ -65,6 +65,11 @@ jobs:
         run: terraform -chdir=core/settings test -no-color
       - name: The platform plans with every switch off and on (pretend providers)
         run: terraform -chdir=clouds/gcp/platform test -no-color
+      - name: The open edition's files from the settings (clouds/vm), with and without a pretend local provider
+        run: |
+          terraform -chdir=clouds/vm/files test -no-color
+          terraform -chdir=clouds/vm test -no-color
+          terraform -chdir=core/settings plan -input=false -no-color -var dir=../../settings/open-example > /dev/null
       - name: The example settings pass
         run: terraform -chdir=core/settings plan -input=false -no-color -var dir=../../settings/example > /dev/null
       - name: The onboarding template's settings pass (schema 2, no warning)

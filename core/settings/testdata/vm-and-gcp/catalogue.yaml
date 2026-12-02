@@ -1,0 +1,8 @@
+# A team on the VM needs no project or service account; a Google Cloud team still does.
+schema: 3
+key_maker: litellm
+models:
+  qwen3-0.6b: {provider: ollama, locations: [local], review_by: "2099-01-01"}
+residency:
+  here: {locations: [local]}
+limits: {max_monthly_usd: 100, max_key_days: 90}

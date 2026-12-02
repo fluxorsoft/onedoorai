@@ -21,5 +21,48 @@ class AuditTest(unittest.TestCase):
         self.assertNotEqual(b["digest"], c["digest"])  # another history gives another fingerprint
 
 
+class AuditToAStoreTest(unittest.TestCase):
+    """1.1.5, the open edition: the record in an evidence store adapter, chained, write-once."""
+
+    class Admin:
+        def __init__(self, teams):
+            self.t = teams
+
+        def call(self, method, path, body=None):
+            return {"data": [{"model_name": "orders-local", "litellm_params": {"api_key": "sk-x"}}]} if path == "/model/info" else self.t
+
+        def keys(self, team_id):
+            return {"orders-1": {"key_alias": "orders-1", "token": "hash", "models": ["orders-local"]}}
+
+    def test_records_chain_in_the_store_and_are_never_replaced(self):
+        import json
+        import shutil
+        import tempfile
+
+        from onedoorai.adapters.evidence_store.files import Files
+        from onedoorai.audit import to_store
+        from onedoorai.core.adapters import EvidenceExists
+
+        d = Path(tempfile.mkdtemp())
+        try:
+            store = Files(root=str(d / "evidence"))
+            first = to_store(store, self.Admin([{"team_alias": "orders", "team_id": "id"}]), now="2026-12-02T100000Z")
+            second = to_store(store, self.Admin([{"team_alias": "orders", "team_id": "id"}]), now="2026-12-03T100000Z")
+            self.assertEqual((first["previous"], first["changed"]), (None, True))
+            self.assertEqual((second["previous"], second["changed"]), (first["digest"], False))
+            saved = json.loads(store.get(store.uri("audit", "2026-12-03T100000Z", "record.json")))
+            self.assertEqual(saved["digest"], second["digest"])
+            self.assertNotIn("sk-x", json.dumps(saved))
+            with self.assertRaises(EvidenceExists):
+                to_store(store, self.Admin([]), now="2026-12-03T100000Z")
+        finally:
+            for p in d.rglob("*"):
+                try:
+                    p.chmod(0o755 if p.is_dir() else 0o644)
+                except OSError:
+                    pass
+            shutil.rmtree(d, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()
