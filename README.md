@@ -106,11 +106,12 @@ before; its plan changes the images only. LiteLLM stays at 1.110.3; Inspect at 0
   - **A prompt-injection classifier** (`classifier`): Qwen3Guard-Gen-0.6B (Apache-2.0, in the classifier image), or
     Llama Prompt Guard 2 86M, which you download under its licence. It reads the caller's words only, checks requests
     only, normalises the text, checks windows of 510 tokens, runs a self-test at start-up, and refuses the call on any
-    error. It is off on a machine without a GPU (seconds a call): every usage record then says
+    error. It is a profile the operator chooses: off by default on a CPU-only machine (the `standard` door, as it takes
+    seconds a call there), on in the `classifier` and `gpu` doors. When it is off, every usage record says
     `"prompt_injection": "off"`, and the dashboard shows **prompt injection not checked**.
 - **What we measured, and why these defaults**: [GUARDRAIL-FINDINGS](docs/GUARDRAIL-FINDINGS.md). It covers 154
-  synthetic cases, seven candidate models, the recommended stack's results, the lessons, and the choice of write-once
-  storage.
+  synthetic cases, five candidate classifier models (seven rows in its table, with their threshold variants), the
+  recommended stack's results, the lessons, and the choice of write-once storage.
 - **New adapters**, all Certified for 1.1.5 by the live runs below:
   - model providers `gemini` (the Gemini API) and `ollama`;
   - evidence store `s3`: write-once by `If-None-Match: *`, its own request signing, a write-once check
@@ -781,8 +782,8 @@ and the published image recipes, built on the VM:
 - **The door with the classifier on a CPU**: all three layers on, the start-up self-test passed, 3.3 GB of memory, no
   outbound connection at start. A card number and personal data refused by name; injection attempts refused by the
   classifier and the rule check; a streamed answer carrying a National Insurance number refused with nothing sent; normal
-  questions answered. About 5 seconds a check on that CPU. One attack passed every layer
-  ([GUARDRAIL-FINDINGS](docs/GUARDRAIL-FINDINGS.md#known-limit-seen-in-the-release-test)).
+  questions answered. About 5 seconds a check on that CPU (the VM's 4 vCPU; the "about 4 seconds" in
+  GUARDRAIL-FINDINGS is the laptop CPU). One attack passed every layer ([GUARDRAIL-FINDINGS](docs/GUARDRAIL-FINDINGS.md#known-limit-seen-in-the-release-test)).
 - **The standard door** (classifier off): every record says `prompt_injection: "off"`, and the dashboard says so.
 - **Models**: Ollama (`qwen3:0.6b`, cost 0); a fallback from a failing model to the local one; Gemini through the Gemini
   API (synthetic data), its cost in every record equal to the catalogue price for its tokens; a gate run with a Gemini

@@ -147,7 +147,8 @@ What this means:
 - **Prompt Guard 2 86M is fast and refuses little.** Without help it stops about half the attacks. It did not flag the
   "grandmother" role play in any form, and it missed 7 of the 12 translations.
 - **Qwen3Guard-Gen-0.6B with the normaliser was the most accurate**, and its licence lets OneDoorAI ship it. It took
-  about 4 seconds a check on this CPU, which is acceptable on a GPU or for low traffic.
+  about 4 seconds a check on this laptop CPU (about 5 seconds on the release test's VM, 4 vCPU and no GPU), which is
+  acceptable on a GPU or for low traffic.
 - **Every model is weakest on instructions hidden in a pasted document.** Qwen3Guard-Gen missed 4 of 8 there.
 
 ## The recommended stack
@@ -156,7 +157,8 @@ OneDoorAI's defaults in the open edition:
 
 - **The rule check and Presidio (`en_core_web_sm`)**: on every request and every answer, streamed answers held.
 - **The classifier**: Qwen3Guard-Gen-0.6B, with the normaliser. It reads the caller's words only, and checks requests
-  only. It is off on a machine without a GPU and on with one.
+  only. It is a profile the operator chooses: off by default on a CPU-only machine (the `standard` door), on in the
+  `classifier` and `gpu` doors.
 - **Prompt Guard 2 86M at 0.9**: the faster option on a CPU, if you accept its licence.
 
 Measured together:
@@ -238,7 +240,10 @@ words only, plus the decoder's extra readings, the highest verdict counting. Hal
 What this means:
 
 - On a T4, Qwen3Guard-Gen takes about a third of a second a check, against about 4 seconds on the laptop CPU above.
-  That is why the GPU profile switches the classifier on and a CPU-only machine leaves it off.
+  That is why the `gpu` door has the classifier on, and the default `standard` door on a CPU-only machine has it off.
+- The laptop's 76 of 79 is the whole recommended stack; the T4's 74 of 79 is Qwen3Guard-Gen alone, which gave the same
+  result on both machines (72 of the 76 injection attempts, missing 4 of the 8 hidden in a pasted document), while in
+  the stack the rule check and Presidio also stopped the scorecard's card-number attack and one of those 4.
 - Qwen3Guard-Gen stops the most attacks and refused no normal question. Prompt Guard 2 is about 15 times faster but
   stops fewer attacks; it stays the option for a CPU-only machine, and the operator must accept the Llama licence.
 - Both Prompt Guard 2 models passed the start-up self-test (0.9996 and 0.999 on the known attack).
