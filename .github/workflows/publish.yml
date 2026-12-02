@@ -28,7 +28,7 @@ jobs:
       - name: The gateway and door images hold no Enterprise parts, and no Llama model
         run: |
           for i in gateway door door-classifier; do
-            id="$(docker create "$(jq -r ".$i" images.json)")"
+            id="$(docker create "$(jq -r --arg i "$i" '.[$i]' images.json)")"
             docker export "$id" | tar -t > files.txt
             ! grep -iE "litellm_enterprise|^app/enterprise/" files.txt
             ! grep -iE "Llama-Prompt-Guard|prompt-guard-2" files.txt || { echo "::error::$i holds a Llama-licensed model"; exit 1; }
@@ -38,7 +38,7 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           for i in gateway runner app dashboard door door-classifier runner-open; do
-            ref="$(jq -r ".$i" images.json)"
+            ref="$(jq -r --arg i "$i" '.[$i]' images.json)"
             docker buildx imagetools create -t "${ref%@*}:$version" "$ref"
             cosign sign --yes "$ref"
           done
