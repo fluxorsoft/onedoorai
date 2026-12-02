@@ -62,16 +62,16 @@ Community: conformance tests with pretend services only. The table is written by
 |---|---|---|---|
 | model_provider | `gemini` | Certified | 1.1.5 (2026-12-02) |
 | model_provider | `ollama` | Certified | 1.1.5 (2026-12-02) |
-| model_provider | `vertex` | Certified | 1.1.4 (2026-12-01) |
+| model_provider | `vertex` | Certified | 1.1.5 (2026-12-02) |
 | guardrail | `classifier` | Certified | 1.1.5 (2026-12-02) |
-| guardrail | `model-armor` | Certified | 1.1.4 (2026-12-02) |
+| guardrail | `model-armor` | Certified | 1.1.5 (2026-12-02) |
 | guardrail | `presidio` | Certified | 1.1.5 (2026-12-02) |
 | guardrail | `rules` | Certified | 1.1.5 (2026-12-02) |
-| identity | `google` | Certified | 1.1.4 (2026-12-02) |
-| cost_sink | `bigquery` | Certified | 1.1.4 (2026-12-02) |
-| cost_sink | `postgres` | Certified | 1.1.4 (2026-12-01) |
-| evidence_store | `files` | Certified | 1.1.4 (2026-12-01) |
-| evidence_store | `gcs` | Certified | 1.1.4 (2026-12-02) |
+| identity | `google` | Certified | 1.1.5 (2026-12-02) |
+| cost_sink | `bigquery` | Certified | 1.1.5 (2026-12-02) |
+| cost_sink | `postgres` | Certified | 1.1.5 (2026-12-02) |
+| evidence_store | `files` | Certified | 1.1.5 (2026-12-02) |
+| evidence_store | `gcs` | Certified | 1.1.5 (2026-12-02) |
 | evidence_store | `s3` | Certified | 1.1.5 (2026-12-02) |
 | key_store | `files` | Certified | 1.1.5 (2026-12-02) |
 | key_store | `secret-manager` | Community | none |
@@ -124,8 +124,8 @@ before and plans no change. LiteLLM stays at 1.110.3; Inspect at 0.3.292.
   speed on a T4 measured separately, see [GUARDRAIL-FINDINGS](docs/GUARDRAIL-FINDINGS.md#on-a-gpu)) and `runner-open`. The standard `gateway` image changes in one setting only: `CHECKPOINT_DISABLE=1`, so Prisma's
   command line no longer calls checkpoint.prisma.io when the door starts (the door images have it too).
 - **The dashboard's first page is faster**. It reads 64 evidence documents at once, and starts reading when it starts.
-  Measured with 1,000 runs: 3.7 s before, 1.2 s now. On Google Cloud an optional `dashboard.min_instances` (default 0)
-  keeps instances running.
+  Measured with 1,000 runs: 3.7 s before, 1.2 s now (on Cloud Run, live: 16.9 s with 1.1.4, 6.6 to 10.5 s now). On
+  Google Cloud an optional `dashboard.min_instances` (default 0) keeps instances running.
 
 ## New in 1.1.4
 

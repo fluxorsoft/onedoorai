@@ -58,6 +58,69 @@
    "run": "live check of the gemini model provider for 1.1.5, 2 December 2026: a local door (the request filter and LiteLLM 1.110.3 with the open guardrail, rules and presidio) from a cloud: vm settings copy, gemini-3.5-flash-lite on the Gemini API with a free-tier key and synthetic data, live/test_open_edition.py gemini and a gate run with a gemini candidate and judge, evidence in SeaweedFS 4.56",
    "date": "2026-12-02",
    "region": "global"
+  },
+  {
+   "kind": "guardrail",
+   "name": "model-armor",
+   "test": "live/test_google_adapters.py",
+   "result": "pass",
+   "run": "live acceptance of 1.1.5, 2 December 2026, the gateway project upgraded from v1.1.4 to the 1.1.5 branch: probe job qa-115-gw (the gateway's image and identity)",
+   "date": "2026-12-02",
+   "region": "europe-west1"
+  },
+  {
+   "kind": "identity",
+   "name": "google",
+   "test": "live/test_google_adapters.py",
+   "result": "pass",
+   "run": "live acceptance of 1.1.5, 2 December 2026, the gateway project upgraded from v1.1.4 to the 1.1.5 branch: probe job qa-115-gw (the gateway's image and identity)",
+   "date": "2026-12-02",
+   "region": "europe-west1"
+  },
+  {
+   "kind": "cost_sink",
+   "name": "bigquery",
+   "test": "live/test_google_adapters.py",
+   "result": "pass",
+   "run": "live acceptance of 1.1.5, 2 December 2026, the gateway project upgraded from v1.1.4 to the 1.1.5 branch: probe job qa-115-dash (the runner image as the dashboard's own identity, the usage dataset's reader)",
+   "date": "2026-12-02",
+   "region": "europe-west1"
+  },
+  {
+   "kind": "evidence_store",
+   "name": "gcs",
+   "test": "live/test_google_adapters.py",
+   "result": "pass",
+   "run": "live acceptance of 1.1.5, 2 December 2026, the gateway project upgraded from v1.1.4 to the 1.1.5 branch: probe job qa-115-runner (the runner's image, identity and network; a write-once test bucket)",
+   "date": "2026-12-02",
+   "region": "europe-west1"
+  },
+  {
+   "kind": "model_provider",
+   "name": "vertex",
+   "test": "live/test_google_adapters.py",
+   "result": "pass",
+   "run": "live check of the vertex model provider for 1.1.5, 2 December 2026: live/test_google_adapters.py vertex with LiteLLM 1.110.3 and a person's access token (no Application Default Credentials), check and price against the onboarding catalogue, one real gemini-3.5-flash call per deployments() row (eu, global)",
+   "date": "2026-12-02",
+   "region": "eu"
+  },
+  {
+   "kind": "cost_sink",
+   "name": "postgres",
+   "test": "live/test_open_adapters.py",
+   "result": "pass",
+   "run": "live check of the postgres cost sink and the files evidence store for 1.1.5, 2 December 2026: build VM, the local Compose stack with the 1.1.5 gateway image (COST_SINK=postgres under postgres.sql roles, three real calls through the door), live/test_open_adapters.py in the gateway image",
+   "date": "2026-12-02",
+   "region": "europe-west1"
+  },
+  {
+   "kind": "evidence_store",
+   "name": "files",
+   "test": "live/test_open_adapters.py",
+   "result": "pass",
+   "run": "live check of the postgres cost sink and the files evidence store for 1.1.5, 2 December 2026: build VM, the local Compose stack with the 1.1.5 gateway image (COST_SINK=postgres under postgres.sql roles, three real calls through the door), live/test_open_adapters.py in the gateway image",
+   "date": "2026-12-02",
+   "region": "europe-west1"
   }
  ]
 }

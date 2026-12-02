@@ -169,9 +169,13 @@ guardrails pages need all of it); after that every page is fast, because evidenc
 Since 1.1.5 the dashboard reads 64 documents at once (`DASHBOARD_READERS`) and starts reading as soon as it starts
 (`DASHBOARD_WARM`, on by default); a page asked meanwhile waits for that read. Measured with the tests' fixture (1,000
 runs, a store answering in 50 ms a read): the first `/runs` took 3.7 s before, 1.2 s now, and 0.45 s when the
-instance had started 5 s before the first request. To avoid even that wait, set `dashboard.min_instances` to 1 (an
-instance that runs all the time, about $50 a month for 1 vCPU and 512 MiB; more with the default 2 GiB). In Compose
-the dashboard runs all the time, so only its first request after a start waits.
+instance had started 5 s before the first request. On Cloud Run (live test, 1,000 runs, 1 vCPU, a new instance's
+first `/runs`): 16.9 s with 1.1.4, 6.6 to 10.5 s with 1.1.5. Cloud Run gives an instance CPU only while it answers a
+request (`cpu_idle`), so the read started at start-up mostly waits for the first request. `dashboard.min_instances: 1`
+(an instance that runs all the time, about $50 a month for 1 vCPU and 512 MiB; more with the default 2 GiB) saves the
+instance's start, but for the same reason its first page still does the reading (live test: the runs page took 8.4 s
+over 17 runs after the kept instance had been idle for ten minutes, the API's runs 0.09 s after it). In Compose
+the dashboard has its CPU all the time, so the read finishes soon after a start.
 
 ## Built for more than one cloud
 
