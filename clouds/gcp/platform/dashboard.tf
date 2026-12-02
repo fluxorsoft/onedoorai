@@ -55,7 +55,8 @@ resource "google_cloud_run_v2_service" "dashboard" {
     service_account = google_service_account.dashboard[0].email
     timeout         = "60s"
     scaling {
-      min_instance_count = 0 # starts on the first request (a cold start of a few seconds)
+      # 0 by default: starts on the first request (a cold start of a few seconds); dashboard.min_instances keeps some running
+      min_instance_count = try(var.dashboard.min_instances, 0)
       max_instance_count = try(var.dashboard.maximum, 2)
     }
     containers {

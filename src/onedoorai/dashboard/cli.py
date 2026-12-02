@@ -16,6 +16,9 @@ Every setting is a flag or an environment variable (the flag wins):
   --no-view    DASHBOARD_VIEW=off     no Inspect View bundles (links to the .eval files only)
   DASHBOARD_GBP_PER_USD               show pounds beside dollars at this rate (unset: dollars only)
   DASHBOARD_HELP_CONTACT              who to ask, in the help's last section (plain text; default: the platform team)
+  DASHBOARD_WARM                      on (default): read every run's evidence when the dashboard starts; off: on the
+                                      first page that needs it
+  DASHBOARD_READERS                   how many evidence documents are read at once (default 64)
 """
 import argparse
 import os
@@ -99,6 +102,8 @@ def main(argv=None):
         print(f"onedoorai dashboard needs onedoorai[dashboard] ({e.name} is not installed)", file=sys.stderr)
         return 2
     app = create_app(data, auth, gbp_per_usd=rate, view=not a.no_view, help_contact=_env("DASHBOARD_HELP_CONTACT"))
+    if _env("DASHBOARD_WARM", "on") != "off" and data.store is not None:
+        data.warm()
     # proxy_headers off: the client's address is the connection's own (the proxy's, in proxy mode), never a header's
     uvicorn.run(app, host=a.host, port=a.port, proxy_headers=False, server_header=False, log_level="info")
     return 0

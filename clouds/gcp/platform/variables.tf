@@ -249,17 +249,19 @@ variable "eval_gate" {
 
 variable "dashboard" {
   type = object({
-    domain    = optional(string)           # default: dashboard.<domain>
-    members   = optional(list(string), []) # who may sign in through IAP (user:, group:, domain:); all see every page
-    memory    = optional(string, "2Gi")
-    maximum   = optional(number, 2)           # instances; none run when nobody is looking (minimum 0)
-    max_bytes = optional(number, 10737418240) # the most one usage query may bill (BigQuery refuses a bigger one)
-    days      = optional(number, 90)          # how far back usage records are read
+    domain  = optional(string)           # default: dashboard.<domain>
+    members = optional(list(string), []) # who may sign in through IAP (user:, group:, domain:); all see every page
+    memory  = optional(string, "2Gi")
+    maximum = optional(number, 2) # instances; none run when nobody is looking (minimum 0)
+    # since 1.1.5: instances kept running, so nobody waits for one to start (default 0; 1 costs about $50 a month)
+    min_instances = optional(number, 0)
+    max_bytes     = optional(number, 10737418240) # the most one usage query may bill (BigQuery refuses a bigger one)
+    days          = optional(number, 90)          # how far back usage records are read
   })
   default     = null
   description = "The read-only dashboard on Cloud Run in the primary region, behind the internal load balancer and Identity-Aware Proxy. Needs images.dashboard"
   validation {
-    condition     = var.dashboard == null || try(var.dashboard.max_bytes >= 10485760 && var.dashboard.days >= 1, false)
-    error_message = "dashboard.max_bytes is at least 10485760 (BigQuery bills 10 MB a table at least) and dashboard.days at least 1."
+    condition     = var.dashboard == null || try(var.dashboard.max_bytes >= 10485760 && var.dashboard.days >= 1 && var.dashboard.min_instances >= 0 && floor(var.dashboard.min_instances) == var.dashboard.min_instances && var.dashboard.min_instances <= var.dashboard.maximum, false)
+    error_message = "dashboard.max_bytes is at least 10485760 (BigQuery bills 10 MB a table at least), dashboard.days at least 1, and dashboard.min_instances a whole number from 0 to dashboard.maximum."
   }
 }

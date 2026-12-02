@@ -641,6 +641,51 @@ class SlowStoreTest(unittest.TestCase):
             shutil.rmtree(d, ignore_errors=True)
 
 
+class WarmUpTest(unittest.TestCase):
+    """1.1.5: the dashboard reads every run's evidence when it starts (DASHBOARD_WARM); a page asked meanwhile waits for
+    that read instead of reading the same documents again, and 64 are read at once (measured with this fixture, 1,000
+    runs at 50 ms a read: the first /runs 3.7 s before, 1.2 s after, 0.45 s when the warm-up had a 5 s head start)."""
+
+    def test_each_document_is_read_once_and_the_page_waits_for_the_warm_up(self):
+        d = Path(tempfile.mkdtemp())
+        try:
+            store = fx.files_store(d)
+            fx.runs(store, count=40)
+            refs = list(store.list())
+            reads = []
+
+            class Slow:
+                name = "slow"
+
+                def list(self, alias=None):
+                    return refs
+
+                def get(self, uri):
+                    reads.append(uri)
+                    time.sleep(0.02)
+                    return store.get(uri)
+
+                def uri(self, alias, run_id, file=""):
+                    return store.uri(alias, run_id, file)
+
+            data = Data(fx.settings(d, with_git=False), store=Slow(), now=NOW, cache_dir=d / "cache")
+            self.assertEqual(Data.READERS, int(os.environ.get("DASHBOARD_READERS") or 64))
+            t = data.warm()
+            got = data.evidence()  # asked at once: waits for the warm-up
+            t.join(5)
+            self.assertEqual(len(got), len(refs))
+            docs = [u for u in reads if u.endswith("evidence.json")]
+            self.assertEqual(len(docs), len(set(docs)))
+            self.assertEqual(len(set(docs)), len(refs))
+        finally:
+            for p in d.rglob("*"):
+                try:
+                    p.chmod(0o755 if p.is_dir() else 0o644)
+                except OSError:
+                    pass
+            shutil.rmtree(d, ignore_errors=True)
+
+
 @unittest.skipIf(TestClient is None, "the dashboard's libraries are not installed")
 class ScaleTest(unittest.TestCase):
     """1,000 runs (.eval headers read for the page shown) and 100,000 usage records behind the pretend PostgreSQL:

@@ -277,7 +277,9 @@ class Data:
         except Exception:
             return uri
 
-    READERS = 16  # parallel reads of the evidence store (live test 1.1.4: 1,000 runs read one by one took over 60 s)
+    # parallel reads of the evidence store (live test 1.1.4: 1,000 runs read one by one took over 60 s; 16 at a time, 7 to
+    # 15 s on a new instance's first request; since 1.1.5, 64 by default: DASHBOARD_READERS)
+    READERS = int(os.environ.get("DASHBOARD_READERS") or 64)
 
     def _all(self, fn, items):
         """fn over items, READERS at a time (the store's reads wait on the network, not on this machine)."""
@@ -289,8 +291,28 @@ class Data:
         with ThreadPoolExecutor(max_workers=min(self.READERS, len(items))) as pool:
             return list(pool.map(fn, items))
 
-    def evidence(self):
+    def warm(self):
+        """Starts reading every run's evidence in the background (since 1.1.5: DASHBOARD_WARM, on by default in `onedoorai
+        dashboard`), so a new instance's first page finds it read or being read. A page that needs it meanwhile waits for
+        it rather than reading the same documents again. Returns the thread."""
+        done = self._warmed = threading.Event()
+
+        def read():
+            try:
+                self.evidence(_warming=True)
+            except Exception:  # a page reads again, and says what is wrong
+                pass
+            finally:
+                done.set()
+        t = threading.Thread(target=read, name="onedoorai-dashboard-warm", daemon=True)
+        t.start()
+        return t
+
+    def evidence(self, _warming=False):
         """[(ref, evidence JSON or None)], newest first. Documents not yet read are read in parallel, once each."""
+        warmed = getattr(self, "_warmed", None)
+        if warmed is not None and not _warming:
+            warmed.wait(timeout=300)
         refs = self.refs()
         pairs = list(zip(refs, self._all(self.doc, refs)))
         pairs.sort(key=lambda p: ((p[1] or {}).get("when") or "", p[0].run_id), reverse=True)

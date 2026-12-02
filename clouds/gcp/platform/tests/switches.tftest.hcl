@@ -147,6 +147,38 @@ run "dashboard_on" {
     condition     = google_certificate_manager_certificate.trial[0].name == "llmgw-trial-dash"
     error_message = "the trial certificate also names the dashboard"
   }
+  assert {
+    condition     = google_cloud_run_v2_service.dashboard[0].template[0].scaling[0].min_instance_count == 0
+    error_message = "by default no dashboard instance runs when nobody is looking (as in 1.1.4)"
+  }
+}
+
+run "dashboard_always_on" {
+  command = plan
+  variables {
+    settings_dir = "../../../core/settings/testdata/adapters"
+    eval_gate    = { days = 30 }
+    dashboard    = { members = ["group:risk@example.com"], min_instances = 1 }
+    images = {
+      gateway   = "x@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      runner    = "x@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      app       = "x@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      dashboard = "d@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    }
+  }
+  assert {
+    condition     = google_cloud_run_v2_service.dashboard[0].template[0].scaling[0].min_instance_count == 1 && google_cloud_run_v2_service.dashboard[0].template[0].scaling[0].max_instance_count == 2
+    error_message = "dashboard.min_instances keeps that many instances running"
+  }
+}
+
+run "dashboard_min_instances_within_the_maximum" {
+  command = plan
+  variables {
+    settings_dir = "../../../onboarding/settings"
+    dashboard    = { min_instances = 3, maximum = 2 }
+  }
+  expect_failures = [var.dashboard]
 }
 
 run "dashboard_off_adds_nothing" {
