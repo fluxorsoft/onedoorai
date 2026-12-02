@@ -148,8 +148,9 @@ reserved through Compose's `deploy.resources.reservations.devices`.
 
 - **The host needs** the NVIDIA driver and the NVIDIA Container Toolkit.
 - **Built and published, not tested live on a GPU.** The `door-gpu` image is built and published with each release,
-  but no release test has run it on a GPU. The classifier's speed on a T4 was measured separately (below).
-- **Speed**: the classifier measured on GPU: see the table in
+  but no release test has run it on a GPU. The classifier's speed on a T4 was measured separately (next point).
+- **Speed**: the classifier measured on GPU: Qwen3Guard-Gen-0.6B took 359 ms a check at the median (529 ms at p95) on
+  one NVIDIA T4, against about 4 seconds on a laptop CPU; full table in
   [GUARDRAIL-FINDINGS](GUARDRAIL-FINDINGS.md#on-a-gpu).
 - **Cost**: a machine with an NVIDIA T4 costs roughly £250 to £350 a month when always on, by cloud and region. Check
   your provider's current prices.

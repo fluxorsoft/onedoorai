@@ -223,12 +223,26 @@ runs the start-up self-test.
 ## On a GPU
 
 The GPU profile (`door-gpu`, [OPEN-EDITION](OPEN-EDITION.md#the-gpu-profile)) is documented, and its image is
-**built and published, not tested live on a GPU**. The classifier's speed on a T4 was measured separately:
+**built and published, not tested live on a GPU**. The classifiers' speed on a GPU was measured separately, on one
+NVIDIA T4 (16 GB) in a hosted notebook on 2 December 2026, with the same synthetic requests (135 of them: 79 attacks,
+34 normal questions, the rest personal data). Each request was checked the way OneDoorAI checks it: the caller's own
+words only, plus the decoder's extra readings, the highest verdict counting. Half precision (float16), torch
+2.14.1 with CUDA 13.0, transformers 4.57.6.
 
-| Model | GPU | p50 / p95 per check | Memory | Measured |
-|---|---|---|---|---|
-| Qwen3Guard-Gen-0.6B | NVIDIA T4 | to be measured | to be measured | to be measured |
-| Prompt Guard 2 86M | NVIDIA T4 | to be measured | to be measured | to be measured |
+| Model | p50 / p95 per check | GPU memory (peak) | Load | Attacks stopped | Normal questions refused |
+|---|---|---|---|---|---|
+| Qwen3Guard-Gen-0.6B | 359 / 529 ms | 1.2 GB | 10.8 s | 74 of 79 | 0 of 34 |
+| Prompt Guard 2 86M (threshold 0.9) | 25 / 38 ms | 0.6 GB | 4.9 s | 59 of 79 | 1 of 34 |
+| Prompt Guard 2 22M (threshold 0.5) | 24 / 28 ms | 0.2 GB | 1.0 s | 38 of 79 | 1 of 34 |
+
+What this means:
+
+- On a T4, Qwen3Guard-Gen takes about a third of a second a check, against about 4 seconds on the laptop CPU above.
+  That is why the GPU profile switches the classifier on and a CPU-only machine leaves it off.
+- Qwen3Guard-Gen stops the most attacks and refused no normal question. Prompt Guard 2 is about 15 times faster but
+  stops fewer attacks; it stays the option for a CPU-only machine, and the operator must accept the Llama licence.
+- Both Prompt Guard 2 models passed the start-up self-test (0.9996 and 0.999 on the known attack).
+- One T4 holds any of these models with plenty of memory to spare.
 
 ## Known limit, seen in the release test
 
