@@ -57,13 +57,13 @@ Community: conformance tests with pretend services only. The table is written by
 <!-- adapter-levels:start -->
 | Kind | Adapter | Level | Last live pass |
 |---|---|---|---|
-| model_provider | `vertex` | Certified | 1.1.3 (2026-12-01) |
-| guardrail | `model-armor` | Certified | 1.1.3 (2026-12-01) |
-| identity | `google` | Certified | 1.1.3 (2026-12-01) |
-| cost_sink | `bigquery` | Certified | 1.1.3 (2026-12-01) |
+| model_provider | `vertex` | Certified | 1.1.4 (2026-12-01) |
+| guardrail | `model-armor` | Certified | 1.1.4 (2026-12-02) |
+| identity | `google` | Certified | 1.1.4 (2026-12-02) |
+| cost_sink | `bigquery` | Certified | 1.1.4 (2026-12-02) |
 | cost_sink | `postgres` | Certified | 1.1.4 (2026-12-01) |
 | evidence_store | `files` | Certified | 1.1.4 (2026-12-01) |
-| evidence_store | `gcs` | Certified | 1.1.3 (2026-12-01) |
+| evidence_store | `gcs` | Certified | 1.1.4 (2026-12-02) |
 <!-- adapter-levels:end -->
 
 ## New in 1.1.4

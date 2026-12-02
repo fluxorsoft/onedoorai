@@ -2,3 +2,4 @@
 level: certified
 records:
   - {"release": "1.1.3", "date": "2026-12-01", "result": "pass", "test": "live/test_google_adapters.py", "region": "europe-west1", "run": "live acceptance of 1.1.3 (milestone M1), 1 December 2026, onboarding repository onedoorai-onboarding: probe jobs qa-probe (runner identity) and qa-probe-gw (gateway identity), executions qa-probe-rkmgb and qa-probe-gw-ggh6j; BigQuery reader with a person's token"}
+  - {"release": "1.1.4", "date": "2026-12-02", "result": "pass", "test": "live/test_google_adapters.py", "region": "europe-west1", "run": "live acceptance of 1.1.4 (M2), 2 December 2026, onboarding repository onedoorai-onboarding: probe job qa-ga-dash (the runner image as the dashboard's own identity, the usage dataset's reader)"}

@@ -16,6 +16,51 @@
    "name": "files",
    "test": "live/test_open_adapters.py",
    "result": "pass"
+  },
+  {
+   "kind": "model_provider",
+   "name": "vertex",
+   "test": "live/test_google_adapters.py",
+   "result": "pass",
+   "run": "live check of the vertex model provider for 1.1.4, 1 December 2026: live/test_google_adapters.py vertex with LiteLLM 1.110.3 and a person's access token (no Application Default Credentials), check and price against the onboarding catalogue, one real gemini-3.5-flash call per deployments() row (eu, global)",
+   "date": "2026-12-01",
+   "region": "eu"
+  },
+  {
+   "kind": "evidence_store",
+   "name": "gcs",
+   "test": "live/test_google_adapters.py",
+   "result": "pass",
+   "run": "live acceptance of 1.1.4 (M2), 2 December 2026, onboarding repository onedoorai-onboarding: probe job qa-ga-runner (the runner's identity)",
+   "date": "2026-12-02",
+   "region": "europe-west1"
+  },
+  {
+   "kind": "guardrail",
+   "name": "model-armor",
+   "test": "live/test_google_adapters.py",
+   "result": "pass",
+   "run": "live acceptance of 1.1.4 (M2), 2 December 2026, onboarding repository onedoorai-onboarding: probe job qa-ga-gw (the gateway's image and identity)",
+   "date": "2026-12-02",
+   "region": "europe-west1"
+  },
+  {
+   "kind": "identity",
+   "name": "google",
+   "test": "live/test_google_adapters.py",
+   "result": "pass",
+   "run": "live acceptance of 1.1.4 (M2), 2 December 2026, onboarding repository onedoorai-onboarding: probe job qa-ga-gw (the gateway's image and identity)",
+   "date": "2026-12-02",
+   "region": "europe-west1"
+  },
+  {
+   "kind": "cost_sink",
+   "name": "bigquery",
+   "test": "live/test_google_adapters.py",
+   "result": "pass",
+   "run": "live acceptance of 1.1.4 (M2), 2 December 2026, onboarding repository onedoorai-onboarding: probe job qa-ga-dash (the runner image as the dashboard's own identity, the usage dataset's reader)",
+   "date": "2026-12-02",
+   "region": "europe-west1"
   }
  ]
 }
