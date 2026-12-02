@@ -99,8 +99,10 @@ jobs:
           if jq -e '.dashboard != null' <<< "$PLATFORM_TFVARS" > /dev/null; then echo "DASHBOARD=on" >> "$GITHUB_ENV"; fi
           gcloud auth configure-docker "$REPO_LOCATION-docker.pkg.dev" --quiet
           none="none@sha256:$(printf '0%.0s' $(seq 64))"
+          # a placeholder for every image (dashboard too): checks and destroy run no image step, and a switched-on
+          # service still needs an image to plan; plan, apply, settings and upgrade replace them with the real ones
           jq --arg p "$PROJECT" --arg d "../../../$SETTINGS_DIR" --arg n "$none" \
-            '. + {project: $p, settings_dir: $d, images: {gateway: $n, runner: $n, app: $n}}' <<< "$PLATFORM_TFVARS" > clouds/gcp/platform/ci.auto.tfvars.json
+            '. + {project: $p, settings_dir: $d, images: {gateway: $n, runner: $n, app: $n, dashboard: $n}}' <<< "$PLATFORM_TFVARS" > clouds/gcp/platform/ci.auto.tfvars.json
           terraform -chdir=clouds/gcp/platform init -no-color -backend-config="bucket=$PROJECT-$NAME-tfstate" -backend-config=prefix=platform > /dev/null
           terraform -chdir=clouds/gcp/apps init -no-color -backend-config="bucket=$PROJECT-$NAME-tfstate" -backend-config=prefix=apps > /dev/null
 

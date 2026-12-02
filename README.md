@@ -111,6 +111,8 @@ except for the fixes below. LiteLLM stays at 1.110.3.
   writes its own line, `eval gate run failed` with `outcome` `failed` or `error`; with `eval_gate`, the platform adds
   its own alert for runs that end without a verdict (one log metric and one alert policy more). A failed score is a
   result, not an alert ([the eval gate](docs/OPERATIONS.md#the-eval-gate-eval_gate)).
+- **Fixed before release: destroy failed with the dashboard on** ("Missing required argument" on the dashboard's
+  image): the deploy workflow's destroy and checks now give the dashboard a placeholder image, as for the other images.
 - **Fixed: a guardrail adapter's refusal named the adapter twice** ("(model-armor: model-armor: ...)"); the word
   `blocked` and the filter names are unchanged.
 - **Fixed: the evidence's `litellm_version` was null.** The gate reads the version the door runs from its

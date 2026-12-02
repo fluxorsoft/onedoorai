@@ -92,6 +92,27 @@ run "eval_gate_on" {
   }
 }
 
+# Bug H (live teardown of 1.1.4): destroy runs no image step, so the deploy workflow gives every image, the dashboard's
+# too, the same placeholder; with the dashboard on, the platform must plan with those placeholders alone.
+run "dashboard_on_placeholder_images" {
+  command = plan
+  variables {
+    settings_dir = "../../../core/settings/testdata/adapters"
+    eval_gate    = { days = 30 }
+    dashboard    = { members = ["group:risk@example.com"] }
+    images = {
+      gateway   = "none@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      runner    = "none@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      app       = "none@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      dashboard = "none@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  }
+  assert {
+    condition     = length(google_cloud_run_v2_service.dashboard) == 1
+    error_message = "the dashboard plans with the workflow's placeholder image (what destroy gives it)"
+  }
+}
+
 # The dashboard: one service in the primary region behind IAP, its own identity with read rights only, no secrets.
 run "dashboard_on" {
   command = plan
