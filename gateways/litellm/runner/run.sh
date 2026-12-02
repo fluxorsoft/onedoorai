@@ -19,7 +19,7 @@ if [ "${MODE:-plan}" = gate ]; then
   if [ -n "${LLM_CA_PEM:-}" ]; then # a private certificate authority for the door
     cat /etc/ssl/certs/ca-certificates.crt > /tmp/ca.pem && printf '%s\n' "$LLM_CA_PEM" >> /tmp/ca.pem && export SSL_CERT_FILE=/tmp/ca.pem
   fi
-  PYTHONPATH= python -m onedoorai gate --settings "${GATE_SETTINGS:-/repo/settings/current}" --keys secret-manager
+  PYTHONPATH= python -m onedoorai gate --settings "${GATE_SETTINGS:-/repo/settings/current}" --keys "${GATE_KEYS:-secret-manager}"
   code=$?
   [ "$code" = 0 ] && exit 0
   [ "$code" = 1 ] && gate_fail failed "the eval gate: failed, a score is below its threshold"

@@ -83,7 +83,8 @@ def main(argv=None, *, store=None, keys=None, eval_fn=None, read_fn=None, versio
                    help="comma-separated: run only these tasks (the scorecard); such a run approves nothing (no summary)")
     p.add_argument("--list", action="store_true", help="print the subjects as JSON and stop (no keys, no door)")
     p.add_argument("--door", default=os.environ.get("GATE_DOOR"), help="the door's base address, ending in /v1")
-    p.add_argument("--keys", choices=["env", "secret-manager"], default=os.environ.get("GATE_KEYS", "env"))
+    p.add_argument("--keys", choices=["env", "secret-manager", "files"], default=os.environ.get("GATE_KEYS", "env"),
+                   help="where the eval keys are read: env, secret-manager, or files (the files key store, KEY_STORE_DIR)")
     p.add_argument("--store", default=os.environ.get("EVIDENCE_STORE", "gcs"), help="the evidence store adapter")
     p.add_argument("--bucket", default=os.environ.get("EVIDENCE_BUCKET"))
     p.add_argument("--run-id", default=os.environ.get("GATE_RUN_ID"))
@@ -124,6 +125,15 @@ def main(argv=None, *, store=None, keys=None, eval_fn=None, read_fn=None, versio
             roles = sorted({"judge"} | {s.role for s in todo if not s.reasons})
             if a.keys == "env":
                 keys = k.from_env()
+            elif a.keys == "files":  # the files key store (since 1.1.5), one role at a time as below
+                from ..core.adapters import load
+
+                key_store, keys = load("key_store", "files"), {}
+                for r in roles:
+                    try:
+                        keys.update(k.from_key_store(key_store, settings.eval_team_file.get("project"), roles=[r]))
+                    except RuntimeError as e:
+                        problems[r] = str(e)
             else:  # one role at a time (live test, 1 December 2026: an unreadable judge key stopped the run with no record)
                 keys = {}
                 for r in roles:

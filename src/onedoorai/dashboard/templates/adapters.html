@@ -2,9 +2,9 @@
 {% block title %}Adapters · {{ title }}{% endblock %}
 {% block body %}
 {{ heading("Adapters and their levels", "page-adapters") }}
-<p class="note">Each kind of adapter connects OneDoorAI to one service: where the models run, the guardrail, sign-in, the cost records and the evidence. A kind can have adapters for many clouds; the catalogue chooses one per kind. Certified: a live pass for this release. Tested: a live pass for an earlier release. Community: conformance tests with pretend services only. From <code>adapters/&lt;kind&gt;/&lt;name&gt;/level.yaml</code>. <a href="/help#page-adapters">Learn more</a></p>
+<p class="note">Each kind of adapter connects OneDoorAI to one service: where the models run, the guardrail, sign-in, the cost records, the evidence and where keys are kept. A kind can have adapters for many clouds; the catalogue chooses one per kind. Certified: a live pass for this release. Tested: a live pass for an earlier release. Community: conformance tests with pretend services only. From <code>adapters/&lt;kind&gt;/&lt;name&gt;/level.yaml</code>. <a href="/help#page-adapters">Learn more</a></p>
 {% if not a.folder %}<p class="note">No level files found (DASHBOARD_ADAPTERS).</p>{% endif %}
-{% set names = {"model_provider": "Model provider", "guardrail": "Guardrail", "identity": "Identity (sign-in)", "cost_sink": "Cost records", "evidence_store": "Evidence store"} %}
+{% set names = {"model_provider": "Model provider", "guardrail": "Guardrail", "identity": "Identity (sign-in)", "cost_sink": "Cost records", "evidence_store": "Evidence store", "key_store": "Key store"} %}
 <div class="cards kinds">
 {% for kind in a.kinds %}
 {% set rows = a.rows | selectattr("kind", "equalto", kind) | list %}

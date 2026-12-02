@@ -4,6 +4,8 @@
   secret-manager   the secrets llm-eval-key-<role> in the eval team's project, read with the runner's own identity (the
                    only identity allowed to read them; clouds/gcp/team), through the metadata server; only the roles a run
                    needs (the candidate key for candidates, the retest key for approved models, and the judge's)
+  files            (since 1.1.5) the files key store: <KEY_STORE_DIR>/<the eval team's project>/llm-eval-key-<role>,
+                   written there by the key step; any key store adapter is read the same way (from_key_store)
 """
 import base64
 import json
@@ -29,4 +31,18 @@ def from_secret_manager(project, http=None, token=None, endpoint="https://secret
             out[r] = base64.b64decode(answer["payload"]["data"]).decode().strip()
         except _google.HttpError as e:  # the status only: never the answer, which could hold a value
             raise RuntimeError(f"the {r} eval key could not be read (secret llm-eval-key-{r}: HTTP {e.code})") from None
+    return out
+
+
+def from_key_store(store, where, roles=ROLES):
+    """The eval keys from a key store adapter (onedoorai.core.adapters, kind key_store): llm-eval-key-<role> in `where`."""
+    out = {}
+    for r in roles:
+        try:
+            value = store.read(where, f"llm-eval-key-{r}")
+        except Exception as e:  # the kind of failure only: never what the store answered
+            raise RuntimeError(f"the {r} eval key could not be read (secret llm-eval-key-{r}: {type(e).__name__})") from None
+        if not value:
+            raise RuntimeError(f"the {r} eval key could not be read (secret llm-eval-key-{r}: not stored)")
+        out[r] = value.strip()
     return out

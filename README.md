@@ -64,6 +64,8 @@ Community: conformance tests with pretend services only. The table is written by
 | cost_sink | `postgres` | Certified | 1.1.4 (2026-12-01) |
 | evidence_store | `files` | Certified | 1.1.4 (2026-12-01) |
 | evidence_store | `gcs` | Certified | 1.1.4 (2026-12-02) |
+| key_store | `files` | Community | none |
+| key_store | `secret-manager` | Community | none |
 <!-- adapter-levels:end -->
 
 ## New in 1.1.4

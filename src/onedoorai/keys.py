@@ -11,6 +11,10 @@ Who chooses the value (`key_maker` in the catalogue):
   onedoorai keys --wanted wanted.json [--apply]     wanted.json is the settings step's `keys` output
 Without --apply it only reports what it would do, and exits 2 when anything differs (the drift check).
 
+Where values are written (since 1.1.5): the key store adapter named by --key-store (KEY_STORE): secret-manager (the
+default, as before: the team's `project` in Secret Manager) or files (the open edition: <KEY_STORE_DIR>/<project>/<secret>,
+folders 0700, files 0600). The step calls the store's write, read and retire, nothing else.
+
 Eval keys (settings schema 3, the eval team's `eval_keys`): `<team>_<role>` (candidate, judge, redteam, retest), each with its own
 models and monthly budget, written to the team's secret `llm-eval-key-<role>`. A key whose models change (a candidate
 added or approved) is updated; one with no models left is deleted, never left calling every model of the team. A team's
@@ -440,6 +444,8 @@ def main(argv=None):
     p.add_argument("--probe", action="store_true", help="only check that LiteLLM accepts the keys' way of making values")
     p.add_argument("--apply", action="store_true", help="make the changes (default: report only)")
     p.add_argument("--admin", default=os.environ.get("ADMIN_PROXY", "http://127.0.0.1:9000"))
+    p.add_argument("--key-store", default=os.environ.get("KEY_STORE") or "secret-manager",
+                   help="the key store adapter: secret-manager (default) or files (KEY_STORE_DIR)")
     a = p.parse_args(argv)
     master = os.environ.get("TF_VAR_master_key") or os.environ.get("LITELLM_MASTER_KEY")
     if not master:
@@ -452,7 +458,14 @@ def main(argv=None):
             return 3
         print(json.dumps({"message": "keys", "action": "probe passed"}), flush=True)
         return 0
-    changes = run(wanted, admin, apply=a.apply, agents_secret=os.environ.get("AGENTS_SECRET"))
+    if a.key_store == "secret-manager":  # as before 1.1.5: the functions above, called directly
+        changes = run(wanted, admin, apply=a.apply, agents_secret=os.environ.get("AGENTS_SECRET"))
+    else:
+        from .core.adapters import load
+
+        store = load("key_store", a.key_store)
+        changes = run(wanted, admin, write=store.write, read=store.read, retire=store.retire, apply=a.apply,
+                      agents_secret=os.environ.get("AGENTS_SECRET"))
     return 2 if changes and not a.apply else 0
 
 

@@ -1,4 +1,4 @@
-"""The adapter interface: five kinds, found by Python entry points, chosen in the catalogue by name.
+"""The adapter interface: six kinds, found by Python entry points, chosen in the catalogue by name.
 
   kind             entry-point group              Google Cloud adapter (installed with onedoorai)
   model_provider   onedoorai.model_provider       vertex          onedoorai.adapters.model_provider.vertex:Vertex
@@ -6,8 +6,11 @@
   identity         onedoorai.identity             google          onedoorai.adapters.identity.google:GoogleIdentity
   cost_sink        onedoorai.cost_sink            bigquery        onedoorai.adapters.cost_sink.bigquery:BigQuery
   evidence_store   onedoorai.evidence_store       gcs             onedoorai.adapters.evidence_store.gcs:CloudStorage
+  key_store        onedoorai.key_store            secret-manager  onedoorai.adapters.key_store.secret_manager:SecretManager
 
 Also installed (since 1.1.4), for the open edition: cost_sink `postgres` (onedoorai[postgres]) and evidence_store `files`.
+Since 1.1.5: key_store `files`; evidence_store `s3`; model_provider `gemini` and `ollama`; guardrail `rules`, `presidio`
+and `classifier` (the open guardrail, run together by the door's bridge, onedoorai.litellm.guardrail).
 
 Another package adds an adapter by naming its class under one of these groups in its own pyproject.toml; the core never
 names a package. The settings choose one adapter per kind (catalogue `adapters:`, schema 3; each kind defaults to the
@@ -36,10 +39,11 @@ KINDS = {
     "identity": "onedoorai.identity",
     "cost_sink": "onedoorai.cost_sink",
     "evidence_store": "onedoorai.evidence_store",
+    "key_store": "onedoorai.key_store",  # since 1.1.5
 }
 # what a catalogue with no adapters block gets: the Google Cloud edition, as in 1.1
 DEFAULTS = {"model_provider": "vertex", "guardrail": "model-armor", "identity": "google", "cost_sink": "bigquery",
-            "evidence_store": "gcs"}
+            "evidence_store": "gcs", "key_store": "secret-manager"}
 
 
 class AdapterError(Exception):
@@ -149,8 +153,21 @@ class EvidenceStore(Protocol):
     def get(self, uri: str) -> bytes: ...
 
 
+# ---- 6. key store (since 1.1.5) -----------------------------------------------------------------------------------------
+@runtime_checkable
+class KeyStore(Protocol):
+    name: str
+
+    def write(self, where: str, value: str, secret: str = "llm-gateway-key") -> str: ...   # the new version's id
+
+    def read(self, where: str, secret: str): ...                     # the newest value, or None when there is none
+
+    def retire(self, where: str, secret: str, gone: set) -> list: ...  # versions whose value's SHA-256 is in gone, made
+                                                                       # unreadable; returns their ids
+
+
 PROTOCOLS = {"model_provider": ModelProvider, "guardrail": Guardrail, "identity": Identity, "cost_sink": CostSink,
-             "evidence_store": EvidenceStore}
+             "evidence_store": EvidenceStore, "key_store": KeyStore}
 
 
 # ---- the registry -------------------------------------------------------------------------------------------------------
@@ -164,6 +181,8 @@ BUILT_IN = {
                   "postgres": "onedoorai.adapters.cost_sink.postgres:Postgres"},
     "evidence_store": {"gcs": "onedoorai.adapters.evidence_store.gcs:CloudStorage",
                        "files": "onedoorai.adapters.evidence_store.files:Files"},
+    "key_store": {"secret-manager": "onedoorai.adapters.key_store.secret_manager:SecretManager",
+                  "files": "onedoorai.adapters.key_store.files:Files"},
 }
 
 

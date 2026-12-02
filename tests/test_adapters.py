@@ -132,12 +132,12 @@ class RegistryTest(unittest.TestCase):
                 self.assertEqual(adapter.name, name)
 
     def test_a_name_not_installed_or_a_wrong_kind_is_refused(self):
-        with self.assertRaisesRegex(core.SettingsError, "no guardrail adapter 'presidio' is installed"):
-            core.load("guardrail", "presidio")
+        with self.assertRaisesRegex(core.SettingsError, "no guardrail adapter 'content-safety' is installed"):
+            core.load("guardrail", "content-safety")
         with self.assertRaisesRegex(core.SettingsError, "not a kind of adapter"):
             core.installed("vector_store")
         self.assertEqual(core.problems({"guardrail": "model-armor", "evidence_store": {"name": "gcs", "bucket": "b"}}), [])
-        reasons = core.problems({"guardrail": "presidio", "evidence_store": {"name": "s3"}, "vector_store": "x"})
+        reasons = core.problems({"guardrail": "content-safety", "evidence_store": {"name": "azure-blob"}, "vector_store": "x"})
         self.assertEqual(len(reasons), 3, reasons)
         self.assertEqual(core.chosen({"evidence_store": {"name": "gcs", "bucket": "b"}})["evidence_store"], ("gcs", {"bucket": "b"}))
 

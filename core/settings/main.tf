@@ -35,8 +35,9 @@ locals {
     identity       = ["google"]
     cost_sink      = ["bigquery", "postgres"]
     evidence_store = ["files", "gcs"]
+    key_store      = ["files", "secret-manager"]
   }
-  default_adapters = { model_provider = "vertex", guardrail = "model-armor", identity = "google", cost_sink = "bigquery", evidence_store = "gcs" }
+  default_adapters = { model_provider = "vertex", guardrail = "model-armor", identity = "google", cost_sink = "bigquery", evidence_store = "gcs", key_store = "secret-manager" }
   adapters_given   = try(local.catalogue.adapters, {})
   adapter_names    = try({ for k, v in local.adapters_given : k => try(tostring(v), tostring(v.name), "") }, {})
 

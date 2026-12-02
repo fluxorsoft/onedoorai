@@ -367,7 +367,7 @@ run "adapters_are_chosen_by_name" {
     dir = "./testdata/adapters"
   }
   assert {
-    condition     = length(output.errors) == 0 && output.adapters == { model_provider = "vertex", guardrail = "model-armor", identity = "google", cost_sink = "bigquery", evidence_store = "gcs" }
+    condition     = length(output.errors) == 0 && output.adapters == { model_provider = "vertex", guardrail = "model-armor", identity = "google", cost_sink = "bigquery", evidence_store = "gcs", key_store = "secret-manager" }
     error_message = jsonencode([output.errors, output.adapters])
   }
 }
@@ -379,7 +379,7 @@ run "an_adapter_not_installed_is_refused" {
   }
   expect_failures = [output.teams, output.deployments]
   assert {
-    condition = alltrue([for w in ["adapters.guardrail 'presidio' is not installed in this release", "adapters.evidence_store 's3' is not installed", "adapters.vector_store is not a kind of adapter"] :
+    condition = alltrue([for w in ["adapters.guardrail 'content-safety' is not installed in this release", "adapters.evidence_store 'azure-blob' is not installed", "adapters.vector_store is not a kind of adapter"] :
     anytrue([for e in output.errors : strcontains(e, w)])]) && length(output.errors) == 3
     error_message = join("\n", output.errors)
   }
