@@ -1,0 +1,399 @@
+{
+ "live": true,
+ "release": "1.1.6",
+ "date": "2026-12-03",
+ "region": "europe-west1",
+ "run": "live acceptance of 1.1.6, 3 December 2026, Google edition: the trial deployment upgraded from v1.1.5 to release-1.1.6, probe jobs with each component's image and identity; each entry names its own run",
+ "adapters": [
+  {
+   "kind": "guardrail",
+   "name": "model-armor",
+   "test": "live/checks/google_adapters.py",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "model-armor"
+   ],
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network",
+   "date": "2026-12-03",
+   "region": "europe-west1"
+  },
+  {
+   "kind": "identity",
+   "name": "google",
+   "test": "live/checks/google_adapters.py",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "google"
+   ],
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network",
+   "date": "2026-12-03",
+   "region": "europe-west1"
+  },
+  {
+   "kind": "cost_sink",
+   "name": "bigquery",
+   "test": "live/checks/google_adapters.py",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "bigquery"
+   ],
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-dash: runner image 943d203-live116g with the dashboard's identity (the usage dataset's reader)",
+   "date": "2026-12-03",
+   "region": "europe-west1"
+  },
+  {
+   "kind": "evidence_store",
+   "name": "gcs",
+   "test": "live/checks/google_adapters.py",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "gcs"
+   ],
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-runner: runner image 943d203-live116g and identity, in the platform's network",
+   "date": "2026-12-03",
+   "region": "europe-west1"
+  },
+  {
+   "kind": "model_provider",
+   "name": "vertex",
+   "test": "live/checks/google_adapters.py",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "vertex"
+   ],
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-vertex: gateway image 943d203-live116g and identity (calls Vertex in the orders team's project), the onboarding catalogue",
+   "date": "2026-12-03",
+   "region": "eu"
+  },
+  {
+   "kind": "identity",
+   "name": "oidc",
+   "test": "live/checks/oidc.py",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "oidc-agent",
+    "oidc-unknown-issuer",
+    "oidc-not-in-map",
+    "oidc-wrong-audience",
+    "oidc-expired",
+    "oidc-long-lived",
+    "keydesk-member",
+    "keydesk-unverified",
+    "keydesk-outsider",
+    "keydesk-unknown-issuer",
+    "keydesk-other-member",
+    "keydesk-agent-token"
+   ],
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-oidc: gateway image 4468b8a-live116g, subnet odai-116g-test (tokens from the test Keycloak through its private zone), the door and the key desk through the internal load balancer",
+   "date": "2026-12-03",
+   "region": "europe-west1",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "kind": "identity",
+   "name": "oidc",
+   "test": "live/checks/oidc.py",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "oidc-stopped"
+   ],
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-stop: runner image 4468b8a-live116g and identity with its admin proxy, subnet odai-116g-test",
+   "date": "2026-12-03",
+   "region": "europe-west1",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "kind": "model_provider",
+   "name": "vllm",
+   "test": "live/checks/vllm.py",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "vllm-answer",
+    "vllm-stream",
+    "vllm-armor",
+    "vllm-reasoning"
+   ],
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-vllm: gateway image 4468b8a-live116g as the orders app (llm-app, its team key) on the team network; vLLM 0.34.0 CPU on a VM in the platform's network",
+   "date": "2026-12-03",
+   "region": "europe-west1",
+   "against": "vllm-0.34.0-cpu"
+  }
+ ],
+ "checks": [
+  {
+   "check": "model-armor",
+   "group": "guardrails",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/google_adapters.py",
+   "kind": "guardrail",
+   "name": "model-armor",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "google",
+   "group": "authentication",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/google_adapters.py",
+   "kind": "identity",
+   "name": "google",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "bigquery",
+   "group": "usage and cost",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/google_adapters.py",
+   "kind": "cost_sink",
+   "name": "bigquery",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "gcs",
+   "group": "database",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/google_adapters.py",
+   "kind": "evidence_store",
+   "name": "gcs",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "vertex",
+   "group": "model routing",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/google_adapters.py",
+   "kind": "model_provider",
+   "name": "vertex",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "oidc-agent",
+   "group": "authentication",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "oidc-unknown-issuer",
+   "group": "authentication",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "oidc-not-in-map",
+   "group": "authentication",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "oidc-wrong-audience",
+   "group": "authentication",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "oidc-expired",
+   "group": "authentication",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "oidc-long-lived",
+   "group": "authentication",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "keydesk-member",
+   "group": "authentication",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "keydesk-unverified",
+   "group": "authentication",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "keydesk-outsider",
+   "group": "team isolation",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "keydesk-unknown-issuer",
+   "group": "authentication",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "keydesk-other-member",
+   "group": "team isolation",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "keydesk-agent-token",
+   "group": "authentication",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "oidc-stopped",
+   "group": "failure handling",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "vllm-answer",
+   "group": "model routing",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/vllm.py",
+   "kind": "model_provider",
+   "name": "vllm",
+   "against": "vllm-0.34.0-cpu",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "vllm-stream",
+   "group": "model routing",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/vllm.py",
+   "kind": "model_provider",
+   "name": "vllm",
+   "against": "vllm-0.34.0-cpu",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "vllm-armor",
+   "group": "guardrails",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/vllm.py",
+   "kind": "model_provider",
+   "name": "vllm",
+   "against": "vllm-0.34.0-cpu",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  },
+  {
+   "check": "vllm-reasoning",
+   "group": "model routing",
+   "edition": "google",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/vllm.py",
+   "kind": "model_provider",
+   "name": "vllm",
+   "against": "vllm-0.34.0-cpu",
+   "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-gw: gateway image 943d203-live116g and identity, in the platform's network"
+  }
+ ]
+}
