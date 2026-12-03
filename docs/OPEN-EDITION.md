@@ -176,7 +176,7 @@ only the time to a refusal and the classifier's load change.
   front of the door (4001) and the dashboard's sign-in (4002); never publish 4000.
 - **Secrets.** These live in `open/.env` (0600), `open/secrets/` (0700) and `open/keys/` (0700, user 65532). None is in
   the Compose file, the images or the generated files. Encrypt the disk and back these up.
-- **Signed images.** The door images are signed: `cosign verify ghcr.io/fluxorsoft/onedoorai/door:1.1.5
+- **Signed images.** The door images are signed: `cosign verify ghcr.io/fluxorsoft/onedoorai/door:1.1.6
   --certificate-identity-regexp '^https://github.com/fluxorsoft/onedoorai/' --certificate-oidc-issuer
   https://token.actions.githubusercontent.com`.
 - **Usage records.** The door's database role may only insert usage records, and the dashboard's may only read them.
