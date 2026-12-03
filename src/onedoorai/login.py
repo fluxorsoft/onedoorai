@@ -134,7 +134,14 @@ def device_token(settings, discovery, sleep=time.sleep):
     q = {"client_id": settings["client_id"], "scope": settings.get("scope") or "openid email profile"}
     if settings.get("audience"):
         q["audience"] = settings["audience"]
-    start = _get_json(endpoint, q)
+    try:
+        start = _get_json(endpoint, q)
+    except urllib.error.HTTPError as e:  # the provider's client does not allow the device flow (live test 1.1.6, S20)
+        try:
+            reason = json.loads(e.read() or b"{}").get("error") or f"HTTP {e.code}"
+        except ValueError:
+            reason = f"HTTP {e.code}"
+        raise SystemExit(f"your identity provider refused the device flow for this client: {reason}") from None
     print(f"Visit {start.get('verification_uri_complete') or start['verification_uri']} and enter {start['user_code']}",
           file=sys.stderr, flush=True)
     interval = int(start.get("interval", 5))

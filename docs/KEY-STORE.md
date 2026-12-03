@@ -100,6 +100,7 @@ cannot be written, no key is returned. Limits: 10 retrievals an hour a person, 3
 1. Run `sudo ./setup.sh` again: it adds the key desk's own S3 identity, which may only write under
    `evidence/audit/keydesk-` (it cannot read or list anything). Then `docker compose restart seaweedfs`.
 2. Add `keydesk` to `COMPOSE_PROFILES` in `.env`, apply the settings (`terraform apply` in `clouds/vm`) and run the key step.
+   The key desk reads its members at start: after a change to who is on it, `docker compose restart keydesk`.
    The key step also writes each key-desk member's key to `keys/members/<team>.<handle>/`, the only folder the key desk
    sees (read-only).
 3. Put your TLS proxy in front of `127.0.0.1:4004` and give developers its address in their login settings.

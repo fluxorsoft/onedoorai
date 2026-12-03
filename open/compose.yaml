@@ -34,6 +34,7 @@ x-door: &door
     COST_SINK: postgres
     COST_SINK_DSN_FILE: /run/secrets/usage-writer-dsn
     URL_ALLOW: ${URL_ALLOW:-}
+    DOOR_LAYERS_IN_ORDER: ${DOOR_LAYERS_IN_ORDER:-}   # 1.1.6 (O1): 1 runs the classifier only after the other layers pass
     DOOR_GUARDRAILS: rules,presidio
   ports: ["127.0.0.1:4001:8080"]
   restart: unless-stopped

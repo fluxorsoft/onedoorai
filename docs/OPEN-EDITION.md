@@ -108,8 +108,14 @@ docker compose run --rm runner keys --teams /srv/generated/runner/teams.json --w
 The teams are made or updated in LiteLLM with their models, monthly budget and limits. The same fields are set by
 Terraform on Google Cloud. A team that is not in the settings is reported, never deleted. Keys are made, kept, rotated
 and deleted as the settings say, and their values written only to the files key store ([KEY-STORE](KEY-STORE.md)).
-After a settings change: `terraform -chdir=clouds/vm apply`, `docker compose up -d` (the door reads its new config),
-then the key step.
+After a settings change: `terraform -chdir=clouds/vm apply`, then restart the doors so they read the new config
+(`docker compose up -d` alone does not: the config is a mounted file, and Compose only recreates a container whose own
+settings changed), then the key step:
+
+```bash
+docker compose restart door-admin door        # and door-classifier, door-gpu or door-developer, whichever you run
+docker compose restart keydesk                # if you run the key desk: it reads its members at start
+```
 
 ## The jobs
 
@@ -160,7 +166,7 @@ reserved through Compose's `deploy.resources.reservations.devices`.
 On a CPU, choose `classifier` (slow, every call checked) or `standard` (prompt injection not checked, and said so in
 every record and on the dashboard).
 
-`DOOR_LAYERS_IN_ORDER=1` in the door's environment (1.1.6, off by default) runs the rule check and Presidio first and the
+`DOOR_LAYERS_IN_ORDER=1` in `open/.env` (1.1.6, off by default; then `docker compose up -d`) runs the rule check and Presidio first and the
 classifier only when they pass: a request they refuse costs no classifier call. The verdicts are the same either way;
 only the time to a refusal and the classifier's load change.
 
@@ -224,7 +230,7 @@ HTTP_PROXY=http://proxy.corp.example.com:3128
 
 - **Upgrades.** Pull the new release's images (in `open/compose.yaml`, OneDoorAI's own images are pinned by version
   tag and the third-party images by digest), apply `clouds/vm` again, then
-  `docker compose up -d` and the key step. LiteLLM's database schema is migrated by the admin service on start.
+  `docker compose up -d` (the new image tags recreate the doors, so they read the new config) and the key step. LiteLLM's database schema is migrated by the admin service on start.
 - **Back up**:
   - the PostgreSQL volume (`pg_dump` the `litellm` and `usage` databases);
   - `open/.env`, `open/secrets/` and `open/keys/`;

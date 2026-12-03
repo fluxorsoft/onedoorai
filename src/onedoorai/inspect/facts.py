@@ -12,6 +12,9 @@ Prices in the catalogue are USD per million tokens (schema 3, optional, per cata
       context_length: 1048576                  # optional
       output_tokens: 65536                     # optional
 
+A vllm model's derived price ({gpu_hour_usd, tokens_per_hour, ...}, 1.1.6) is registered as one blended price for input
+and output, gpu_hour_usd / tokens_per_hour per token, the same as the door charges.
+
 A model with no price in the catalogue is left to Inspect (no cost in the log), never guessed.
 """
 
@@ -22,6 +25,12 @@ def catalogue_facts(catalogue, model):
     """The facts the catalogue gives for one of its models, or None: {input, output, context_length, output_tokens}."""
     entry = ((catalogue or {}).get("models") or {}).get(model) or {}
     price = entry.get("price") or {}
+    if price.get("gpu_hour_usd") is not None and price.get("tokens_per_hour"):
+        # 1.1.6 (D8), a vllm model's derived price: one blended price for input and output, as the door charges it
+        # (gpu_hour_usd / tokens_per_hour per token): an estimate, which the evidence's cost_note says
+        blended = float(price["gpu_hour_usd"]) / float(price["tokens_per_hour"]) * 1_000_000
+        return {"input": blended, "output": blended,
+                "context_length": entry.get("context_length"), "output_tokens": entry.get("output_tokens")}
     if price.get("input") is None or price.get("output") is None:
         return None
     return {"input": float(price["input"]), "output": float(price["output"]),

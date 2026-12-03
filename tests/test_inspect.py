@@ -185,6 +185,19 @@ class FactsTest(unittest.TestCase):
         info = get_model_info("litellm-proxy/evals-fast")
         self.assertEqual((info.cost.input, info.cost.output, info.context_length), (0.3, 2.5, 1048576))
 
+    def test_a_derived_vllm_price_is_one_blended_price(self):
+        from inspect_ai.model import get_model_info
+
+        from onedoorai.inspect import facts
+
+        catalogue = {"models": {"qwen3-vllm": {"provider": "vllm", "price": {
+            "gpu_hour_usd": 0.35, "tokens_per_hour": 700000, "estimated_on": "2026-12-03", "basis": "a load test"}}}}
+        team = {"models": {"own": {"model": "qwen3-vllm"}}}
+        self.assertEqual(list(facts.register(catalogue, "evals", team)), ["litellm-proxy/evals-own"])
+        info = get_model_info("litellm-proxy/evals-own")
+        self.assertAlmostEqual(info.cost.input, 0.5)   # USD per million tokens: 0.35 / 700,000 x 1,000,000
+        self.assertAlmostEqual(info.cost.output, 0.5)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

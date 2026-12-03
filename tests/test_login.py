@@ -86,6 +86,15 @@ class LoginTest(unittest.TestCase):
         with mock.patch.object(lg, "_get_json", lambda *a, **k: next(answers)), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(lg.device_token({**SETTINGS, "device_flow": True}, DISCOVERY, sleep=lambda s: None), "at-device")
 
+    def test_a_provider_that_refuses_the_device_flow_is_said_plainly(self):
+        import urllib.error
+
+        def refuse(*a, **k):
+            raise urllib.error.HTTPError(a[0], 400, "Bad Request", {}, io.BytesIO(b'{"error": "unauthorized_client"}'))
+        with mock.patch.object(lg, "_get_json", refuse), self.assertRaises(SystemExit) as e:
+            lg.device_token({**SETTINGS, "device_flow": True}, DISCOVERY, sleep=lambda s: None)
+        self.assertEqual(str(e.exception), "your identity provider refused the device flow for this client: unauthorized_client")
+
     def test_the_key_goes_to_the_keychain_and_is_never_printed(self):
         kr, out = Keyring(), io.StringIO()
         with contextlib.redirect_stdout(out), mock.patch.dict(os.environ, {}, clear=False):
