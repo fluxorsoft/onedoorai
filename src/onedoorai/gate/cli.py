@@ -147,9 +147,23 @@ def main(argv=None, *, store=None, keys=None, eval_fn=None, read_fn=None, versio
     except Exception as e:
         print(json.dumps({"message": "llm eval gate", "status": "error", "why": str(e), "evidence_stored": False}), flush=True)
         return 2
+    from .run import run_id_for
+
+    run_id = a.run_id or run_id_for(settings)
+    try:  # 1.1.6 (G3): a reused run id stops the gate before any suite runs; the write-once put stays the guard
+        used = sorted({s.store_alias for s in todo if any(r.run_id == run_id for r in store.list(s.store_alias))})
+    except Exception as e:
+        print(json.dumps({"message": "llm eval gate", "status": "error", "why": f"the evidence store could not be listed: {e}",
+                          "evidence_stored": False}), flush=True)
+        return 2
+    if used:
+        print(json.dumps({"message": "llm eval gate", "status": "error", "evidence_stored": False,
+                          "why": f"run id {run_id} is already in the evidence store for {', '.join(used)}: use a new run id"}),
+              flush=True)
+        return 2
     guardrail = {"adapter": ((settings.catalogue.get("adapters") or {}).get("guardrail") or "model-armor"),
                  "rule_set": settings.eval_team_file.get("safety")}
-    gate = Gate(settings, door=a.door, keys=keys, store=store, run_id=a.run_id, model_info=a.door_model_info,
+    gate = Gate(settings, door=a.door, keys=keys, store=store, run_id=run_id, model_info=a.door_model_info,
                 max_connections=a.max_connections, commit=a.commit, guardrail=guardrail, eval_fn=eval_fn, read_fn=read_fn,
                 litellm_version=version_fn(a.door))
     gate.key_problems = problems

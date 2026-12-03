@@ -1,0 +1,13 @@
+# What the classifier images (door-classifier, door-gpu) are built from. CI's classifier-images job builds them when a
+# push or pull request changes any path below (a line ending in / is a folder), and always on release-* branches.
+# tests/test_ci_paths.py fails if the Dockerfile copies or installs from a file not listed here.
+gateways/litellm/open/Dockerfile
+gateways/litellm/LITELLM_IMAGE
+gateways/litellm/gateway/guard.py
+gateways/litellm/gateway/usage.py
+gateways/litellm/gateway/capture.py
+gateways/litellm/open/doorguard.py
+src/onedoorai/
+pyproject.toml
+.github/classifier-paths.txt
+.github/workflows/ci.yml

@@ -38,4 +38,4 @@ chown "${SUDO_UID:-0}:${SUDO_GID:-0}" .env
 chmod 700 secrets keys
 chmod 644 secrets/*
 chown -R 65532:65532 keys 2>/dev/null || echo "keys/: run as root to give it to the containers' user (65532)" >&2
-echo "done: .env, secrets/ and keys/ (values not shown). Next: the Gemini API key into the key store (docs/KEY-STORE.md)."
+echo "done: .env, secrets/ and keys/ (values not shown). Next: only if a catalogue row uses Gemini, its API key into the key store (docs/KEY-STORE.md)."

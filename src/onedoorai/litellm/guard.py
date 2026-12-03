@@ -536,12 +536,25 @@ def settings_from_environment(argv, environ=os.environ, folder="/tmp"):
 FILE_KEYS = ("GEMINI_API_KEY",)
 
 
-def keys_from_files(environ=os.environ):
-    """For each FILE_KEYS name not set: the value from <NAME>_FILE or <NAME>_SECRET, in the environment. One that is named
-    but cannot be read stops the door (no key, no calls). Returns the names set."""
+def keys_needed(argv):
+    """The provider key names the config's rows refer to (`os.environ/<NAME>`), or None when there is no --config to read
+    (then every named key is read, as in 1.1.5). Since 1.1.6 (G1) a door reads only the keys its rows need: an
+    Ollama-only door starts with no Gemini key stored."""
+    if "--config" not in argv:
+        return None
+    import re
+
+    with open(argv[argv.index("--config") + 1], encoding="utf-8") as f:
+        return set(re.findall(r"os\.environ/([A-Z][A-Z0-9_]*)", f.read()))
+
+
+def keys_from_files(environ=os.environ, needed=None):
+    """For each FILE_KEYS name not set (and, given `needed`, named by a row): the value from <NAME>_FILE or <NAME>_SECRET,
+    in the environment. One that is needed and named but cannot be read stops the door (no key, no calls). Returns the
+    names set."""
     done = []
     for name in FILE_KEYS:
-        if environ.get(name):
+        if environ.get(name) or (needed is not None and name not in needed):
             continue
         value = None
         if environ.get(name + "_FILE"):
@@ -564,8 +577,8 @@ def keys_from_files(environ=os.environ):
 def main():
     import sys
 
-    keys_from_files()
     sys.argv = settings_from_environment(sys.argv)
+    keys_from_files(needed=keys_needed(sys.argv))
     role = os.environ.get("GATEWAY_ROLE", "gateway")
     if role not in ("gateway", "developer", "admin"):
         raise SystemExit(f"GATEWAY_ROLE is {role!r}: use gateway, developer or admin")
