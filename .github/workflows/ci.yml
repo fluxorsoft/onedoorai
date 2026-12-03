@@ -246,11 +246,18 @@ jobs:
       - name: The open edition's Compose file is valid for each door, every port on 127.0.0.1
         run: |
           cd open
-          for p in standard classifier gpu standard,ollama,dashboard,jobs; do
+          for p in standard classifier gpu standard,ollama,dashboard,jobs standard,keydesk; do
             LITELLM_MASTER_KEY=x LITELLM_SALT_KEY=x POSTGRES_PASSWORD=x COMPOSE_PROFILES=$p docker compose config --quiet
           done
           LITELLM_MASTER_KEY=x LITELLM_SALT_KEY=x POSTGRES_PASSWORD=x COMPOSE_PROFILES=standard,ollama,dashboard,jobs             docker compose config --format json | jq -e '[.services[].ports[]?.host_ip] | all(. == "127.0.0.1")'
           sh -n setup.sh && sh -n postgres/init.sh
+          # the key desk (1.1.6): no master key, database or admin address; not on the door network; members read-only
+          LITELLM_MASTER_KEY=x LITELLM_SALT_KEY=x POSTGRES_PASSWORD=x COMPOSE_PROFILES=standard,keydesk docker compose config --format json > kd.json
+          jq -e '.services.keydesk | (.environment | keys | map(select(test("MASTER|DATABASE|ADMIN|SALT|POSTGRES"))) | length == 0)
+            and (.networks | keys == ["keydesk"]) and .read_only == true
+            and ([.volumes[] | select(.target == "/srv/keys/members") | .read_only] == [true])
+            and ([.ports[].host_ip] | all(. == "127.0.0.1"))' kd.json
+          jq -e '[.services | to_entries[] | select(.value.networks | has("keydesk")) | .key] | sort == ["keydesk", "seaweedfs"]' kd.json
       - name: Every question and answer through the open guardrail, streams held
         run: DOOR=http://127.0.0.1:8080 python3 gateways/litellm/open/tests/test_open_door.py
       - name: The bridge, the layers and the usage record inside the image
@@ -262,6 +269,13 @@ jobs:
       - name: Agents by OIDC in the open door (1.1.6)
         run: |
           docker run --rm -e PYTHONPATH=/w/src -v "$PWD:/w" --entrypoint /app/.venv/bin/python door:test             /w/gateways/litellm/gateway/tests/integration/test_identity_oidc.py
+      - name: The key desk in the open door image (1.1.6)
+        run: |
+          docker run --rm -e PYTHONPATH=/w/src -v "$PWD:/w" -w /w/tests --entrypoint /app/.venv/bin/python door:test             -m unittest -v test_keydesk 2>&1 | tee keydesk.txt
+          ! grep -q "skipped" keydesk.txt
+          python3 -m venv /tmp/kd && /tmp/kd/bin/pip install -q pyjwt==2.15.1 cryptography==50.0.2
+          DOOR_IMAGE=door:test /tmp/kd/bin/python gateways/litellm/open/tests/test_keydesk_service.py 2>&1 | tee keydesk-service.txt
+          ! grep -q "skipped" keydesk-service.txt
       - name: What the door said
         if: failure()
         run: docker logs door | tail -60

@@ -89,6 +89,27 @@ export LLM_KEY=$(onedoorai key --project eng-project)    # Codex
 export GEMINI_API_KEY=$LLM_KEY                            # Gemini CLI
 ```
 
+### The key through the key desk
+
+When your platform team runs the key desk ([KEY-STORE](KEY-STORE.md#the-key-desk-116)), sign in with your company account
+instead; nothing needs a Google account:
+
+```bash
+pip install "onedoorai[login]"                     # keyring: Windows Credential Manager, macOS Keychain, Secret Service
+onedoorai login --settings login.json              # the settings file your platform team gives you
+onedoorai run -- codex                             # the tool gets LLM_KEY (and OPENAI_API_KEY) in its environment only
+```
+
+`login.json` holds the key desk's address and your provider's details:
+`{"desk": "https://keydesk.llm.internal.example.com", "issuer": "https://idp.example.com/realms/acme", "client_id": "onedoorai-cli"}`
+(Entra ID adds `"scope": "api://.../.default"`, Auth0 `"audience"`). `login` signs you in through the browser
+(authorisation code with PKCE, back to 127.0.0.1 only), stores the key in your keychain, or in a file only you can read
+where there is none, and never prints it. In more than one team, add `--team`. Your key lasts a few days (7 unless your
+platform team set otherwise); run `onedoorai login` again when it stops working.
+
+`--device` signs in on a machine with no browser, by a code entered on another device. It works only when the settings
+say `"device_flow": true`: device codes can be phished, so many organisations turn it off. Prefer the browser.
+
 With the trial's private certificate authority, add its certificate (`terraform output -raw ca_pem`) to the machine's trust
 store, or point `NODE_EXTRA_CA_CERTS` (Gemini CLI) at it.
 

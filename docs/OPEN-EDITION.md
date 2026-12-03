@@ -173,6 +173,9 @@ every record and on the dashboard).
   List, Admin) and the dashboard's (`dashboard-evidence-access-key`, `dashboard-evidence-secret-key`: Read and List).
   With R2 or another hosted store, put a read-only token in the dashboard's two files (R2: an API token with "Object
   Read only", for the evidence bucket only) and the read and write token in the runner's ([EVIDENCE-S3](EVIDENCE-S3.md)).
+- **The key desk** (profile `keydesk`) has a third S3 identity (`keydesk-evidence-*`) that may only write its audit
+  objects, is on its own network with the evidence store only, and reads the members folder read-only
+  ([KEY-STORE](KEY-STORE.md#open-edition)).
 - **Nothing at start-up.** Presidio's spaCy model and the classifier's model are in the images, so nothing is
   downloaded when the door starts. The Gemini API and Ollama are the door's only outbound calls.
 

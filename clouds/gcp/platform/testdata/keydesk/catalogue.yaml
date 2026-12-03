@@ -1,0 +1,28 @@
+# This organisation's rules. schema 2: keys are made by LiteLLM (key_maker), see the gateway's docs/CONTRACT.md.
+schema: 2
+models:
+  gemini-3.5-flash:
+    locations: [eu, global]
+    review_by: "2027-02-01"     # the plan fails after this date: check the model's retirement, then move it
+    timeout_seconds: 45         # then the next location is tried, and this one rests for two minutes
+  gemini-3.8-flash:
+    locations: [eu, global]
+    review_by: "2027-06-01"
+
+residency:
+  eu:                           # the default: model calls stay in the eu location
+    locations: [eu]
+  eu-then-global:
+    locations: [eu, global]
+    approved_teams: [support]   # leaving the default needs the team's name here
+
+limits:
+  max_monthly_usd: 100          # no team may ask for more
+  max_key_days: 90
+
+# coding tools on the developers' door, and the model names each asks for (docs/DEVELOPERS.md)
+tools:
+  gemini-cli: {asks_for: [gemini-3.8-flash, gemini-3.5-flash]}
+  codex: {asks_for: []}
+identity_issuers:
+  - {name: acme, issuer: "https://idp.example.com/realms/acme", keydesk_audience: onedoorai-keydesk, single_tenant: true}

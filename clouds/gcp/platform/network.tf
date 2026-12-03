@@ -117,6 +117,35 @@ resource "google_compute_url_map" "this" {
       }
     }
   }
+  dynamic "host_rule" {
+    for_each = local.desk_on ? [local.desk_domain] : []
+    content {
+      hosts        = [host_rule.value]
+      path_matcher = "keydesk"
+    }
+  }
+  dynamic "path_matcher" {
+    for_each = local.desk_on ? [1] : []
+    content {
+      name = "keydesk" # one path: the key desk's only endpoint; anything else is a 404 from the load balancer
+      default_route_action {
+        weighted_backend_services {
+          backend_service = google_compute_backend_service.keydesk[0].id
+          weight          = 100
+        }
+        fault_injection_policy {
+          abort {
+            http_status = 404
+            percentage  = 100
+          }
+        }
+      }
+      path_rule {
+        paths   = ["/keydesk/v1/key"]
+        service = google_compute_backend_service.keydesk[0].id
+      }
+    }
+  }
   path_matcher {
     name = "inference"
     default_route_action {
@@ -232,7 +261,7 @@ resource "tls_private_key" "front" {
 resource "tls_cert_request" "front" {
   count           = local.private_ca ? 1 : 0
   private_key_pem = tls_private_key.front[0].private_key_pem
-  dns_names       = concat([var.domain], local.door_on ? [local.door_domain] : [], local.dash_on ? [local.dash_domain] : [])
+  dns_names       = concat([var.domain], local.door_on ? [local.door_domain] : [], local.dash_on ? [local.dash_domain] : [], local.desk_on ? [local.desk_domain] : [])
   subject {
     common_name = var.domain
   }
@@ -250,7 +279,7 @@ resource "tls_locally_signed_cert" "front" {
 resource "google_certificate_manager_certificate" "trial" {
   count = local.private_ca ? 1 : 0
   # a certificate's names cannot change in place: with the developers' door it is another certificate, made first
-  name  = "${var.name}-trial${local.door_on ? "-dev" : ""}${local.dash_on ? "-dash" : ""}"
+  name  = "${var.name}-trial${local.door_on ? "-dev" : ""}${local.dash_on ? "-dash" : ""}${local.desk_on ? "-desk" : ""}"
   scope = "ALL_REGIONS"
   self_managed {
     pem_certificate = tls_locally_signed_cert.front[0].cert_pem

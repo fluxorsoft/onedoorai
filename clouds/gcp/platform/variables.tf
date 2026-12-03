@@ -247,6 +247,16 @@ variable "eval_gate" {
   }
 }
 
+variable "key_desk" {
+  type = object({
+    domain        = optional(string)    # default: keydesk.<domain>
+    min_instances = optional(number, 0) # 0: starts on the first request
+    maximum       = optional(number, 1)
+  })
+  default     = null
+  description = "Where the key desk runs (1.1.6). It is on only when the settings put a member on the key desk; this only tunes it"
+}
+
 variable "dashboard" {
   type = object({
     domain  = optional(string)           # default: dashboard.<domain>

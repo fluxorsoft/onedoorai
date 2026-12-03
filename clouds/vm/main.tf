@@ -43,6 +43,18 @@ resource "local_file" "agent_issuers" {
   file_permission = "0644"
 }
 
+resource "local_file" "keydesk_issuers" {
+  filename        = "${var.out_dir}/keydesk/issuers.json"
+  content         = module.files.keydesk_issuers
+  file_permission = "0644"
+}
+
+resource "local_file" "keydesk_members" {
+  filename        = "${var.out_dir}/keydesk/members.json"
+  content         = module.files.keydesk_members
+  file_permission = "0644"
+}
+
 resource "local_file" "teams" {
   filename        = "${var.out_dir}/runner/teams.json"
   content         = module.files.teams

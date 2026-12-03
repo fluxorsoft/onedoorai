@@ -1,0 +1,32 @@
+# The open edition's example settings (one VM, no Google Cloud project): the same rules as the Google Cloud edition's,
+# with the open adapters. clouds/vm turns them into the door's config and the runner's lists (docs/OPEN-EDITION.md).
+schema: 3
+key_maker: litellm
+adapters:
+  guardrail: rules              # the open guardrail: rules, Presidio and (when switched on) the classifier
+  cost_sink: postgres
+  evidence_store: s3            # SeaweedFS in the Compose file, or Cloudflare R2; files for a folder
+  key_store: files
+models:
+  gemini-3.5-flash:
+    provider: gemini            # the Gemini API, with a paid-tier key
+    locations: [global]
+    review_by: "2027-02-01"
+    price: {input: 0.3, output: 2.5}   # USD per million tokens: copy the provider's list price, and check it
+  qwen3-0.6b:
+    provider: ollama            # on the VM: ollama pull qwen3:0.6b && ollama cp qwen3:0.6b qwen3-0.6b
+    locations: [local]
+    review_by: "2027-06-01"
+residency:
+  on-machine:                   # the default here: nothing leaves the machines you run
+    locations: [local]
+  anywhere:
+    locations: [local, global]
+    approved_teams: [support]
+limits:
+  max_monthly_usd: 100
+  max_key_days: 90
+identity_issuers:
+  - {name: acme, issuer: "https://idp.example.com/realms/acme", door_audience: onedoorai-door, keydesk_audience: onedoorai-keydesk}
+  - {name: people-only, issuer: "https://login.example.com", keydesk_audience: onedoorai-keydesk}
+key_desk: {key_days: 7}

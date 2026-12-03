@@ -86,6 +86,21 @@ An unknown key id makes the door fetch the issuer's keys once; another unknown k
 Keycloak is the provider OneDoorAI tests live. Entra ID, Okta and Auth0 are **Community**: documented and unit-tested
 against the provider's published behaviour, with no live guarantee.
 
+## People on the key desk (any edition)
+
+A person signs in to the key desk with a token for its audience (`keydesk_audience`) and gets their own key. The key desk
+matches them to a team member in this order, and the first rule that applies decides:
+
+1. **Issuer and subject**: the member's `identity: {issuer, subject}` equals the token's issuer and `sub`.
+2. **Entra ID** (an issuer with `kind: entra`): the recorded `subject` is the user's object id, compared with the
+   token's `oid`, and the token's `tid` must be the tenant in the issuer URL. Entra's `sub` differs per application and
+   is not used.
+3. **Email, last**: only a verified email (`email_verified: true`), only from an issuer with `single_tenant: true`, and
+   never for a member who has an `identity`.
+
+Rules that point at different members are refused and audited. No match is a 403. Record the `identity` wherever you
+can: an email can be reassigned, a subject is not. Keys, renewal and the leaver runbook: [KEY-STORE](KEY-STORE.md#the-key-desk-116).
+
 ## Groups
 
 Team files are the only source of membership, models, budgets and limits. An identity provider's groups never add

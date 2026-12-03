@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 umask 077
 rand() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 [ -f .env ] || cat > .env <<ENV
-# COMPOSE_PROFILES: one door (standard | classifier | gpu), and any of ollama, dashboard
+# COMPOSE_PROFILES: one door (standard | classifier | gpu), and any of ollama, dashboard, keydesk
 COMPOSE_PROFILES=standard,ollama
 LITELLM_MASTER_KEY=sk-$(rand)
 LITELLM_SALT_KEY=sk-$(rand)
@@ -29,6 +29,17 @@ w=$(rand) r=$(rand) a=$(rand) s=$(rand) da=$(rand) ds=$(rand)
   printf '%s' "$da" > secrets/dashboard-evidence-access-key; printf '%s' "$ds" > secrets/dashboard-evidence-secret-key
   printf '{"identities": [{"name": "evidence", "credentials": [{"accessKey": "%s", "secretKey": "%s"}], "actions": ["Read", "Write", "List", "Admin"]}, {"name": "dashboard", "credentials": [{"accessKey": "%s", "secretKey": "%s"}], "actions": ["Read", "List"]}]}' "$a" "$s" "$da" "$ds" > secrets/seaweedfs-s3.json; }
 [ -f secrets/dashboard-evidence-access-key ] || echo "secrets/seaweedfs-s3.json has no read-only dashboard identity: add one (docs/OPEN-EDITION.md#security)" >&2
+# 1.1.6: the key desk's S3 identity may only write under evidence/audit/keydesk-*: it cannot read or list anything,
+# or write anywhere else. SeaweedFS's Write also allows a delete there: the bucket's Object Lock retention is what keeps
+# the audit objects (docs/EVIDENCE-S3.md). Added to an existing secrets/seaweedfs-s3.json too (restart seaweedfs)
+bucket=$(sed -n 's/^EVIDENCE_BUCKET=//p' .env | head -n 1)
+if ! grep -q '"name": "keydesk"' secrets/seaweedfs-s3.json; then
+  ka=$(rand) ks=$(rand)
+  printf '%s' "$ka" > secrets/keydesk-evidence-access-key; printf '%s' "$ks" > secrets/keydesk-evidence-secret-key
+  sed -i 's#]}$#, {"name": "keydesk", "credentials": [{"accessKey": "'"$ka"'", "secretKey": "'"$ks"'"}], "actions": ["Write:'"${bucket:-evidence}"'/evidence/audit/keydesk-*"]}]}#' secrets/seaweedfs-s3.json
+fi
+# the members folder: the key step writes each key-desk member's key there, the key desk reads it (read-only)
+mkdir -p keys/members
 # the folder is closed to every other user of the VM; its files are mounted one by one into the containers, which run as
 # their own users, so the files themselves are readable (0644) inside the closed folder
 chmod 600 .env

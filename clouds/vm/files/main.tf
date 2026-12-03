@@ -135,6 +135,19 @@ locals {
 
 output "problems" { value = local.problems }
 
+# 1.1.6 (D2): the key desk's settings: the issuers people sign in with (a keydesk audience), and the members on the
+# key desk, per team (nothing about anyone else). "[]" and "{}" when the key desk is off
+output "keydesk_issuers" {
+  value = jsonencode([for e in try(local.catalogue.identity_issuers, []) : e if try(e.keydesk_audience, null) != null])
+}
+
+output "keydesk_members" {
+  value = jsonencode({ for t, v in local.teams : t => {
+    project = v.project
+    members = [for m in v.members : merge({ handle = m.handle, id = m.id }, can(m.email) ? { email = m.email } : {}, can(m.identity) ? { identity = m.identity } : {}) if can(m.keydesk)]
+  } if length([for m in v.members : 1 if can(m.keydesk)]) > 0 })
+}
+
 # 1.1.6 (D1): the issuers whose agents the door accepts (the catalogue's identity_issuers with a door audience); "[]"
 # when there are none, and the door then refuses every identity token
 output "agent_issuers" {

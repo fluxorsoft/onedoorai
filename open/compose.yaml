@@ -63,7 +63,7 @@ services:
     secrets: [seaweedfs-s3.json]
     volumes: [seaweedfs-data:/data]
     restart: unless-stopped
-    networks: [door]
+    networks: [door, keydesk]
 
   # the admin service: the runner's way to LiteLLM's admin API (teams, keys, budgets); no guardrail, no inference
   door-admin:
@@ -154,6 +154,37 @@ services:
       - ./keys:/srv/keys
     networks: [door]
 
+  # the key desk (profile keydesk, 1.1.6): a signed-in person gets their own key, nothing else (docs/KEY-STORE.md). It
+  # holds no master key, no database address, no admin address; it is not on the door network, so door-admin is not
+  # reachable from it. It reads only the members folder, read-only, and writes only its audit objects (an S3 identity
+  # that may put under audit/keydesk- only). Put your TLS proxy in front of 127.0.0.1:4004.
+  keydesk:
+    image: ghcr.io/fluxorsoft/onedoorai/door:1.1.5
+    profiles: [keydesk]
+    environment:
+      GATEWAY_ROLE: keydesk
+      GATEWAY_CLOUD: vm
+      KEYDESK_HOST: 0.0.0.0
+      KEYDESK_ISSUERS_FILE: /etc/onedoorai/keydesk/issuers.json
+      KEYDESK_MEMBERS_FILE: /etc/onedoorai/keydesk/members.json
+      KEY_STORE: files
+      KEY_STORE_DIR: /srv/keys
+      AUDIT_STORE: s3
+      EVIDENCE_BUCKET: ${EVIDENCE_BUCKET:-evidence}
+      EVIDENCE_S3_ENDPOINT: ${EVIDENCE_S3_ENDPOINT:-http://seaweedfs:8333}
+      EVIDENCE_S3_REGION: ${EVIDENCE_S3_REGION:-us-east-1}
+      EVIDENCE_S3_ACCESS_KEY_FILE: /run/secrets/keydesk-evidence-access-key
+      EVIDENCE_S3_SECRET_KEY_FILE: /run/secrets/keydesk-evidence-secret-key
+    secrets: [keydesk-evidence-access-key, keydesk-evidence-secret-key]
+    volumes:
+      - ./generated/keydesk:/etc/onedoorai/keydesk:ro
+      - ./keys/members:/srv/keys/members:ro
+    read_only: true
+    tmpfs: [/tmp]
+    ports: ["127.0.0.1:4004:8080"]
+    restart: unless-stopped
+    networks: [keydesk]
+
   # the read-only dashboard (profile dashboard), behind OIDC sign-in: oauth2-proxy on 127.0.0.1:4002 is the only way in
   dashboard:
     image: ghcr.io/fluxorsoft/onedoorai/dashboard:1.1.5
@@ -207,6 +238,8 @@ secrets:
   evidence-secret-key: {file: ./secrets/evidence-secret-key}
   dashboard-evidence-access-key: {file: ./secrets/dashboard-evidence-access-key}
   dashboard-evidence-secret-key: {file: ./secrets/dashboard-evidence-secret-key}
+  keydesk-evidence-access-key: {file: ./secrets/keydesk-evidence-access-key}
+  keydesk-evidence-secret-key: {file: ./secrets/keydesk-evidence-secret-key}
 
 volumes:
   postgres-data: {}
@@ -215,6 +248,7 @@ volumes:
 
 networks:
   door: {}
+  keydesk: {}
   dash:
     ipam:
       config: [{subnet: 172.31.251.0/24}]

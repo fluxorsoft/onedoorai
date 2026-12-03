@@ -16,9 +16,15 @@ variable "domain" { type = string }
 variable "name" { type = string }
 variable "location" { type = string } # where the team's kept words live: the gateway's primary region, as its own usage record
 variable "members" {
-  type        = list(object({ id = string, handle = string, daily_usd = optional(number) }))
+  type        = list(object({ id = string, handle = string, daily_usd = optional(number), keydesk = optional(bool, false) }))
   default     = []
   description = "People with a personal key; each gets a secret only they can read"
+}
+
+variable "keydesk" {
+  type        = object({ email = string })
+  default     = null
+  description = "The key desk's service account (1.1.6): it may read the secret of each member on the key desk, nothing else"
 }
 
 variable "eval_roles" {
@@ -180,6 +186,15 @@ resource "google_secret_manager_secret_iam_member" "person" {
   member = format("%s:%s", endswith(local.member_id[each.key], ".gserviceaccount.com") ? "serviceAccount" : "user", local.member_id[each.key])
 }
 
+# 1.1.6 (D2): the key desk may read the secret of each member on the key desk, and no other secret of this project
+resource "google_secret_manager_secret_iam_member" "keydesk" {
+  for_each  = var.keydesk == null ? {} : { for m in var.members : m.handle => m if m.keydesk }
+  project   = var.project
+  secret_id = google_secret_manager_secret.person[each.key].id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${var.keydesk.email}"
+}
+
 resource "google_secret_manager_secret_iam_member" "person_runner" {
   for_each  = { for p in setproduct(keys(google_secret_manager_secret.person), ["roles/secretmanager.secretVersionManager", "roles/secretmanager.secretAccessor"]) : "${p[0]}/${p[1]}" => p }
   project   = var.project
@@ -233,3 +248,6 @@ output "app_email" { value = google_service_account.app.email }
 output "secret" { value = google_secret_manager_secret.key.secret_id }
 output "subnet" { value = one(google_compute_subnetwork.app[*].id) }
 output "network" { value = one(google_compute_network.app[*].id) }
+
+# the secrets the key desk may read (1.1.6, D2): for the platform's tests
+output "keydesk_secrets" { value = sort([for h, b in google_secret_manager_secret_iam_member.keydesk : "llm-key-${h}"]) }

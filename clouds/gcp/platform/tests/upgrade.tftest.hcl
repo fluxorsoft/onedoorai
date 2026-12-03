@@ -31,7 +31,7 @@ run "upgrade_defaults" {
 
   # outputs added after 1.1.5: off for 1.1.5 settings
   assert {
-    condition     = module.settings.key_desk == null
+    condition     = module.settings.key_desk == null && module.settings.identity_issuers == null
     error_message = "The key desk must be off for 1.1.5 settings."
   }
 

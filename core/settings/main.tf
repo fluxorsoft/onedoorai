@@ -483,6 +483,9 @@ output "agents_on" { value = length(local.agent_identities) > 0 }
 # 1.1.6 (D2): the key desk; members on it get keys of key_desk_days (default 7, at most 30)
 output "key_desk" { value = local.keydesk_on ? { key_days = local.key_desk_days } : null }
 
+# 1.1.6 (D1, D2): the catalogue's identity_issuers as written (null when there are none, as in 1.1.5)
+output "identity_issuers" { value = length(local.issuer_list) > 0 ? local.issuer_list : null }
+
 output "team_safety" { value = { for t, v in local.whole : t => v.safety if try(v.safety, null) != null } }
 
 # LiteLLM will stop accepting key values chosen by the caller; until a deployment switches, every plan says so.
