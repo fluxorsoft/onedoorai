@@ -11,7 +11,8 @@ Every entry says `mode`: `live` (real services), or `simulated` with --simulated
 checks also say `against` (LIVE_AGAINST, for example vllm-0.34.0-cpu or keycloak-26.4): what was tested is recorded.
 
 Groups: authentication, team isolation, guardrails, model routing, usage and cost, database, failure handling.
-Each check's own settings (environment variables) are in its module under live/checks/. A results file that exists is
+Each check's own settings (environment variables) are in its module under live/checks/ (oidc.py: the agent path
+and the key desk against a real issuer, S1 to S9, S12, S16 to S18). A results file that exists is
 added to, so checks run at different times in one release land in one file; each entry keeps its own run and date.
 
   LIVE_RELEASE (required), LIVE_RUN (what was run, required), LIVE_REGION, LIVE_AGAINST
@@ -30,6 +31,7 @@ GROUPS = ("authentication", "team isolation", "guardrails", "model routing", "us
           "failure handling")
 EDITIONS = ("google", "open")
 NEEDS_AGAINST = {("identity", "oidc"), ("model_provider", "vllm")}
+ONLY_WHEN_NAMED = {"vllm-fallback", "oidc-logs"}
 
 
 def _fn(module, name):
@@ -74,12 +76,27 @@ CHECKS = [
     ("classifier", ("open",), "guardrails", ("guardrail", "classifier"), "open_edition", _classifier),
     ("s3", ("open",), "database", ("evidence_store", "s3"), "open_edition", _fn("open_edition", "check_s3")),
     ("vllm-doctor", ("open",), "model routing", ("model_provider", "vllm"), "vllm", _fn("vllm", "check_doctor")),
-    ("vllm-answer", ("open",), "model routing", ("model_provider", "vllm"), "vllm", _fn("vllm", "check_answer")),
-    ("vllm-stream", ("open",), "model routing", ("model_provider", "vllm"), "vllm", _fn("vllm", "check_stream")),
+    ("vllm-answer", EDITIONS, "model routing", ("model_provider", "vllm"), "vllm", _fn("vllm", "check_answer")),
+    ("vllm-stream", EDITIONS, "model routing", ("model_provider", "vllm"), "vllm", _fn("vllm", "check_stream")),
+    ("vllm-armor", ("google",), "guardrails", ("model_provider", "vllm"), "vllm", _fn("vllm", "check_armor")),
     ("vllm-card", ("open",), "guardrails", ("model_provider", "vllm"), "vllm", _fn("vllm", "check_card")),
-    ("vllm-reasoning", ("open",), "model routing", ("model_provider", "vllm"), "vllm", _fn("vllm", "check_reasoning")),
+    ("vllm-reasoning", EDITIONS, "model routing", ("model_provider", "vllm"), "vllm", _fn("vllm", "check_reasoning")),
     ("vllm-record", ("open",), "usage and cost", ("model_provider", "vllm"), "vllm", _fn("vllm", "check_record")),
     ("vllm-fallback", ("open",), "failure handling", ("model_provider", "vllm"), "vllm", _fn("vllm", "check_fallback")),
+    ("oidc-agent", EDITIONS, "authentication", ("identity", "oidc"), "oidc", _fn("oidc", "check_agent_answer")),
+    ("oidc-unknown-issuer", EDITIONS, "authentication", ("identity", "oidc"), "oidc", _fn("oidc", "check_unknown_issuer")),
+    ("oidc-not-in-map", EDITIONS, "authentication", ("identity", "oidc"), "oidc", _fn("oidc", "check_not_in_map")),
+    ("oidc-wrong-audience", EDITIONS, "authentication", ("identity", "oidc"), "oidc", _fn("oidc", "check_wrong_audience")),
+    ("oidc-expired", EDITIONS, "authentication", ("identity", "oidc"), "oidc", _fn("oidc", "check_expired")),
+    ("oidc-long-lived", EDITIONS, "authentication", ("identity", "oidc"), "oidc", _fn("oidc", "check_long_lived")),
+    ("oidc-stopped", EDITIONS, "failure handling", ("identity", "oidc"), "oidc", _fn("oidc", "check_stopped")),
+    ("keydesk-member", EDITIONS, "authentication", ("identity", "oidc"), "oidc", _fn("oidc", "check_desk_member")),
+    ("keydesk-unverified", EDITIONS, "authentication", ("identity", "oidc"), "oidc", _fn("oidc", "check_desk_unverified")),
+    ("keydesk-outsider", EDITIONS, "team isolation", ("identity", "oidc"), "oidc", _fn("oidc", "check_desk_outsider")),
+    ("keydesk-unknown-issuer", EDITIONS, "authentication", ("identity", "oidc"), "oidc", _fn("oidc", "check_desk_unknown_issuer")),
+    ("keydesk-other-member", EDITIONS, "team isolation", ("identity", "oidc"), "oidc", _fn("oidc", "check_desk_other_member")),
+    ("keydesk-agent-token", EDITIONS, "authentication", ("identity", "oidc"), "oidc", _fn("oidc", "check_desk_agent_token")),
+    ("oidc-logs", EDITIONS, "authentication", None, "oidc", _fn("oidc", "check_logs")),
 ]
 
 
@@ -93,9 +110,8 @@ def chosen(edition, names=(), checks=None):
     picked = [c for c in checks if edition in c[1]]
     if names:
         picked = [c for c in picked if c[0] in names or c[2] in names]
-    # the vllm fallback stops nothing itself: it is run on its own, after vLLM is stopped by hand
-    if "vllm-fallback" not in names:
-        picked = [c for c in picked if c[0] != "vllm-fallback"]
+    # run only when named: the vllm fallback (after vLLM is stopped by hand) and the logs check (after the whole run)
+    picked = [c for c in picked if c[0] not in ONLY_WHEN_NAMED or c[0] in names]
     return picked
 
 

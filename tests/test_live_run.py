@@ -41,6 +41,48 @@ class ChosenTest(unittest.TestCase):
         self.assertNotIn("vllm-fallback", [c[0] for c in run.chosen("open")])
         self.assertEqual([c[0] for c in run.chosen("open", ["vllm-fallback"])], ["vllm-fallback"])
 
+    def test_the_logs_check_runs_only_when_named_and_oidc_runs_on_both_editions(self):
+        for edition in run.EDITIONS:
+            names = [c[0] for c in run.chosen(edition)]
+            self.assertNotIn("oidc-logs", names)
+            self.assertIn("oidc-agent", names)
+            self.assertIn("keydesk-member", names)
+            self.assertEqual([c[0] for c in run.chosen(edition, ["oidc-logs"])], ["oidc-logs"])
+        self.assertIn("vllm-armor", [c[0] for c in run.chosen("google")])
+        self.assertNotIn("vllm-record", [c[0] for c in run.chosen("google")])
+
+
+class LogsCheckTest(unittest.TestCase):
+    """S18: the logs check finds anything shaped like a signed token or a LiteLLM key, and prints counts only."""
+
+    def run_on(self, text):
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+
+        from checks import oidc
+
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "door.log"
+            f.write_text(text, encoding="utf-8")
+            out = io.StringIO()
+            with mock.patch.dict("os.environ", {"LIVE_LOG_FILES": str(f)}), redirect_stdout(out):
+                ok = oidc.check_logs()
+        return ok, out.getvalue()
+
+    def test_clean_logs_pass_and_secrets_fail_without_being_printed(self):
+        ok, _ = self.run_on('{"message": "key desk", "event": "keydesk.retrieve", "member": "ann-lee"}\n')
+        self.assertTrue(ok)
+        token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhbm4ifQ.c2lnbmF0dXJlLXBhcnQ"
+        ok, printed = self.run_on(f"Authorization: Bearer {token}\n")
+        self.assertFalse(ok)
+        self.assertNotIn(token, printed)
+        ok, printed = self.run_on("key sk-AbCdEfGhIjKlMnOpQrStUv given\n")
+        self.assertFalse(ok)
+        self.assertNotIn("sk-AbCdEfGhIjKlMnOpQrStUv", printed)
+        ok, _ = self.run_on("")
+        self.assertFalse(ok)  # an empty log proves nothing
+
 
 class WriterTest(unittest.TestCase):
     def setUp(self):
