@@ -21,6 +21,9 @@ def main(argv=None):
     sub.add_parser("budgets", help="one line per team: how much of its budget is spent (run by the runner)")
     sub.add_parser("keys", help="make, keep and delete team keys (run by the runner)", add_help=False)
     sub.add_parser("agents", help="stop or start one agent's key at once (the runner, or an operator)", add_help=False)
+    sub.add_parser("login", help="your own key from the key desk, through your identity provider, kept in your keychain",
+                   add_help=False)
+    sub.add_parser("run", help="run a tool with your key in its environment only: onedoorai run -- <tool>", add_help=False)
     sub.add_parser("gate", help="run the catalogue's eval suites through the door; evidence, summaries (onedoorai[inspect])",
                    add_help=False)
     sub.add_parser("dashboard", help="the read-only dashboard (onedoorai[dashboard]); 'dashboard history' writes the "
@@ -53,6 +56,12 @@ def main(argv=None):
     if argv[:1] == ["keys"]:
         from .keys import main as keys
         return keys(argv[1:])
+    if argv[:1] == ["login"]:
+        from .login import login
+        return login(argv[1:])
+    if argv[:1] == ["run"]:
+        from .login import run
+        return run(argv[1:])
     if argv[:1] == ["agents"]:
         from .agents import main as agents
         return agents(argv[1:])

@@ -31,6 +31,8 @@ postgres = ["psycopg[binary]>=3.2,<4"]
 gcp = ["google-auth>=2.40.3,<3", "cryptography>=44"]
 # the OIDC identity adapter (any identity provider; LiteLLM's proxy already brings both)
 oidc = ["pyjwt>=2.13,<3", "cryptography>=44"]
+# onedoorai login: the operating system's keychain for your key (without it, a file only you can read)
+login = ["keyring>=25.6,<26"]
 # the open guardrail's Presidio layer (spaCy's en_core_web_sm is installed separately: it is not on PyPI)
 presidio = ["presidio-analyzer>=2.2.366,<2.3", "spacy>=3.8,<3.9"]
 # the open guardrail's prompt-injection classifier: transformers below 5 (Prompt Guard 2 scores wrongly on 5.x); the

@@ -16,6 +16,7 @@ OPEN_MODULES = [
     "onedoorai.adapters.evidence_store.files",
     "onedoorai.adapters.model_provider.ollama",
     "onedoorai.adapters.identity.oidc",
+    "onedoorai.keydesk",
     "onedoorai.adapters.model_provider.gemini",
     "onedoorai.adapters.cost_sink.postgres",
 ]

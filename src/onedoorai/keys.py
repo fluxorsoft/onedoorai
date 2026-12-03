@@ -511,6 +511,41 @@ def run(wanted, admin, write=write_secret, apply=False, say=print, agents_secret
     return changes
 
 
+def revoke(admin, team, member, say=print):
+    """Blocks every key of one member at once (team.member and its key-desk generations): for an urgent case, before
+    the key step removes them (docs/KEY-STORE.md, the leaver runbook). Never prints a key."""
+    teams = admin.teams()
+    if team not in teams:
+        say(json.dumps({"message": "keys", "action": "revoke refused", "why": "no such team", "team": team}), flush=True)
+        return 2
+    base = f"{team}.{member}"
+    found = {a: k for a, k in admin.keys(teams[team]["team_id"]).items() if a == base or (PERSON_NEXT.match(a) and person_base(a) == base)}
+    if not found:
+        say(json.dumps({"message": "keys", "action": "revoke refused", "why": "no key for that member", "team": team,
+                        "member": member}), flush=True)
+        return 2
+    for alias, k in sorted(found.items()):
+        if not k.get("blocked"):
+            admin.block(k["token"], True)
+    say(json.dumps({"message": "keys", "event": "member.revoked", "team": team, "member": member, "keys": sorted(found),
+                    "note": "blocked now; remove the member from the team file and run the key step to delete them"}),
+        flush=True)
+    return 0
+
+
+def revoke_main(argv):
+    import argparse
+    p = argparse.ArgumentParser(prog="onedoorai keys revoke")
+    p.add_argument("--team", required=True)
+    p.add_argument("--member", required=True, help="the member's handle (their key is <team>.<handle>)")
+    p.add_argument("--admin", default=os.environ.get("ADMIN_PROXY", "http://127.0.0.1:9000"))
+    a = p.parse_args(argv)
+    master = os.environ.get("TF_VAR_master_key") or os.environ.get("LITELLM_MASTER_KEY")
+    if not master:
+        raise SystemExit("the master key is needed: TF_VAR_master_key or LITELLM_MASTER_KEY")
+    return revoke(Admin(a.admin, master), a.team, a.member)
+
+
 TEAM_FIELDS = ("models", "max_budget", "budget_duration", "rpm_limit", "tpm_limit", "team_member_budget", "model_aliases")
 
 
@@ -564,6 +599,10 @@ def probe(admin):
 
 def main(argv=None):
     import argparse
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv[:1] == ["revoke"]:
+        return revoke_main(argv[1:])
     p = argparse.ArgumentParser(prog="onedoorai keys")
     p.add_argument("--wanted", required=True, help="JSON: {team: {keys, days, project, maker}}")
     p.add_argument("--probe", action="store_true", help="only check that LiteLLM accepts the keys' way of making values")

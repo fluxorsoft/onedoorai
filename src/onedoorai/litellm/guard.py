@@ -577,11 +577,15 @@ def keys_from_files(environ=os.environ, needed=None):
 def main():
     import sys
 
+    if os.environ.get("GATEWAY_ROLE") == "keydesk":  # 1.1.6 (D2): the key desk, from the door image; no LiteLLM
+        from ..keydesk import main as keydesk
+
+        return keydesk()
     sys.argv = settings_from_environment(sys.argv)
     keys_from_files(needed=keys_needed(sys.argv))
     role = os.environ.get("GATEWAY_ROLE", "gateway")
     if role not in ("gateway", "developer", "admin"):
-        raise SystemExit(f"GATEWAY_ROLE is {role!r}: use gateway, developer or admin")
+        raise SystemExit(f"GATEWAY_ROLE is {role!r}: use gateway, developer, admin or keydesk")
     from litellm.proxy.proxy_server import app
     from .fixes import apply
 
