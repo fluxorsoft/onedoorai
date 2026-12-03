@@ -62,22 +62,22 @@ Community: documented and unit-tested against the provider's published behaviour
 <!-- adapter-levels:start -->
 | Kind | Adapter | Level | Last live pass |
 |---|---|---|---|
-| model_provider | `gemini` | Certified | 1.1.5 (2026-12-02) |
-| model_provider | `ollama` | Certified | 1.1.5 (2026-12-02) |
-| model_provider | `vertex` | Certified | 1.1.5 (2026-12-02) |
-| model_provider | `vllm` | Community | none |
-| guardrail | `classifier` | Certified | 1.1.5 (2026-12-02) |
-| guardrail | `model-armor` | Certified | 1.1.5 (2026-12-02) |
-| guardrail | `presidio` | Certified | 1.1.5 (2026-12-02) |
-| guardrail | `rules` | Certified | 1.1.5 (2026-12-02) |
-| identity | `google` | Certified | 1.1.5 (2026-12-02) |
-| identity | `oidc` | Community | none |
-| cost_sink | `bigquery` | Certified | 1.1.5 (2026-12-02) |
-| cost_sink | `postgres` | Certified | 1.1.5 (2026-12-02) |
-| evidence_store | `files` | Certified | 1.1.5 (2026-12-02) |
-| evidence_store | `gcs` | Certified | 1.1.5 (2026-12-02) |
-| evidence_store | `s3` | Certified | 1.1.5 (2026-12-02) |
-| key_store | `files` | Certified | 1.1.5 (2026-12-02) |
+| model_provider | `gemini` | Tested | 1.1.5 (2026-12-02) |
+| model_provider | `ollama` | Certified | 1.1.6 (2026-12-03) |
+| model_provider | `vertex` | Certified | 1.1.6 (2026-12-03) |
+| model_provider | `vllm` | Certified | 1.1.6 (2026-12-03, against vllm-0.34.0-cpu) |
+| guardrail | `classifier` | Certified | 1.1.6 (2026-12-03) |
+| guardrail | `model-armor` | Certified | 1.1.6 (2026-12-03) |
+| guardrail | `presidio` | Certified | 1.1.6 (2026-12-03) |
+| guardrail | `rules` | Certified | 1.1.6 (2026-12-03) |
+| identity | `google` | Certified | 1.1.6 (2026-12-03) |
+| identity | `oidc` | Certified | 1.1.6 (2026-12-03, against keycloak-26.4.7) |
+| cost_sink | `bigquery` | Certified | 1.1.6 (2026-12-03) |
+| cost_sink | `postgres` | Certified | 1.1.6 (2026-12-03) |
+| evidence_store | `files` | Certified | 1.1.6 (2026-12-03) |
+| evidence_store | `gcs` | Certified | 1.1.6 (2026-12-03) |
+| evidence_store | `s3` | Certified | 1.1.6 (2026-12-03) |
+| key_store | `files` | Certified | 1.1.6 (2026-12-03) |
 | key_store | `secret-manager` | Community | none |
 <!-- adapter-levels:end -->
 

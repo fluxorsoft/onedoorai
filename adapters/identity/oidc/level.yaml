@@ -1,3 +1,6 @@
 # identity/oidc: written by scripts/levels.py from live results; never by hand
-level: community
-records: []
+level: certified
+records:
+  - {"release": "1.1.6", "date": "2026-12-03", "result": "pass", "test": "live/checks/oidc.py", "region": "europe-west2", "run": "1.1.6 live test, open edition, VM odai-116-vm (n2-standard-8), release-1.1.6 b995948, 2026-12-03", "edition": "open", "against": "keycloak-26.4.7"}
+  - {"release": "1.1.6", "date": "2026-12-03", "result": "pass", "test": "live/checks/oidc.py", "region": "europe-west1", "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-oidc: gateway image 4468b8a-live116g, subnet odai-116g-test (tokens from the test Keycloak through its private zone), the door and the key desk through the internal load balancer", "edition": "google", "against": "keycloak-26.4.7"}
+  - {"release": "1.1.6", "date": "2026-12-03", "result": "pass", "test": "live/checks/oidc.py", "region": "europe-west1", "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-stop: runner image 4468b8a-live116g and identity with its admin proxy, subnet odai-116g-test", "edition": "google", "against": "keycloak-26.4.7"}
