@@ -72,7 +72,29 @@ Every check is required; any failure is a 401.
 - `exp` and `nbf` are within the leeway.
 - `sub` is present, and `(issuer, sub)` is an agent in the agents' map. A stopped agent is refused.
 
-An unknown key id makes the door fetch the issuer's keys once; another unknown key id within a minute does not.
+An unknown key id makes the door fetch the issuer's keys once; another unknown key id within a minute does not. If the
+issuer's keys cannot be had at all (never fetched or published), the call is a 503 `identity_unavailable`, never a pass;
+once the door has keys, a failed refresh keeps it verifying with them.
+
+### On Google Cloud: the published keys
+
+The Google gateway's network has no internet route, so the gateway never fetches from your provider. Name the issuers
+whose agents it accepts in the platform's settings:
+
+```hcl
+agent_issuers = ["acme"]     # catalogue names with a door_audience; empty (the default) adds nothing
+```
+
+A job of its own, `<name>-jwks`, runs every hour with Cloud Run's default internet access and no VPC. It fetches only
+these issuers' keys, checks them (signing keys only, public parts only, at most 64 KB), and adds a new version of the
+secret `<name>-jwks-<issuer>` when they change. A key the provider stops serving stays published for 7 days, so tokens
+signed before a rotation still verify. The gateway and the developers' door read that secret (never the admin service).
+Only the runner's service account can write it, and every change is in Secret Manager's audit log. An alert fires when a
+refresh fails, and when no refresh has succeeded for 3 hours. Google agents are not affected by any of this.
+
+If your organisation's policy forbids Cloud Run's default egress (`run.allowedVPCEgress`), run the same step from a
+scheduled GitHub Actions workflow instead: `python -m onedoorai jwks` with `JWKS_ISSUERS`, `JWKS_PROJECT` and
+`JWKS_PREFIX`, as an identity allowed to add versions to those secrets.
 
 ### Provider notes
 

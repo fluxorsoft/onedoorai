@@ -58,6 +58,11 @@ class Unauthenticated(AdapterError):
     """Identity: the token is not valid (401)."""
 
 
+class IdentityUnavailable(AdapterError):
+    """Identity: the issuer's keys cannot be had (none published or fetched yet): 503 identity_unavailable, never a
+    pass. Since 1.1.6."""
+
+
 class EvidenceExists(AdapterError):
     """Evidence store: something is already stored there; evidence is never overwritten."""
 

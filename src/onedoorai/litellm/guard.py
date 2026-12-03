@@ -239,7 +239,7 @@ class Filter:
 
         # an agent's Google identity in place of a key (onedoorai.litellm.identity)
         auth = given.get(b"authorization", b"").decode(errors="replace")
-        from .identity import identities, looks_like_jwt
+        from .identity import Unavailable, identities, looks_like_jwt
         ids = identities()
         if auth.startswith("Bearer ") and looks_like_jwt(auth[7:]):
             if ids is None:
@@ -248,6 +248,8 @@ class Filter:
                 import asyncio
 
                 key, who = await asyncio.to_thread(ids.key_for, auth[7:])
+            except Unavailable:  # the issuer's keys cannot be had: try again later (never a pass)
+                return await refuse(send, 503, "identity_unavailable")
             except ValueError as e:
                 return await refuse(send, 401, str(e))
             headers = [(k, v) for k, v in headers if k != b"authorization"] + [(b"authorization", ("Bearer " + key).encode())]

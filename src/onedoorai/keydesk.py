@@ -145,13 +145,15 @@ class KeyDesk:
                 return 429, {"error": "too many requests"}
             if not token:
                 raise Refused(401, "no token")
-            from .core.adapters import Unauthenticated
+            from .core.adapters import IdentityUnavailable, Unauthenticated
             from .adapters.identity.oidc import groups_allowed
 
             try:
                 p = self.oidc.verify(token, "keydesk")
             except Unauthenticated as e:
                 raise Refused(401, str(e)) from None
+            except IdentityUnavailable as e:  # the provider's keys cannot be had: try later, never a pass
+                raise Refused(503, str(e)) from None
             issuer = {**self.issuers[p.issuer], "name": p.issuer}
             who = {"issuer": p.issuer, "subject": p.subject}
             self.record("keydesk.login", 200, None, keep=False, **who)

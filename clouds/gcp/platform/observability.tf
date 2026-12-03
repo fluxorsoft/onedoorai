@@ -47,6 +47,11 @@ locals {
     # a gate run with no verdict (an error, an incomplete or cancelled run): its own line, never "config run failed"; a
     # failed score is a result (its summary and the bot PR), not an alert
     gate_errors = "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"${var.name}-config\" AND jsonPayload.message=\"eval gate run failed\" AND jsonPayload.outcome=\"error\""
+    } : {}, local.jwks_on ? {
+    # 1.1.6 (D12): a refresh of an issuer's keys failed (nothing published; the gateway keeps the last set), and the
+    # successful ones (the stale-keys alert in jwks.tf fires when there are none for 3 hours)
+    jwks_failed = "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"${var.name}-jwks\" AND jsonPayload.message=\"jwks\" AND jsonPayload.result=\"failed\""
+    jwks_ok     = "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"${var.name}-jwks\" AND jsonPayload.message=\"jwks\" AND (jsonPayload.result=\"published\" OR jsonPayload.result=\"unchanged\")"
   } : {})
   alerts = merge({
     model_failures = { title = "models are failing in a location", above = 1 }
@@ -57,6 +62,8 @@ locals {
     }, local.gate_on ? {
     evidence_unstored = { title = "the eval gate could not store a run's evidence", above = 0 }
     gate_errors       = { title = "an eval gate run ended without a verdict (an error, an incomplete or cancelled run)", above = 0 }
+    } : {}, local.jwks_on ? {
+    jwks_failed = { title = "an identity provider's keys could not be published (the gateway keeps the last set)", above = 0 }
   } : {})
   channels = var.alert_email == "" ? [] : [google_monitoring_notification_channel.email[0].id]
 }
@@ -86,7 +93,7 @@ resource "google_monitoring_alert_policy" "counter" {
   conditions {
     display_name = each.value.title
     condition_threshold {
-      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.this[each.key].name}\" AND resource.type=\"${contains(["config_failed", "evidence_unstored", "gate_errors"], each.key) ? "cloud_run_job" : "cloud_run_revision"}\""
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.this[each.key].name}\" AND resource.type=\"${contains(["config_failed", "evidence_unstored", "gate_errors", "jwks_failed"], each.key) ? "cloud_run_job" : "cloud_run_revision"}\""
       comparison      = "COMPARISON_GT"
       threshold_value = each.value.above
       duration        = "0s"

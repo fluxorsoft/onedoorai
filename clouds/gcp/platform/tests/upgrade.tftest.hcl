@@ -36,6 +36,11 @@ run "upgrade_defaults" {
   }
 
   assert {
+    condition     = length(google_cloud_run_v2_job.jwks) == 0 && length(google_secret_manager_secret.jwks) == 0 && length(google_cloud_run_v2_service.keydesk) == 0 && length(google_service_account.keydesk) == 0 && alltrue([for k, e in local.environment : !contains(keys(e), "AGENT_ISSUERS")])
+    error_message = "No key desk, JWKS job, secret, scheduler or account, and no AGENT_ISSUERS, for 1.1.5 settings."
+  }
+
+  assert {
     condition     = length(google_sql_database_instance.this.settings[0].database_flags) == 0
     error_message = "A 1.1.5 deployment must get no database flags (D10 is off unless set)."
   }

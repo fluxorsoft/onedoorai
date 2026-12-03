@@ -25,6 +25,12 @@ if [ "${MODE:-plan}" = gate ]; then
   [ "$code" = 1 ] && gate_fail failed "the eval gate: failed, a score is below its threshold"
   gate_fail error "the eval gate: an error, an incomplete or cancelled run, or evidence not stored (see the llm eval gate lines)"
 fi
+if [ "${MODE:-plan}" = jwks ]; then
+  # 1.1.6 (D12): its own job (<name>-jwks) with Cloud Run's default egress and no VPC: publishes the allow-listed
+  # issuers' keys to Secret Manager for the gateway, which has no internet route. No admin service, no Terraform.
+  python -m onedoorai jwks || fail "the issuers' keys were not published (see the jwks lines)"
+  exit 0
+fi
 cat > /tmp/terraformrc <<EOF
 provider_installation {
   filesystem_mirror { path = "/providers" }
@@ -65,5 +71,5 @@ case "${MODE:-plan}" in
     [ "$code" = 2 ] && fail "the keys differ from the settings"
     [ "$code" = 0 ] || fail "the key step"
     ;;
-  *) fail "MODE is plan, apply, audit, budgets, pricecheck, probe, gate or destroy" ;;
+  *) fail "MODE is plan, apply, audit, budgets, pricecheck, probe, gate, jwks or destroy" ;;
 esac

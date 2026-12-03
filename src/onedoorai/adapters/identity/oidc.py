@@ -23,7 +23,7 @@ import threading
 import time
 import urllib.request
 
-from ...core.adapters import Principal, SettingsError, Unauthenticated
+from ...core.adapters import IdentityUnavailable, Principal, SettingsError, Unauthenticated
 
 MAX_LIFETIME = 3600
 DEFAULT_ALGORITHMS = ("RS256", "ES256")
@@ -85,9 +85,12 @@ class OidcIdentity:
     name = "oidc"
     cloud = None  # any cloud
 
-    def __init__(self, issuers=(), *, fetch=None, jwks_source=None, now=time.time):
+    def __init__(self, issuers=(), *, fetch=None, jwks_source=None, now=time.time, refresh=3600):
         """issuers: the catalogue's `identity_issuers` (a list) or an already checked {name: settings}.
-        fetch: url -> JSON (tests give a pretend issuer). jwks_source: settings -> JWKS, in place of fetching."""
+        fetch: url -> JSON (tests give a pretend issuer). jwks_source: settings -> JWKS, in place of fetching (the
+        Google gateway: the set onedoorai jwks publishes; it never fetches). refresh: seconds a set is used before it is
+        read again."""
+        self.refresh = refresh
         self.issuers = issuers if isinstance(issuers, dict) else issuers_from(issuers)
         self.by_iss = {v["issuer"]: n for n, v in self.issuers.items()}
         self._fetch = fetch or _https_json
@@ -105,17 +108,31 @@ class OidcIdentity:
         uri = s.get("jwks_uri") or self._fetch(s["issuer"] + "/.well-known/openid-configuration")["jwks_uri"]
         return self._fetch(uri)
 
+    def _reload(self, name):
+        """The issuer's keys, newly read; when that fails, the last good set (never none in place of a set), and with no
+        set at all IdentityUnavailable (503, never a pass)."""
+        try:
+            jwks = self._load(name)
+            if not isinstance(jwks, dict) or not isinstance(jwks.get("keys"), list):
+                raise ValueError("no keys")
+        except Exception as e:
+            last = self._keys.get(name)
+            if last is None:
+                raise IdentityUnavailable(f"the keys of issuer {name} are not available ({type(e).__name__})") from None
+            self._keys[name] = (last[0], self.now())  # keep verifying with it; try again at the next period
+            return last[0]
+        self._keys[name] = (jwks, self.now())
+        return jwks
+
     def _jwk(self, name, kid):
         with self._lock:
             jwks, at = self._keys.get(name, (None, 0.0))
-            if jwks is None or self.now() - at > 3600:
-                jwks = self._load(name)
-                self._keys[name] = (jwks, self.now())
+            if jwks is None or self.now() - at > self.refresh:
+                jwks = self._reload(name)
             found = [k for k in jwks.get("keys", []) if kid is None or k.get("kid") == kid]
             if not found and self.now() - self._refetched.get(name, -1e9) > 60:
                 self._refetched[name] = self.now()
-                jwks = self._load(name)
-                self._keys[name] = (jwks, self.now())
+                jwks = self._reload(name)
                 found = [k for k in jwks.get("keys", []) if kid is None or k.get("kid") == kid]
         if len(found) != 1:
             raise Unauthenticated("the token's key is not one of the issuer's keys")
@@ -151,7 +168,7 @@ class OidcIdentity:
             key = jwt.PyJWK(self._jwk(name, head.get("kid")), algorithm=alg)
             claims = jwt.decode(token, key, algorithms=[alg], audience=want, issuer=s["issuer"], leeway=s["leeway"],
                                 options={"require": ["exp", "iat", "sub", "iss", "aud"], "verify_iat": False})
-        except Unauthenticated:
+        except (Unauthenticated, IdentityUnavailable):
             raise
         except Exception as e:
             raise Unauthenticated(f"the token is not valid ({type(e).__name__})") from None

@@ -28,6 +28,10 @@ GOOGLE_MAP_SECONDS = 300
 OIDC_MAP_SECONDS = 30
 
 
+class Unavailable(ValueError):
+    """An OIDC issuer's keys cannot be had: the filter answers 503 identity_unavailable (1.1.6, D4)."""
+
+
 def looks_like_jwt(value):
     return value.count(".") == 2 and value.startswith("eyJ")
 
@@ -105,13 +109,16 @@ class Identities:
 
     # ---- OIDC (1.1.6) ----
     def _oidc_key(self, token, issuer):
-        from ..core.adapters import Unauthenticated
+        from ..core.adapters import IdentityUnavailable, Unauthenticated
 
         try:
             p = self.oidc.verify(token, "door")
         except Unauthenticated as e:
             signin_failed("oidc", str(e), issuer)
             raise ValueError(str(e)) from None
+        except IdentityUnavailable as e:  # no keys published or fetched yet: 503, never a pass
+            signin_failed("oidc", str(e), issuer)
+            raise Unavailable(str(e)) from None
         entry = self.agents(OIDC_MAP_SECONDS).get(f"oidc|{p.issuer}|{p.subject}")
         if not entry:
             signin_failed("oidc", "not an agent of any team", p.issuer)
@@ -157,13 +164,40 @@ def _agent_issuers():
     return raw if raw and json.loads(raw) else ""
 
 
+def published_jwks(prefix, read=None):
+    """D4/D12: the issuer's keys as `onedoorai jwks` published them (<project>/<prefix><issuer name>, through the key
+    store adapter), for a gateway with no internet route. The gateway never fetches from the issuer."""
+    where, _, start = prefix.partition("/")
+
+    def source(settings):
+        raw = (read or _read_secret)(where, start + settings["name"])
+        if not raw:
+            raise LookupError("nothing published yet")
+        return json.loads(raw)
+    return source
+
+
+def _read_secret(where, secret):
+    if (os.environ.get("KEY_STORE") or "secret-manager") == "files":
+        from ..adapters.key_store.files import Files
+
+        return Files(root=os.environ.get("KEY_STORE_DIR")).read(where, secret)
+    from ..adapters.key_store.secret_manager import SecretManager
+
+    return SecretManager().read(where, secret)
+
+
 def _oidc_from_environment():
-    """The oidc adapter for the agents' issuers, or None."""
+    """The oidc adapter for the agents' issuers, or None. With AGENT_JWKS_PREFIX (<project>/<name>-jwks-, the Google
+    edition) the keys are the published ones, re-read every 5 minutes; otherwise fetched from the issuer."""
     raw = _agent_issuers()
     if not raw:
         return None
     from ..adapters.identity.oidc import OidcIdentity
 
+    prefix = os.environ.get("AGENT_JWKS_PREFIX")
+    if prefix:
+        return OidcIdentity(json.loads(raw), jwks_source=published_jwks(prefix), refresh=300)
     return OidcIdentity(json.loads(raw))
 
 

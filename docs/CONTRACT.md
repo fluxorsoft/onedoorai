@@ -38,6 +38,7 @@ them.
 | 422 | the budget is spent | `budget` | stop |
 | 429 | too fast, or an agent's task has made its `calls_per_task` | `calls_per_task` for the latter | wait and retry; or start a new task |
 | 503 | the safety check could not be asked (the guardrail is unreachable, failing or too slow): the call is refused, never let through (since 1.1.4; 1.1.3 answered 500) | `blocked`, then the guardrail and `guardrail_unavailable` (section 3); the error's `type` is `guardrail_unavailable` | wait and retry later; an evaluator should not retry it at once |
+| 503 | an agent signing in with an OIDC token, and its issuer's keys cannot be had (none fetched or published yet): refused, never let through (since 1.1.6) | `identity_unavailable` | wait and retry later |
 | 5xx | the door or a model is failing | | wait and retry |
 
 The gateway may say more, but it always says at least these words, so that checks and apps can rely on them. A refused tool call

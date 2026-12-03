@@ -247,6 +247,12 @@ variable "eval_gate" {
   }
 }
 
+variable "agent_issuers" {
+  type        = list(string)
+  default     = []
+  description = "Agents by OIDC (1.1.6): names of the catalogue's identity_issuers (with a door_audience) whose agents the gateway accepts. Their keys are published hourly by the <name>-jwks job"
+}
+
 variable "key_desk" {
   type = object({
     domain        = optional(string)    # default: keydesk.<domain>
