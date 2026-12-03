@@ -104,6 +104,9 @@ onedoorai login --settings login.json              # the settings file your plat
 onedoorai run -- codex                             # the tool gets LLM_KEY (and OPENAI_API_KEY) in its environment only
 ```
 
+To install with every dependency pinned by hash (the release's `requirements/cli.txt`):
+`pip install --require-hashes -r requirements/cli.txt && pip install --no-deps onedoorai==1.1.6`.
+
 `login.json` holds the key desk's address and your provider's details:
 `{"desk": "https://keydesk.llm.internal.example.com", "issuer": "https://idp.example.com/realms/acme", "client_id": "onedoorai-cli"}`
 (Entra ID adds `"scope": "api://.../.default"`, Auth0 `"audience"`). `login` signs you in through the browser

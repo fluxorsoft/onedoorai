@@ -42,6 +42,22 @@ jobs:
             docker buildx imagetools create -t "${ref%@*}:$version" "$ref"
             cosign sign --yes "$ref"
           done
+      - name: SBOMs, checked and attested (1.1.6)
+        run: |
+          # an SPDX SBOM per image, attached to the image as a signed attestation; the images that verify OIDC tokens must
+          # list PyJWT and cryptography
+          for i in gateway runner app dashboard door door-classifier runner-open; do
+            ref="$(jq -r --arg i "$i" '.[$i]' images.json)"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a "$ref" -o spdx-json -q > "sbom-$i.spdx.json"
+            cosign attest --yes --type spdxjson --predicate "sbom-$i.spdx.json" "$ref"
+          done
+          for i in gateway door door-classifier; do
+            jq -e '[.packages[].name | ascii_downcase] | (index("pyjwt") != null) and (index("cryptography") != null)' "sbom-$i.spdx.json" > /dev/null               || { echo "::error::the $i SBOM does not list PyJWT and cryptography"; exit 1; }
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-images
+          path: sbom-*.spdx.json
 
   publish-gpu:
     # door-gpu (CUDA torch, several GB) on a runner of its own, so the other images keep their disk room
@@ -72,6 +88,12 @@ jobs:
           ref="$(jq -r '.["door-gpu"]' images.json)"
           docker buildx imagetools create -t "${ref%@*}:$version" "$ref"
           cosign sign --yes "$ref"
+      - name: SBOM, attested (1.1.6)
+        run: |
+          ref="$(jq -r '.["door-gpu"]' images.json)"
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a "$ref" -o spdx-json -q > sbom-door-gpu.spdx.json
+          jq -e '[.packages[].name | ascii_downcase] | (index("pyjwt") != null) and (index("cryptography") != null)' sbom-door-gpu.spdx.json > /dev/null
+          cosign attest --yes --type spdxjson --predicate sbom-door-gpu.spdx.json "$ref"
 
   package:
     # the onedoorai package: built and checked here, with no publishing rights
@@ -96,6 +118,16 @@ jobs:
           python3 -m build --outdir dist .
           python3 -m twine check --strict dist/*
           ls -l dist | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The package's SBOM, with the pinned 1.1.6 dependencies (requirements/cli.txt)
+        run: |
+          python3 -m venv /tmp/sbom && /tmp/sbom/bin/pip install -q --require-hashes -r requirements/cli.txt
+          /tmp/sbom/bin/pip install -q --no-deps dist/*.whl
+          docker run --rm -v /tmp/sbom:/scan:ro anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a dir:/scan -o spdx-json -q > dist-sbom.spdx.json
+          jq -e '[.packages[].name | ascii_downcase] | (index("onedoorai") != null) and (index("pyjwt") != null) and (index("cryptography") != null) and (index("keyring") != null)' dist-sbom.spdx.json > /dev/null
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-package
+          path: dist-sbom.spdx.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: onedoorai

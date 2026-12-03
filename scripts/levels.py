@@ -2,7 +2,8 @@
 
   certified   a live pass for this release (the mark goes with a release whose live test failed or did not run)
   tested      a live pass for some release (the docs show its date and release)
-  community   conformance tests with pretend services only (every adapter here passes them on every change)
+  community   documented and unit-tested against the provider's published behaviour, with no live guarantee
+              (conformance tests with pretend services, which every adapter here passes on every change)
 
 The level is never typed by hand: it follows from the records, and `check` fails when a file says more than its records
 show. Records are added only from a live run's results, by `record`:

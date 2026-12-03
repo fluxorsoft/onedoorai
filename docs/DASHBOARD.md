@@ -79,6 +79,10 @@ by team and filter; the cost of the runs shown), so their answer stays small wit
 adding up 100,000 records in Python took over 3 s); each such query carries the byte cap too. A cost sink without
 `aggregate` is read record by record and added up by the dashboard, as before. Evidence is read 16 documents at a time.
 
+Usage records since 1.1.6 (schema 3) say where each cost came from (`cost_source`: provider, configured or derived;
+[CONTRACT](CONTRACT.md)). The dashboard does not show it in 1.1.6: costs on its pages add up every source alike. A
+derived cost (a vLLM model priced from GPU hours) is an estimate; read `cost_source` in the records themselves.
+
 ## Sign-in
 
 Sign-in happens at the front door, and there are no roles in the open dashboard: everyone signed in sees every page.

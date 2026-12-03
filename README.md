@@ -54,7 +54,9 @@ Since 1.1.5 it also runs on one Linux VM with no Google Cloud project, from the 
 ## Adapters and their levels
 
 Certified: a live pass against the real service for this release. Tested: a live pass for an earlier release only.
-Community: conformance tests with pretend services only. The table is written by `scripts/levels.py table` from
+Community: documented and unit-tested against the provider's published behaviour, with no live guarantee
+(conformance tests with pretend services on every change). A pass says what it was tested against (for example
+`against keycloak-26.4`), and only that is claimed. The table is written by `scripts/levels.py table` from
 `adapters/<kind>/<name>/level.yaml`, and CI fails when it differs from them.
 
 <!-- adapter-levels:start -->
