@@ -135,6 +135,10 @@ Do the first two steps on the day they leave, in this order:
    ```
 
 2. **Disable them at the identity provider.** They can no longer sign in, so the key desk cannot give them a key.
+   An access token issued before the disable is still accepted by the key desk until it expires (the provider's access
+   token lifetime: 5 minutes in Keycloak's default realm), because the key desk checks a token's signature and claims,
+   not the provider, on each request. Doing step 1 first closes that window: a key fetched with such a token is
+   already blocked. Keep people's access tokens short at the provider.
 3. **Remove them from the team file** in a pull request. When it is merged, the key step deletes their keys, their
    secret (Google Cloud) or their members folder copy (open edition).
 4. **Check the audit objects** (`evidence/audit/keydesk-*`) for their last retrievals.
