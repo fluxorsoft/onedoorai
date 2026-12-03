@@ -128,6 +128,8 @@ locals {
     { for k in ["eval_keys"] : k => module.settings.eval_keys[t] if contains(keys(module.settings.eval_keys), t) },
     { for k in ["withdrawn"] : k => try(module.settings.withdrawn[t], []) if module.settings.evals != null },
     { for k in ["follow"] : k => true if module.settings.keys_follow_team },
+    # 1.1.6 (D2): key-desk members' keys last key_desk.key_days (default 7)
+    { for k in ["key_desk_days"] : k => module.settings.key_desk.key_days if module.settings.key_desk != null },
   ) }
 }
 

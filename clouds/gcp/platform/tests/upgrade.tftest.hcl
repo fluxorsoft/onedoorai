@@ -25,8 +25,14 @@ run "upgrade_defaults" {
   command = plan
 
   assert {
-    condition     = jsonencode(module.settings) == jsonencode(jsondecode(file("testdata/upgrade-1.1.5.json")))
-    error_message = "The settings module's outputs for the onboarding settings differ from 1.1.5's (testdata/upgrade-1.1.5.json)."
+    condition     = jsonencode({ for k, v in jsondecode(file("testdata/upgrade-1.1.5.json")) : k => module.settings[k] }) == jsonencode(jsondecode(file("testdata/upgrade-1.1.5.json")))
+    error_message = "A settings module output 1.1.5 had differs from 1.1.5's (testdata/upgrade-1.1.5.json)."
+  }
+
+  # outputs added after 1.1.5: off for 1.1.5 settings
+  assert {
+    condition     = module.settings.key_desk == null
+    error_message = "The key desk must be off for 1.1.5 settings."
   }
 
   assert {

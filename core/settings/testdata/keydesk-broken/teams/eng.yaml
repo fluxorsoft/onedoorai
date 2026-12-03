@@ -1,0 +1,25 @@
+owner: eng-leads@example.com
+project: eng-project
+residency: eu
+models: {code: {model: gemini-3.5-flash, locations: [eu]}}
+budget_monthly_usd: 100
+member_monthly_usd: 30
+members:
+  - {name: Bad_Name, id: x@example.com}
+  - {name: twin-a, identity: {issuer: acme, subject: same}}
+  - {name: twin-b, identity: {issuer: acme, subject: same}}
+  - {name: lost, identity: {issuer: nobody, subject: s}}
+  - {name: doorside, identity: {issuer: door-only, subject: s}}
+  - {name: nobody-known, keydesk: true}
+  - {name: also-agent, identity: {issuer: acme, subject: svc-bot}}
+limits: {rpm: 60, tpm: 100000}
+keys: [1]
+key_days: 30
+app_service_account: llm-app
+safety: strict
+developer_tools: [gemini-cli, codex]
+tool_models: {gemini-3.8-flash: code, gemini-3.5-flash: code}
+capture: {days: 30, readers: ["group:eng-leads@example.com"]}
+tool_servers: {files: [read, list]}
+agents:
+  - {name: bot, identity: {issuer: acme, subject: svc-bot}, models: [code]}

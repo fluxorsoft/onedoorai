@@ -44,12 +44,21 @@ locals {
   adapters_given   = try(local.catalogue.adapters, {})
   adapter_names    = try({ for k, v in local.adapters_given : k => try(tostring(v), tostring(v.name), "") }, {})
 
-  # people with a personal key (the developers' door): a handle from the address names their key and their secret
-  members = { for t, v in local.whole : t => [for m in try(v.members, []) : {
-    id        = try(m.id, "")
-    handle    = substr(trim(replace(lower(split("@", try(m.id, ""))[0]), "/[^a-z0-9]+/", "-"), "-"), 0, 30)
+  # people with a personal key (the developers' door): a handle from the address names their key and their secret.
+  # Since 1.1.6 (D2) a member may also have `name` (the handle), `identity` {issuer: <a catalogue identity_issuers
+  # name>, subject} and `email`, and be on the key desk (`keydesk: true` on the member or the team). New fields appear
+  # only when set, so 1.1.5 members give exactly 1.1.5's output.
+  members = { for t, v in local.whole : t => [for m in try(v.members, []) : merge({
+    id        = try(tostring(m.id), try(tostring(m.email), ""))
+    handle    = can(tostring(m.name)) ? tostring(m.name) : substr(trim(replace(lower(split("@", try(tostring(m.id), try(tostring(m.email), "")))[0]), "/[^a-z0-9]+/", "-"), "-"), 0, 30)
     daily_usd = try(m.daily_usd, null)
-  }] }
+    },
+    can(m.identity.issuer) ? { identity = { issuer = try(tostring(m.identity.issuer), ""), subject = try(tostring(m.identity.subject), "") } } : {},
+    can(tostring(m.email)) ? { email = tostring(m.email) } : {},
+  try(tobool(m.keydesk), try(tobool(v.keydesk), false)) ? { keydesk = true } : {})] }
+  key_desk_days     = try(tonumber(local.catalogue.key_desk.key_days), 7)
+  member_identities = flatten([for t, ms in local.members : [for m in ms : "oidc|${m.identity.issuer}|${m.identity.subject}" if can(m.identity)]])
+  keydesk_on        = anytrue(flatten([for t, ms in local.members : [for m in ms : can(m.keydesk)]]))
 
   # coding tools ask for models by their provider's names; a team maps each name to one of its own models. LiteLLM's team
   # aliases are not limited by the key's model list, so the rules below are what keep a team to its own models.
@@ -375,7 +384,16 @@ locals {
     [for t, v in local.whole : "${t}: limits need rpm and tpm above 0" if !try(v.limits.rpm > 0 && v.limits.tpm > 0, false)],
     [for t, v in local.whole : "${t}: key_days must be between 1 and ${local.catalogue.limits.max_key_days}" if !try(v.key_days >= 1 && v.key_days <= local.catalogue.limits.max_key_days, false)],
     [for t, v in local.whole : "${t}: keys must be one or more different whole numbers" if !try(length(v.keys) > 0 && length(distinct(v.keys)) == length(v.keys) && alltrue([for k in v.keys : k >= 1 && floor(k) == k]), false)],
-    flatten([for t, ms in local.members : [for m in ms : "${t}: a member's id is an email address, not '${m.id}'" if !can(regex("^[^@\\s]+@[^@\\s]+$", m.id))]]),
+    flatten([for t, ms in local.members : [for m in ms : "${t}: a member's id is an email address, not '${m.id}'" if !can(regex("^[^@\\s]+@[^@\\s]+$", m.id)) && !(can(m.identity) && m.id == "")]]),
+    flatten([for t, ms in local.members : [for m in ms : "${t}: member name '${m.handle}' is 2 to 30 lower-case letters, digits and hyphens" if !can(regex("^[a-z][a-z0-9-]{1,29}$", m.handle))]]),
+    flatten([for t, ms in local.members : [for m in ms : "${t}: member '${m.handle}' names issuer '${m.identity.issuer}', which is not in the catalogue's identity_issuers" if can(m.identity) && !contains(keys(local.issuers), try(m.identity.issuer, ""))]]),
+    flatten([for t, ms in local.members : [for m in ms : "${t}: member '${m.handle}' needs a subject in its identity" if can(m.identity) && try(length(m.identity.subject) == 0, true)]]),
+    flatten([for t, ms in local.members : [for m in ms : "${t}: member '${m.handle}' signs in with issuer '${m.identity.issuer}', which has no keydesk_audience" if can(m.identity) && contains(keys(local.issuers), try(m.identity.issuer, "")) && try(local.issuers[m.identity.issuer][0].keydesk_audience, null) == null]]),
+    flatten([for t, ms in local.members : [for i in distinct([for m in ms : "oidc|${m.identity.issuer}|${m.identity.subject}" if can(m.identity)]) : "${t}: identity '${i}' is on two members" if length([for m in ms : 1 if can(m.identity) && "oidc|${try(m.identity.issuer, "")}|${try(m.identity.subject, "")}" == i]) > 1]]),
+    [for i in distinct(local.member_identities) : "identity '${i}' is both a member and an agent: people and agents sign in separately" if contains(local.agent_identities, i)],
+    flatten([for t, ms in local.members : [for m in ms : "${t}: member '${m.handle}' is on the key desk and needs an identity or an email to be matched" if can(m.keydesk) && !can(m.identity) && !can(m.email) && m.id == ""]]),
+    local.key_desk_days >= 1 && local.key_desk_days <= 30 && floor(local.key_desk_days) == local.key_desk_days ? [] : ["catalogue: key_desk.key_days is a whole number of days, 1 to 30"],
+    [for n, es in local.issuers : "catalogue: identity issuer '${n}': single_tenant is refused on a multi-tenant issuer (common, organizations, consumers)" if try(tobool(es[0].single_tenant), false) && can(regex("/(common|organizations|consumers)(/|$)", es[0].issuer))],
     [for t, ms in local.members : "${t}: two members have the same name before the @" if length(distinct([for m in ms : m.handle])) != length(ms)],
     flatten([for t, ms in local.members : [for m in ms : "${t}: ${m.id}'s daily_usd must be above 0 and at most the team's budget" if m.daily_usd != null && !try(m.daily_usd > 0 && m.daily_usd <= local.whole[t].budget_monthly_usd, false)]]),
     [for t, v in local.whole : "${t}: member_monthly_usd must be above 0 and at most the team's budget" if try(v.member_monthly_usd, null) != null && !try(v.member_monthly_usd > 0 && v.member_monthly_usd <= v.budget_monthly_usd, false)],
@@ -461,6 +479,9 @@ output "tool_servers" {
 output "team_provider_tools" { value = { for t, v in local.whole : t => v.provider_tools if length(try(v.provider_tools, [])) > 0 } }
 
 output "agents_on" { value = length(local.agent_identities) > 0 }
+
+# 1.1.6 (D2): the key desk; members on it get keys of key_desk_days (default 7, at most 30)
+output "key_desk" { value = local.keydesk_on ? { key_days = local.key_desk_days } : null }
 
 output "team_safety" { value = { for t, v in local.whole : t => v.safety if try(v.safety, null) != null } }
 

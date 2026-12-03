@@ -134,6 +134,8 @@ output "keys" {
     { for k in ["withdrawn"] : k => try(module.settings.withdrawn[t], []) if module.settings.evals != null },
     # catalogue keys_follow_team: existing keys follow the team file (models given added, taken away removed)
     { for k in ["follow"] : k => true if module.settings.keys_follow_team },
+    # 1.1.6 (D2): key-desk members' keys last key_desk.key_days (default 7)
+    { for k in ["key_desk_days"] : k => module.settings.key_desk.key_days if module.settings.key_desk != null },
   ) }
 }
 

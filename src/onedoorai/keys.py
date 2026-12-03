@@ -52,6 +52,9 @@ import urllib.request
 
 MANAGED = re.compile(r"^[a-z][a-z0-9-]{1,19}-[0-9]+$")  # team-n
 PERSON = re.compile(r"^[a-z][a-z0-9-]{1,19}\.[a-z0-9-]{1,30}$")  # team.handle: a member's own key
+# team.handle.n: a key-desk member's next key (1.1.6, D2): made 2 days before the current one expires, at most two live
+PERSON_NEXT = re.compile(r"^[a-z][a-z0-9-]{1,19}\.[a-z0-9-]{1,30}\.[0-9]{1,6}$")
+RENEW_DAYS = 2
 AGENT = re.compile(r"^[a-z][a-z0-9-]{1,19}~[a-z][a-z0-9-]{1,29}$")  # team~agent: an agent's own key
 # team_role: an eval key. "_" is not in a team's name, is valid in LiteLLM's key alias pattern (when an operator turns
 # that check on; "+" and "~" are not) and in the request filter's characters, so the name cannot mean anything else.
@@ -59,8 +62,53 @@ EVAL = re.compile(r"^[a-z][a-z0-9-]{1,19}_(candidate|judge|redteam|retest)$")
 # any other key (made by hand, or by an agent's step) is never touched here
 
 
-def plan(wanted, existing):
+def person_base(alias):
+    """team.handle for a member's key, whichever generation (team.handle or team.handle.n)."""
+    return alias.rsplit(".", 1)[0] if PERSON_NEXT.match(alias) else alias
+
+
+def _expires(key):
+    """A key's expiry as an aware datetime, or None (no expiry)."""
+    import datetime
+
+    v = key.get("expires")
+    if not v:
+        return None
+    try:
+        t = datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)
+
+
+def desk_steps(team, base, have, now):
+    """A key-desk member's keys (1.1.6, D2): expired ones deleted, live ones kept, the next one made when none is live or
+    the newest expires within RENEW_DAYS, and never more than two live (the oldest deleted first)."""
+    import datetime
+
+    live = {a: k for a, k in have.items() if not (_expires(k) and _expires(k) <= now)}
+    far = datetime.datetime.max.replace(tzinfo=datetime.timezone.utc)
+    order = sorted(live, key=lambda a: (_expires(live[a]) or far, a))
+    steps = [("delete", team, a) for a in sorted(set(have) - set(live))]
+    new = None
+    newest = _expires(live[order[-1]]) if order else None
+    if not order or (newest is not None and newest - now <= datetime.timedelta(days=RENEW_DAYS)):
+        used = [int(a.rsplit(".", 1)[1]) for a in have if PERSON_NEXT.match(a)]
+        new = base if base not in have else f"{base}.{max(used + [0]) + 1}"
+    total = len(order) + (1 if new else 0)
+    drop = order[:max(0, total - 2)]
+    steps += [("keep", team, a) for a in order if a not in drop]
+    steps += [("delete", team, a) for a in drop]
+    if new:
+        steps.append(("create", team, new))
+    return steps
+
+
+def plan(wanted, existing, now=None):
     """What to do. wanted: {team: {"keys": [n], ...}}; existing: {team: {alias: key}}. Returns a list of (action, team, alias)."""
+    import datetime
+
+    now = now or datetime.datetime.now(datetime.timezone.utc)
     steps = []
     for team, w in sorted(wanted.items()):
         have = {a for a in existing.get(team, {}) if MANAGED.match(a) and a.rsplit("-", 1)[0] == team}
@@ -68,11 +116,17 @@ def plan(wanted, existing):
         steps += [("keep", team, a) for a in sorted(want & have)]
         steps += [("create", team, a) for a in sorted(want - have, key=lambda a: int(a.rsplit("-", 1)[1]))]
         steps += [("delete", team, a) for a in sorted(have - want)]
-        people = {a for a in existing.get(team, {}) if PERSON.match(a) and a.split(".", 1)[0] == team}
-        wanted_people = {f"{team}.{m['handle']}" for m in w.get("members") or []}
+        desk = {f"{team}.{m['handle']}" for m in w.get("members") or [] if m.get("keydesk")}
+        people = {a for a in existing.get(team, {}) if PERSON.match(a) and a.split(".", 1)[0] == team and a not in desk}
+        wanted_people = {f"{team}.{m['handle']}" for m in w.get("members") or []} - desk
         steps += [("keep", team, a) for a in sorted(wanted_people & people)]
         steps += [("create", team, a) for a in sorted(wanted_people - people)]
         steps += [("delete", team, a) for a in sorted(people - wanted_people)]
+        generations = {a for a in existing.get(team, {}) if PERSON_NEXT.match(a) and a.split(".", 1)[0] == team}
+        steps += [("delete", team, a) for a in sorted(generations) if person_base(a) not in desk]
+        for base in sorted(desk):
+            have = {a: k for a, k in existing.get(team, {}).items() if a in (base,) or (a in generations and person_base(a) == base)}
+            steps += desk_steps(team, base, have, now)
         agents = {a for a in existing.get(team, {}) if AGENT.match(a) and a.split("~", 1)[0] == team}
         wanted_agents = {f"{team}~{g['name']}": g for g in w.get("agents") or []}
         for a in sorted(set(wanted_agents) & agents):
@@ -305,7 +359,8 @@ def permission(servers, ids):
     return {"mcp_servers": sorted(servers), "mcp_tool_permissions": {ids[s]: sorted(t) for s, t in servers.items() if "*" not in t and s in ids}}
 
 
-def run(wanted, admin, write=write_secret, apply=False, say=print, agents_secret=None, read=read_secret, retire=retire_versions):
+def run(wanted, admin, write=write_secret, apply=False, say=print, agents_secret=None, read=read_secret, retire=retire_versions,
+        desk_copy=None, now=None):
     """Returns how many steps change something. Each step is reported as one JSON line, without any key's value."""
     teams = admin.teams()
     existing = {t: admin.keys(teams[t]["team_id"]) for t in wanted if t in teams}
@@ -321,7 +376,7 @@ def run(wanted, admin, write=write_secret, apply=False, say=print, agents_secret
             admin.set_team_servers(teams[team]["team_id"], permission(w["servers"], ids))
         for g in w.get("agents") or []:
             g["permission"] = permission(g.get("tools") or {}, ids) if g.get("tools") else {"mcp_servers": []}
-    for action, team, alias in plan(wanted, existing):
+    for action, team, alias in plan(wanted, existing, now):
         w, line = wanted[team], {"message": "keys", "team": team, "alias": alias, "action": action}
         if action in ("keep", "stop", "start") and AGENT.match(alias) and apply:  # an agent's tools and cap can change
             agent = next(g for g in w["agents"] if f"{team}~{g['name']}" == alias)
@@ -396,17 +451,25 @@ def run(wanted, admin, write=write_secret, apply=False, say=print, agents_secret
             map_changed = True
         elif action == "create":
             value = "sk-" + secrets.token_urlsafe(36) if w.get("maker", "litellm") == "terraform" else None
-            person = next((m for m in w.get("members") or [] if f"{team}.{m['handle']}" == alias), None)
+            person = next((m for m in w.get("members") or [] if f"{team}.{m['handle']}" == person_base(alias)), None)
             models = usual_models(teams[team].get("models") or w.get("models") or [], w)
             if person:
-                admin.ensure_member(teams[team]["team_id"], person["id"])
-                made = admin.create(teams[team]["team_id"], alias, models, w["days"], value, person["id"], person.get("daily_usd"),
+                # a key-desk member's keys are short-lived (key_desk.key_days, default 7); a member known only by an
+                # OIDC identity is a LiteLLM user named by the key's base name
+                days = w.get("key_desk_days", 7) if person.get("keydesk") else w["days"]
+                user = person["id"] or person_base(alias)
+                admin.ensure_member(teams[team]["team_id"], user)
+                made = admin.create(teams[team]["team_id"], alias, models, days, value, user, person.get("daily_usd"),
                                     w.get("aliases") or None)
+                if person.get("keydesk"):
+                    line["days"] = days
             else:
                 made = admin.create(teams[team]["team_id"], alias, models, w["days"], value)
             try:
                 line["secret_version"] = (write(w["project"], made, "llm-key-" + person["handle"]) if person
                                           else write(w["project"], made))
+                if person and person.get("keydesk") and desk_copy:  # the VM's members folder, read by the key desk
+                    desk_copy(made, team, person["handle"])
             except Exception as e:  # no key that nobody can use
                 admin.delete(alias)
                 line["action"], line["why"] = "create failed: the secret could not be written, the key was deleted", type(e).__name__
@@ -414,8 +477,10 @@ def run(wanted, admin, write=write_secret, apply=False, say=print, agents_secret
             admin.delete(alias)
             if existing[team][alias].get("token") and not AGENT.match(alias):
                 where = (w["project"], "llm-eval-key-" + alias.rsplit("_", 1)[1] if EVAL.match(alias)
-                         else "llm-key-" + alias.split(".", 1)[1] if "." in alias else "llm-gateway-key")
+                         else "llm-key-" + person_base(alias).split(".", 1)[1] if "." in alias else "llm-gateway-key")
                 gone.setdefault(where, set()).add(existing[team][alias]["token"])
+                if desk_copy and "." in alias and not EVAL.match(alias):  # its copy in the VM's members folder too
+                    gone.setdefault(("members", person_base(alias)), set()).add(existing[team][alias]["token"])
             if AGENT.match(alias):
                 agent_map = {i: v for i, v in agent_map.items() if f"{v['team']}~{v['agent']}" != alias}
                 map_changed = True
@@ -531,8 +596,12 @@ def main(argv=None):
         from .core.adapters import load
 
         store = load("key_store", a.key_store)
+        desk = None
+        if a.key_store == "files" and any(m.get("keydesk") for w in wanted.values() for m in w.get("members") or []):
+            def desk(value, team, handle):  # 1.1.6 (D2): the only folder the key desk mounts, read-only
+                return store.write("members", value, f"{team}.{handle}")
         changes = run(wanted, admin, write=store.write, read=store.read, retire=store.retire, apply=a.apply,
-                      agents_secret=os.environ.get("AGENTS_SECRET"))
+                      agents_secret=os.environ.get("AGENTS_SECRET"), desk_copy=desk)
     return 2 if changes and not a.apply else 0
 
 

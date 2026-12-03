@@ -171,7 +171,8 @@ locals {
 }
 
 resource "google_secret_manager_secret_iam_member" "person" {
-  for_each  = google_secret_manager_secret.person
+  # a member known only by an OIDC identity (1.1.6, the key desk) has no Google account to grant
+  for_each  = { for h, s in google_secret_manager_secret.person : h => s if local.member_id[h] != "" }
   project   = var.project
   secret_id = each.value.id
   role      = "roles/secretmanager.secretAccessor"
