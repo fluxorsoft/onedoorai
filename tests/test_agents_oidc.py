@@ -67,6 +67,11 @@ class AgentPathTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.key(sub="ann", email="ann@example.com", email_verified=True)
 
+    def test_an_unknown_issuer_is_refused_as_such_where_there_are_no_google_agents(self):
+        with self.assertRaises(ValueError) as e:
+            self.key(iss="https://unknown-issuer.example.com/realms/acme")
+        self.assertEqual(str(e.exception), "the token's issuer is not an allowed issuer here")
+
     def test_the_keydesk_audience_is_refused_at_the_door(self):
         with self.assertRaises(ValueError):
             self.key(aud="onedoorai-keydesk")

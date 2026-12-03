@@ -80,8 +80,9 @@ class Identities:
         hit = self._seen.get(token)
         if hit and hit[1] > self.now():
             return hit[0]
-        if not self.audience:
-            raise ValueError("Google identity tokens are not accepted here")
+        if not self.audience:  # no Google agents here; with OIDC issuers, the token's issuer is simply not one of them
+            raise ValueError("the token's issuer is not an allowed issuer here" if self.oidc
+                             else "Google identity tokens are not accepted here")
         from google.auth import jwt
 
         try:

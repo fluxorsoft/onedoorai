@@ -19,6 +19,8 @@ x-vllm: &vllm
     - ./keys/platform/vllm-api-key:/run/vllm-key:ro
   # the key goes in vLLM's own VLLM_API_KEY variable, never on the command line (which any local user can list)
   entrypoint: ["sh", "-c", "VLLM_API_KEY=\"$$(cat /run/vllm-key/1)\" && export VLLM_API_KEY && exec vllm serve \"$$VLLM_MODEL\" --served-model-name \"$$VLLM_MODEL\" --host 0.0.0.0 --port 8000 $$VLLM_ARGS"]
+  # vLLM's engine shares memory between its processes: Docker's default /dev/shm (64 MB) is too small to start
+  shm_size: 2gb
   restart: unless-stopped
 
 services:

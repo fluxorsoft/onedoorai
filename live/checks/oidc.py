@@ -131,9 +131,9 @@ def check_wrong_audience():  # S3, and S16: a person's token (the key desk's aud
                 _expect("S16 person's token at the door", door(person_token())[0], {401})])
 
 
-def check_expired():  # S4: a 60 s token, waited out
+def check_expired():  # S4: a 60 s token, waited out past the issuer's clock leeway (LIVE_LEEWAY, 60 s by default)
     t = agent_token("short")
-    wait = max(0, _claims(t)["exp"] - time.time()) + 5
+    wait = max(0, _claims(t)["exp"] - time.time()) + int(os.environ.get("LIVE_LEEWAY", "60")) + 5
     time.sleep(min(wait, 600))
     return _expect("S4 expired", door(t)[0], {401})
 

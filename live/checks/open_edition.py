@@ -88,20 +88,25 @@ def check_ollama():
 
 
 def check_gemini():
-    """A gemini row (the Gemini API) answers through the door; the free tier's 503 and 429 are tried again, slowly."""
+    """A gemini row (the Gemini API) answers through the door; the free tier's 503 and 429 are tried again, slowly.
+    Only Gemini's own answer passes: when Gemini is busy the router answers from the row's fallback (another model) with
+    a 200, which is the router working, not the adapter, so it is tried again too."""
     import time
 
     _, key = team_key(os.environ.get("LIVE_GEMINI_TEAM", "support"))
+    alias = os.environ.get("LIVE_GEMINI_MODEL", "support-chat")
     for attempt in range(5):
-        status, answer = call(key, "Say hello in five words.", max_tokens=100,
-                              model=os.environ.get("LIVE_GEMINI_MODEL", "support-chat"))
-        if status not in (429, 503):
+        status, answer = call(key, "Say hello in five words.", max_tokens=100, model=alias)
+        # the door names the alias when the row answers, and the fallback's own model when the fallback did
+        model = str(answer.get("model") or "")
+        from_gemini = status == 200 and (model == alias or model.startswith("gemini"))
+        if status not in (429, 503) and (status != 200 or from_gemini):
             break
         time.sleep(10 * (attempt + 1))
     usage = answer.get("usage") or {}
     say(adapter="model_provider/gemini", status=status, model=answer.get("model") if status == 200 else None,
-        prompt_tokens=usage.get("prompt_tokens"), completion_tokens=usage.get("completion_tokens"))
-    return status == 200 and (usage.get("completion_tokens") or 0) > 0
+        attempts=attempt + 1, prompt_tokens=usage.get("prompt_tokens"), completion_tokens=usage.get("completion_tokens"))
+    return from_gemini and (usage.get("completion_tokens") or 0) > 0
 
 
 def check_layer(name, question, expected):
