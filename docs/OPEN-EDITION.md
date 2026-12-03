@@ -32,6 +32,7 @@ Models: Gemini through the Gemini API, and local models through Ollama.
 | `door` (profile `standard`) | `ghcr.io/fluxorsoft/onedoorai/door` | the door apps call; rule check and Presidio | 4001 |
 | `door-classifier` (profile `classifier`) | `.../door-classifier` | the same, plus the prompt-injection classifier on the CPU | 4001 |
 | `door-gpu` (profile `gpu`) | `.../door-gpu` | the same, classifier on an NVIDIA GPU (built and published, not tested live on a GPU) | 4001 |
+| `door-developer` (profile `developer`, 1.1.6) | `.../door` | the developers' door: coding tools with a person's own key ([DEVELOPERS](DEVELOPERS.md)); the master key is refused (403) | 4003 |
 | `door-admin` | `.../door` | LiteLLM's admin API, for the jobs only | 4000 |
 | `postgres` | PostgreSQL 16 | LiteLLM's database, and the usage records (the `usage` database, the cost sink's two roles) | none |
 | `seaweedfs` | SeaweedFS 4.56 | write-once evidence (S3 on 8333, inside the Compose network) | none |
@@ -39,7 +40,7 @@ Models: Gemini through the Gemini API, and local models through Ollama.
 | `runner` (profile `jobs`) | `.../runner-open` | the jobs, run with `docker compose run --rm runner ...` | none |
 | `dashboard`, `dashboard-signin` (profile `dashboard`) | `.../dashboard`, oauth2-proxy 7.7.1 | the dashboard, behind OIDC sign-in | 4002 |
 
-Exactly one door runs. Choose it, and the other profiles, with `COMPOSE_PROFILES` in `open/.env`
+Exactly one door for apps runs (the developers' door can run beside it). Choose it, and the other profiles, with `COMPOSE_PROFILES` in `open/.env`
 (`standard,ollama` by default).
 
 How settings become the door's config, with the same rules as the Google Cloud edition (`core/settings`):
@@ -137,6 +138,7 @@ Their lines go to the journal (`journalctl -u onedoorai-jobs`): alert on `"level
 |---|---|---|---|
 | `gemini` | `provider: gemini`, `locations: [global]`, a `price` | `gemini/<model>`, key `os.environ/GEMINI_API_KEY` | the door reads the key from the key store at start |
 | `ollama` | `provider: ollama`, `locations: [local]`, a `price` if you want local calls counted | `ollama_chat/<model>` at `OLLAMA_API_BASE` | no data leaves your machines; the model's licence is yours to accept; name it without `:` |
+| `vllm` (1.1.6) | `provider: vllm`, `endpoint`, `licence`, a `price` (configured or derived) | `hosted_vllm/<served name>` at `<endpoint>/v1` | your own vLLM; example Compose file and the rules in [OWN-MODELS](OWN-MODELS.md) |
 
 The example uses `qwen3-0.6b` (Qwen3 0.6B, Apache-2.0), a small model that runs on a CPU. Failover works as on Google
 Cloud: a team model's `fallback` is another of its models (the example's `support-chat` falls back to its local model).
@@ -157,6 +159,10 @@ reserved through Compose's `deploy.resources.reservations.devices`.
 
 On a CPU, choose `classifier` (slow, every call checked) or `standard` (prompt injection not checked, and said so in
 every record and on the dashboard).
+
+`DOOR_LAYERS_IN_ORDER=1` in the door's environment (1.1.6, off by default) runs the rule check and Presidio first and the
+classifier only when they pass: a request they refuse costs no classifier call. The verdicts are the same either way;
+only the time to a refusal and the classifier's load change.
 
 ## Security
 

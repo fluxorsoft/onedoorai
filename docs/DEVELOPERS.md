@@ -23,6 +23,10 @@ other region starts on demand. `always_on: "all"` keeps one in each region; `"no
 starting on demand makes the first call after a quiet spell wait about a minute (measured: 71 s, of which LiteLLM's own
 start was about 61 s; the next call 1.9 s); `"all"` avoids it for about the price of one more running copy.
 
+In the open edition (1.1.6) add the `developer` profile to `COMPOSE_PROFILES` in `open/.env`: the `door-developer`
+service, the same image and guardrail as the standard door, on `127.0.0.1:4003` behind your TLS proxy. Developer tools
+are given a person's own key only: the developers' door refuses the master key as a caller's key (403).
+
 ## 2. The catalogue lists the tools
 
 Coding tools ask for models by their provider's names, and Gemini CLI chooses some of them itself (it used

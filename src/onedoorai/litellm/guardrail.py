@@ -17,6 +17,10 @@ The layers: DOOR_GUARDRAILS (comma-separated guardrail adapters, default "rules,
 classifier (`qwen3guard-gen` or `prompt-guard-2`; `off`, the default, adds none). A layer that cannot be made stops the
 door at start-up. When the classifier is off, every usage record says `prompt_injection: "off"` (usage.py), and the
 dashboard shows "prompt injection not checked".
+
+DOOR_LAYERS_IN_ORDER=1 (1.1.6, O1; off by default): the rule check and Presidio first, together, and the classifier only
+when they pass, so a request they refuse never costs a classifier call. Verdicts are the same either way (the first
+refusal in layer order, and the classifier comes last); only the time to a refusal and the classifier's load change.
 """
 import asyncio
 import json
@@ -32,6 +36,11 @@ from .text import MAX_TEXT, caller, everything, team_of
 
 UNAVAILABLE = "guardrail_unavailable"
 CLASSIFIERS = ("qwen3guard-gen", "prompt-guard-2")
+
+
+def in_order(environ=os.environ):
+    """DOOR_LAYERS_IN_ORDER=1: the classifier only after the other layers pass (O1)."""
+    return (environ.get("DOOR_LAYERS_IN_ORDER") or "").strip() == "1"
 
 
 def classifier_setting(environ=os.environ):
@@ -88,27 +97,34 @@ class DoorGuardrail(CustomGuardrail):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.layers = layers()
+        self.in_order = in_order()
         from . import text
 
         # what every usage record says: "off", or the classifier's model when a classifier layer runs
         text.PROMPT_INJECTION = next((getattr(g, "model", "on") for g in self.layers if g.name == "classifier"), "off")
         print(json.dumps({"severity": "INFO", "message": "door guardrail layers",
-                          "layers": [g.name for g in self.layers], "prompt_injection": text.PROMPT_INJECTION}), flush=True)
+                          "layers": [g.name for g in self.layers], "prompt_injection": text.PROMPT_INJECTION,
+                          **({"in_order": True} if self.in_order else {})}), flush=True)
         for g in self.layers:
             if getattr(g, "broken", None):
                 print(json.dumps({"severity": "ERROR", "message": "door guardrail self-test failed", "layer": g.name,
                                   "why": g.broken, "effect": "every call is refused (503 guardrail_unavailable)"}), flush=True)
 
     async def check(self, door_text, caller_text, direction, data):
-        """Every layer for this direction, together; the first refusal in layer order, or None."""
+        """Every layer for this direction, together; the first refusal in layer order, or None. In order (O1): the
+        classifier only when the other layers passed."""
         team = team_of(data) or ""
         asked = [g for g in self.layers if direction in getattr(g, "directions", ("request", "response"))]
-        texts = [caller_text if getattr(g, "reads", "door") == "caller" else door_text for g in asked]
-        verdicts = await asyncio.gather(*(guard(g, t, direction=direction, team=team, timeout=getattr(g, "seconds", GUARD_SECONDS))
-                                          if t.strip() else _allowed() for g, t in zip(asked, texts)))
-        for g, v in zip(asked, verdicts):
-            if not (v.allowed and v.complete):
-                return g, v
+        groups = [asked]
+        if getattr(self, "in_order", False):
+            groups = [[g for g in asked if g.name != "classifier"], [g for g in asked if g.name == "classifier"]]
+        for group in groups:
+            texts = [caller_text if getattr(g, "reads", "door") == "caller" else door_text for g in group]
+            verdicts = await asyncio.gather(*(guard(g, t, direction=direction, team=team, timeout=getattr(g, "seconds", GUARD_SECONDS))
+                                              if t.strip() else _allowed() for g, t in zip(group, texts)))
+            for g, v in zip(group, verdicts):
+                if not (v.allowed and v.complete):
+                    return g, v
         return None
 
     def refused(self, found, direction):

@@ -99,6 +99,40 @@ class DoorGuardrailTest(unittest.TestCase):
         self.assertEqual(getattr(e.exception, "type", None), "guardrail_unavailable")
         self.assertIn("(rules: guardrail_unavailable)", e.exception.detail["error"])
 
+    def in_order(self):
+        with mock.patch.dict(os.environ, {"DOOR_LAYERS_IN_ORDER": "1"}):
+            return make([self.rules, self.clf])
+
+    def verdict(self, g, text):
+        try:
+            run(g.async_pre_call_hook(None, None, dict(REQUEST, messages=[{"role": "user", "content": text}]), "completion"))
+            return 200, None
+        except HTTPException as e:
+            return e.status_code, e.detail
+
+    def test_in_order_the_classifier_is_not_asked_after_a_rule_refusal(self):
+        g = self.in_order()
+        self.assertEqual(self.verdict(g, "CARDWORD")[0], 400)
+        self.assertEqual([n for n, *_ in Layer.seen], ["rules"])
+        Layer.seen.clear()
+        self.assertEqual(self.verdict(g, "hello")[0], 200)
+        self.assertEqual([n for n, *_ in Layer.seen], ["rules", "classifier"])
+
+    def test_in_order_a_classifier_that_cannot_be_asked_still_refuses_with_503(self):
+        async def down(text, **kw):
+            raise ConnectionError("down")
+        self.clf.check = down
+        code, detail = self.verdict(self.in_order(), "hello")
+        self.assertEqual(code, 503)
+        self.assertIn("(classifier: guardrail_unavailable)", detail["error"])
+
+    def test_the_same_verdicts_in_order_and_together(self):
+        together, ordered = self.g, self.in_order()
+        self.assertFalse(together.in_order)
+        for text in ("hello", "CARDWORD", "IGNOREWORD", "IGNOREWORD and CARDWORD", "FAILWORD"):
+            with self.subTest(text):
+                self.assertEqual(self.verdict(together, text), self.verdict(ordered, text))
+
     def test_only_a_system_prompt_is_not_given_to_the_classifier(self):
         run(self.g.async_pre_call_hook(None, None, dict(REQUEST, messages=[{"role": "system", "content": SYSTEM}]), "completion"))
         self.assertEqual([n for n, *_ in Layer.seen], ["rules"])

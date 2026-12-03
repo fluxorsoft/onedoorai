@@ -117,6 +117,22 @@ services:
     networks:
       door: {aliases: [door]}
 
+  # the developers' door (profile developer, 1.1.6): coding tools (the Responses and Gemini APIs) with a person's own key,
+  # the same image and guardrail as the standard door; the master key is refused as a caller's key (403)
+  door-developer:
+    <<: *door
+    image: ghcr.io/fluxorsoft/onedoorai/door:1.1.5
+    profiles: [developer]
+    depends_on:
+      postgres: {condition: service_healthy}
+      door-admin: {condition: service_started}
+    environment:
+      <<: *door-env
+      GATEWAY_ROLE: developer
+      GATEWAY_DOOR: developers
+      DOOR_CLASSIFIER: "off"
+    ports: ["127.0.0.1:4003:8080"]
+
   # local models (profile ollama): ollama pull qwen3:0.6b && ollama cp qwen3:0.6b qwen3-0.6b (docker compose exec ollama ...)
   ollama:
     image: ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4

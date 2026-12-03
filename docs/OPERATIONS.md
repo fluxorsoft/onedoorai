@@ -286,6 +286,30 @@ writing the secret, the gateways cannot sign in ("password authentication failed
 apply: both get a new password in the same run. Then restart the gateways (`clouds/gcp/scripts/db_common.sh` has
 `restart_gateways`, or redeploy). The same rotates the password on purpose.
 
+## The database's connections
+
+Every gateway, developers' door and the admin service keeps a pool of connections to Cloud SQL (5 an instance, one worker
+each), and the migration needs 5 more. The plan refuses settings where every instance at its maximum could open more than
+the server allows:
+
+```
+pool x (regions x gateway_maximum + door regions x door maximum + 1) + 5 <= server limit
+```
+
+Two optional settings in `size` (1.1.6), both unset by default and separate:
+
+- `db_max_connections`: Cloud SQL's `max_connections` flag, on the primary and the database copy alike (a copy's value
+  must be at least the primary's). Unset, the tier's own default applies and the check uses `db_connections`. From 14
+  to 262131; a plan warns when it is more than twice Google's default for the tier's memory (each connection uses memory).
+- `db_pool_per_instance`: each instance's pool (LiteLLM's `database_connection_pool_limit`); unset, the image's 5.
+
+**Changing `db_max_connections` restarts Cloud SQL, and its copy**, during the apply: calls that need the database fail
+for the restart (about 35 seconds measured). Every plan where it is set says so, and `scripts/tf.sh` prints "this apply
+restarts Cloud SQL" when a plan changes `database_flags`. Schedule such an apply for a quiet hour.
+
+"About 79 instances a region" in the sizing guide is that guide's assumption (a 400-connection server, 5 connections an
+instance, two regions), not a limit in the code: the check above is the limit.
+
 ## A load test
 
 `CHECKS=chat-load` on a team's check job: real chat calls, whole and streamed, at `LOAD_PER_SECOND` for `LOAD_SECONDS`,

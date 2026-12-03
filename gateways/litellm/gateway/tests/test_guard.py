@@ -449,3 +449,34 @@ class KeysFromFilesTest(unittest.TestCase):
             self.assertEqual(env["GEMINI_API_KEY"], "pretend-new")
             with self.assertRaises(SystemExit):
                 keys_from_files({"GEMINI_API_KEY_SECRET": "platform/missing", "KEY_STORE_DIR": d})
+
+
+class MasterKeyAtTheDevelopersDoorTest(unittest.TestCase):
+    """1.1.6 (O2): developer tools get a person's key only; the master key as a caller's key is refused (403)."""
+
+    def setUp(self):
+        import os
+        from unittest import mock
+
+        self.env = mock.patch.dict(os.environ, {"GATEWAY_ROLE": "developer", "LITELLM_MASTER_KEY": "sk-master-test"})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+
+    def responses(self, **headers):
+        body = {"model": "m", "input": "hello"}
+        return call(body, path="/v1/responses", headers=[(k.encode(), v.encode()) for k, v in headers.items()])[0]
+
+    def test_the_master_key_is_refused_both_ways(self):
+        self.assertEqual(self.responses(authorization="Bearer sk-master-test"), 403)
+        self.assertEqual(self.responses(**{"x-goog-api-key": "sk-master-test"}), 403)
+
+    def test_a_persons_key_passes(self):
+        self.assertEqual(self.responses(authorization="Bearer sk-person"), 200)
+
+    def test_the_apps_door_is_unchanged(self):
+        import os
+
+        os.environ["GATEWAY_ROLE"] = "gateway"
+        self.assertEqual(call(headers=[(b"authorization", b"Bearer sk-master-test")])[0], 200)

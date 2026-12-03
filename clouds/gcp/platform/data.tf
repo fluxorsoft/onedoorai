@@ -48,12 +48,20 @@ resource "google_sql_database_instance" "this" {
     insights_config {
       query_insights_enabled = true
     }
+    dynamic "database_flags" {
+      for_each = var.size.db_max_connections == null ? [] : [var.size.db_max_connections] # 1.1.6 (D10): restarts Cloud SQL
+      content {
+        name  = "max_connections"
+        value = tostring(database_flags.value)
+      }
+    }
   }
   lifecycle {
     precondition {
-      # 5 connections per instance (gateways/litellm/gateway/config.yaml): every gateway at its maximum, the admin service, one migration
-      condition     = 5 * (length(var.regions) * var.size.gateway_maximum + length(local.door_regions) * try(var.developer_door.maximum, 1) + 1) + 5 <= var.size.db_connections
-      error_message = "The gateways can open more connections than the database allows: lower gateway_maximum or raise db_tier and db_connections."
+      # pool (the setting, or the image's 5) x workers (1: --num_workers 1) x (every gateway at its maximum, every door
+      # at its maximum, the admin service) + 5 (one migration) <= the server limit (db_max_connections, or db_connections)
+      condition     = local.db_pool * 1 * (length(var.regions) * var.size.gateway_maximum + length(local.door_regions) * try(var.developer_door.maximum, 1) + 1) + 5 <= local.db_limit
+      error_message = "The gateways can open more connections than the database allows: lower gateway_maximum or db_pool_per_instance, or raise db_max_connections (or db_tier and db_connections)."
     }
   }
   depends_on = [google_kms_crypto_key_iam_member.agents] # your own keys: the service agent may use the key first
@@ -278,6 +286,14 @@ resource "google_sql_database_instance" "replica" {
       psc_config {
         psc_enabled               = true
         allowed_consumer_projects = [var.project]
+      }
+    }
+    dynamic "database_flags" {
+      # PostgreSQL requires a standby's max_connections to be at least the primary's: the copy gets the same value
+      for_each = var.size.db_max_connections == null ? [] : [var.size.db_max_connections]
+      content {
+        name  = "max_connections"
+        value = tostring(database_flags.value)
       }
     }
   }

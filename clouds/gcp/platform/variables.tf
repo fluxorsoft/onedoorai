@@ -180,12 +180,26 @@ variable "size" {
     gateway_memory  = optional(string, "4Gi")
     gateway_minimum = optional(number, 1)
     gateway_maximum = optional(number, 3)
+    # 1.1.6 (D10), both unset by default and separate: the server's max_connections flag (a change RESTARTS Cloud SQL
+    # and its copy), and each instance's pool (GATEWAY_SETTINGS database_connection_pool_limit; unset, the image's 5)
+    db_max_connections   = optional(number)
+    db_pool_per_instance = optional(number)
   })
   default     = {}
   description = "The trial size; the README lists the production one"
   validation {
     condition     = var.size.gateway_minimum >= 1
     error_message = "gateway_minimum must be 1 or more: service health needs a running instance in each region."
+  }
+  validation {
+    # Google's Cloud SQL flags page (read 2026-12-03): max_connections from 14; max_connections + autovacuum_max_workers
+    # (3) + max_worker_processes (8) cannot exceed 262142. The page gives defaults by memory, not a lower ceiling.
+    condition     = var.size.db_max_connections == null || (try(var.size.db_max_connections >= 14 && var.size.db_max_connections <= 262131 && floor(var.size.db_max_connections) == var.size.db_max_connections, false))
+    error_message = "db_max_connections is a whole number from 14 to 262131 (Cloud SQL's limit, with its 11 worker processes)."
+  }
+  validation {
+    condition     = var.size.db_pool_per_instance == null || (try(var.size.db_pool_per_instance >= 1 && var.size.db_pool_per_instance <= 100 && floor(var.size.db_pool_per_instance) == var.size.db_pool_per_instance, false))
+    error_message = "db_pool_per_instance is a whole number from 1 to 100."
   }
 }
 

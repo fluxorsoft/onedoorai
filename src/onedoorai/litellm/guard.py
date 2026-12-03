@@ -214,6 +214,18 @@ def shape(data):
     return None
 
 
+def master_key_given(given, environ=os.environ):
+    """True when the caller's key (Authorization: Bearer, or x-goog-api-key) is the proxy's master key."""
+    import hmac
+
+    master = (environ.get("LITELLM_MASTER_KEY") or "").encode()
+    if not master:
+        return False
+    auth = given.get(b"authorization", b"")
+    offered = [auth[7:] if auth.startswith(b"Bearer ") else auth, given.get(b"x-goog-api-key", b"")]
+    return any(o and hmac.compare_digest(o.strip(), master) for o in offered)
+
+
 class Filter:
     def __init__(self, app):
         self.app = app
@@ -234,6 +246,8 @@ class Filter:
         keep = DEVELOPER_HEADERS if role == "developer" else KEEP_HEADERS
         headers = [(k, v) for k, v in scope["headers"] if k in keep]
         given = dict(scope["headers"])
+        if role == "developer" and master_key_given(given):  # 1.1.6 (O2): a person's key only, never the master key
+            return await refuse(send, 403, "the master key is not a caller's key here: use your own key")
         extra = {}  # what the filter itself tells LiteLLM, for the usage record
         capped = None
 

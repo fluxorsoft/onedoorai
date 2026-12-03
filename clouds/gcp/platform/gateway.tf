@@ -32,11 +32,17 @@ locals {
     { for r in local.door_regions : "developer-${r}" => { role = "developer", region = r, sa = google_service_account.gateway.email } },
   )
   # the platform's switches for LiteLLM's own config, laid over it when the gateway starts (onedoorai.litellm.guard)
+  # general_settings from each switch, merged (1.1.6: the pool, D10); unset switches give the 1.1.5 settings exactly
+  general_settings = merge(
+    var.spend_log_days == null ? {} : { maximum_spend_logs_retention_period = "${var.spend_log_days}d" },
+    length(module.settings.tool_servers) > 0 ? { require_key_mcp_access_defined = true } : {},
+    var.size.db_pool_per_instance == null ? {} : { database_connection_pool_limit = var.size.db_pool_per_instance },
+  )
   gateway_settings = merge(
-    var.spend_log_days == null ? {} : { general_settings = { maximum_spend_logs_retention_period = "${var.spend_log_days}d" } },
+    length(local.general_settings) == 0 ? {} : { general_settings = local.general_settings },
     length(module.settings.capture) == 0 ? {} : { litellm_settings = { callbacks = ["usage.usage", "capture.capture"] } },
     # tool servers: listed here; a key gets none unless granted (the key step grants each agent its own)
-    { for k, v in { mcp_servers = module.settings.tool_servers, general_settings = merge(var.spend_log_days == null ? {} : { maximum_spend_logs_retention_period = "${var.spend_log_days}d" }, { require_key_mcp_access_defined = true }) } : k => v if length(module.settings.tool_servers) > 0 },
+    length(module.settings.tool_servers) > 0 ? { mcp_servers = module.settings.tool_servers } : {},
   )
   environment = {
     for k, s in local.services : k => merge(length(local.gateway_settings) == 0 ? {} : { GATEWAY_SETTINGS = jsonencode(local.gateway_settings) }, s.role == "developer" ? { GATEWAY_DOOR = "developers" } : {}, length(module.settings.tool_servers) > 0 && s.role != "admin" ? merge({ MCP_ON = "1" }, var.check_tool_traffic ? { CHECK_TOOL_TRAFFIC = "1" } : {}) : {}, length(module.settings.team_provider_tools) > 0 && s.role != "admin" ? { PROVIDER_TOOLS = jsonencode(module.settings.team_provider_tools) } : {}, module.settings.agents_on && s.role != "admin" ? { AGENTS_SECRET = "${var.project}/${var.name}-agents", GATEWAY_AUDIENCE = s.role == "developer" ? "https://${local.door_domain}" : "https://${var.domain}" } : {}, s.role != "admin" ? local.jwks_env : {}, length(module.settings.capture) == 0 ? {} : { CAPTURE_TEAMS = jsonencode(keys(module.settings.capture)) }, length(module.settings.team_safety) == 0 ? {} : { ARMOR_TEMPLATES = jsonencode({ for t, n in module.settings.team_safety : t => "${var.name}-${n}" }) }, {

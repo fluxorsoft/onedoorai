@@ -261,7 +261,7 @@ jobs:
       - name: The open edition's Compose file is valid for each door, every port on 127.0.0.1
         run: |
           cd open
-          for p in standard classifier gpu standard,ollama,dashboard,jobs standard,keydesk; do
+          for p in standard classifier gpu standard,ollama,dashboard,jobs standard,keydesk standard,developer; do
             LITELLM_MASTER_KEY=x LITELLM_SALT_KEY=x POSTGRES_PASSWORD=x COMPOSE_PROFILES=$p docker compose config --quiet
           done
           LITELLM_MASTER_KEY=x LITELLM_SALT_KEY=x POSTGRES_PASSWORD=x COMPOSE_PROFILES=standard,ollama,dashboard,jobs             docker compose config --format json | jq -e '[.services[].ports[]?.host_ip] | all(. == "127.0.0.1")'
@@ -275,6 +275,27 @@ jobs:
           jq -e '[.services | to_entries[] | select(.value.networks | has("keydesk")) | .key] | sort == ["keydesk", "seaweedfs"]' kd.json
       - name: Every question and answer through the open guardrail, streams held
         run: DOOR=http://127.0.0.1:8080 python3 gateways/litellm/open/tests/test_open_door.py
+      - name: The layers in order give the same verdicts (O1; 1.1.6)
+        run: |
+          docker run -d --name door-ordered --network host -v "$PWD/gateways/litellm/open/tests/config.yaml:/etc/litellm/config.yaml:ro"             -e LITELLM_MASTER_KEY=sk-test -e DOOR_LAYERS_IN_ORDER=1 door:test --config /etc/litellm/config.yaml --port 8090 --num_workers 1
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8090/health/liveliness > /dev/null && break; sleep 2; done
+          docker logs door-ordered 2>&1 | grep -q '"in_order": true'
+          DOOR=http://127.0.0.1:8090 python3 gateways/litellm/open/tests/test_open_door.py
+          docker rm -f door-ordered > /dev/null
+      - name: The developers' door in the open edition (O2; 1.1.6)
+        run: |
+          cd open
+          LITELLM_MASTER_KEY=x LITELLM_SALT_KEY=x POSTGRES_PASSWORD=x COMPOSE_PROFILES=standard,developer docker compose config --format json             | jq -e '.services["door-developer"] | .environment.GATEWAY_ROLE == "developer" and ([.ports[] | "\(.host_ip):\(.published)"] == ["127.0.0.1:4003"])'
+          cd ..
+          docker run -d --name door-developer --network host -v "$PWD/gateways/litellm/open/tests/config.yaml:/etc/litellm/config.yaml:ro"             -e LITELLM_MASTER_KEY=sk-test -e GATEWAY_ROLE=developer door:test --config /etc/litellm/config.yaml --port 8091 --num_workers 1
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8091/health/liveliness > /dev/null && break; sleep 2; done
+          code() { curl -s -o /dev/null -w '%{http_code}' -H "Content-Type: application/json" "$@"; }
+          # the master key is refused as a caller's key; another key passes the filter to LiteLLM, which has no such key here (401, or 400 with no database)
+          [ "$(code -H 'Authorization: Bearer sk-test' -d '{"model":"pretend","input":"hi"}' http://127.0.0.1:8091/v1/responses)" = 403 ]
+          [ "$(code -H 'x-goog-api-key: sk-test' -d '{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}' http://127.0.0.1:8091/v1beta/models/pretend:generateContent)" = 403 ]
+          c="$(code -H 'Authorization: Bearer sk-person' -d '{"model":"pretend","input":"hi"}' http://127.0.0.1:8091/v1/responses)"; [ "$c" = 400 ] || [ "$c" = 401 ] || { echo "v1/responses: $c"; exit 1; }
+          c="$(code -H 'x-goog-api-key: sk-person' -d '{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}' http://127.0.0.1:8091/v1beta/models/pretend:generateContent)"; [ "$c" = 400 ] || [ "$c" = 401 ] || { echo "v1beta/models/pretend:generateContent: $c"; exit 1; }
+          docker rm -f door-developer > /dev/null
       - name: A pretend vLLM through the open door, its usage record with cost_source (D7, D8; 1.1.6)
         run: DOOR=http://127.0.0.1:8080 DOOR_CONTAINER=door python3 gateways/litellm/open/tests/test_open_door_vllm.py
       - name: The bridge, the layers and the usage record inside the image
