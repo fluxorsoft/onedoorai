@@ -303,8 +303,10 @@ Two optional settings in `size` (1.1.6), both unset by default and separate:
   to 262131; a plan warns when it is more than twice Google's default for the tier's memory (each connection uses memory).
 - `db_pool_per_instance`: each instance's pool (LiteLLM's `database_connection_pool_limit`); unset, the image's 5.
 
-**Changing `db_max_connections` restarts Cloud SQL, and its copy**, during the apply: calls that need the database fail
-for the restart (about 35 seconds measured). Every plan where it is set says so, and `scripts/tf.sh` prints "this apply
+**Changing `db_max_connections` restarts Cloud SQL, and its copy**, during the apply. Measured on the trial size
+(db-g1-small, 1.1.6): the update took 22 seconds and the gateway lost the database for about 3 of them; chat calls every
+3 seconds with a team key all answered (keys and budgets are cached), while anything that must reach the database in
+that moment (a new key, the admin's pages) fails and can be retried. Every plan where it is set says so, and `scripts/tf.sh` prints "this apply
 restarts Cloud SQL" when a plan changes `database_flags`. Schedule such an apply for a quiet hour.
 
 "About 79 instances a region" in the sizing guide is that guide's assumption (a 400-connection server, 5 connections an
