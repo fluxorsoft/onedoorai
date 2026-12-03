@@ -50,7 +50,7 @@ How settings become the door's config, with the same rules as the Google Cloud e
 - It refuses settings the VM cannot serve, and lists every reason:
   - a team without `cloud: vm`;
   - a Vertex AI model;
-  - an agent (agents need a Google identity);
+  - an agent with a Google identity (on the VM agents sign in by OIDC: [IDENTITY](IDENTITY.md));
   - the Google Cloud adapters.
 
 ## Before you start
