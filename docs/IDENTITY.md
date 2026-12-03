@@ -86,7 +86,8 @@ agent_issuers = ["acme"]     # catalogue names with a door_audience; empty (the 
 ```
 
 A job of its own, `<name>-jwks`, runs every hour with Cloud Run's default internet access and no VPC. It fetches only
-these issuers' keys, checks them (signing keys only, public parts only, at most 64 KB), and adds a new version of the
+these issuers' keys, checks them (public parts only, at most 64 KB; encryption keys, `use: enc`, such as the RSA-OAEP
+key a Keycloak realm serves by default, are left out and never published), and adds a new version of the
 secret `<name>-jwks-<issuer>` when they change. A key the provider stops serving stays published for 7 days, so tokens
 signed before a rotation still verify. The gateway and the developers' door read that secret (never the admin service).
 Only the runner's service account can write it, and every change is in Secret Manager's audit log. An alert fires when a

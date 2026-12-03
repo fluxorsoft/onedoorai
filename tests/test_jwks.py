@@ -71,7 +71,9 @@ class RefresherTest(unittest.TestCase):
             "no keys": json.dumps({"keys": []}).encode(),
             "a private part": json.dumps({"keys": [{**good[0], "d": "secret"}]}).encode(),
             "an HMAC key": json.dumps({"keys": [{"kty": "oct", "kid": "h", "k": "c2VjcmV0"}]}).encode(),
-            "an encryption key": json.dumps({"keys": [{**good[0], "use": "enc"}]}).encode(),
+            "an encryption key only": json.dumps({"keys": [{**good[0], "use": "enc"}]}).encode(),
+            "an encryption key with a private part": json.dumps({"keys": good + [{**good[0], "kid": "e", "use": "enc", "d": "x"}]}).encode(),
+            "another use": json.dumps({"keys": [{**good[0], "use": "wrap"}]}).encode(),
             "an alg not allowed": json.dumps({"keys": [{**good[0], "alg": "RS512"}]}).encode(),
             "no kid": json.dumps({"keys": [{k: v for k, v in good[0].items() if k != "kid"}]}).encode(),
             "65 KB": json.dumps({"keys": good, "pad": "x" * 65 * 1024}).encode(),
@@ -82,6 +84,17 @@ class RefresherTest(unittest.TestCase):
                 self.answers = {CERTS: body}
                 code = jw.run([dict(ISSUER)], s, self.get, NOW, say=lambda x, flush=False: lines.append(json.loads(x)))
                 self.assertEqual((code, s.versions, lines[0]["result"]), (1, [], "failed"))
+
+    def test_keycloaks_encryption_key_is_left_out_and_the_signing_key_published(self):
+        # found live (1.1.6, Keycloak 26.4.7): a default realm serves an RSA-OAEP key (use enc) beside its signing key
+        good = self.idp.jwks()["keys"]
+        enc = {**good[0], "kid": "enc-1", "use": "enc", "alg": "RSA-OAEP"}
+        s, lines = Store(), []
+        self.answers = {CERTS: json.dumps({"keys": good + [enc]}).encode()}
+        self.assertEqual(jw.run([dict(ISSUER)], s, self.get, NOW, say=lambda x, flush=False: lines.append(json.loads(x))), 0)
+        published = json.loads(s.versions[-1])["keys"]
+        self.assertEqual([k["kid"] for k in published], [k["kid"] for k in good])
+        self.assertEqual((lines[0]["result"], lines[0]["keys"], lines[0]["skipped_enc"]), ("published", len(good), 1))
 
     def test_a_discovery_naming_another_issuer_or_an_http_jwks_is_refused(self):
         for doc in ({"issuer": "https://evil.example.com", "jwks_uri": CERTS}, {"issuer": ISS, "jwks_uri": "http://idp.example.com/certs"}):

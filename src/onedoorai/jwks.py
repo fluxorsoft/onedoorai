@@ -7,8 +7,9 @@ own Cloud Run job (the runner's image and service account, MODE=jwks, Cloud Run'
   previous published set, and add ONE new version of the secret <prefix><issuer name> when the set changed.
 
 - Only the issuers in JWKS_ISSUERS (the platform's agent_issuers, resolved from the settings at plan time) are fetched.
-- Checked before publishing: JSON with a non-empty `keys` list, at most 64 KB; each key kty RSA or EC, a kid, use absent
-  or "sig", alg absent or one the issuer allows, its public parts, and no private part. Anything else: nothing is
+- Checked before publishing: JSON with a non-empty `keys` list, at most 64 KB; each key kty RSA or EC, a kid, and no
+  private part; each signing key (use absent or "sig") alg absent or one the issuer allows and its public parts. Keys
+  with use "enc" are left out (never published; counted in the log line). Anything else, or no signing key: nothing is
   published and the run fails (the gateway keeps verifying with the last published set).
 - Rotation: a key the issuer stops serving stays published for 7 days after it was last seen (`retired_at`), so tokens
   signed by the old and the new key both verify during a transition.
@@ -55,8 +56,10 @@ def https_get(url):
         return r.read(MAX_BYTES + 1)
 
 
-def check(raw, algorithms=None):
-    """The JWKS's keys, checked; Refused otherwise."""
+def check(raw, algorithms=None, skipped=None):
+    """The JWKS's signing keys, checked; Refused otherwise. Keys with use "enc" (Keycloak serves an RSA-OAEP key beside
+    its signing key by default) are left out, never published, and their kids added to `skipped`; they are still checked
+    for private parts. A set with no signing key left is refused."""
     if len(raw) > MAX_BYTES:
         raise Refused("the JWKS is larger than 64 KB")
     try:
@@ -78,15 +81,22 @@ def check(raw, algorithms=None):
         if k["kid"] in seen:
             raise Refused(f"kid {k['kid']} appears twice")
         seen.add(k["kid"])
-        if k.get("use") not in (None, "sig"):  # an encryption key in a signing set: refused, not skipped
+        if any(p in k for p in PRIVATE):  # any key, an encryption key included
+            raise Refused(f"key {k['kid']} has a private part")
+        if k.get("use") == "enc":  # an encryption key never verifies a token: left out, not published
+            if skipped is not None:
+                skipped.append(k["kid"])
+            continue
+        if k.get("use") not in (None, "sig"):
             raise Refused(f"key {k['kid']}: use {k.get('use')!r} is not sig")
         if k.get("alg") is not None and algorithms and k["alg"] not in algorithms:
             raise Refused(f"key {k['kid']}: alg {k['alg']} is not allowed for this issuer")
-        if any(p in k for p in PRIVATE):
-            raise Refused(f"key {k['kid']} has a private part")
         if not all(isinstance(k.get(p), str) and k.get(p) for p in PUBLIC[kty]):
             raise Refused(f"key {k['kid']} lacks its public parts")
-    return keys
+    signing = [k for k in keys if k.get("use") != "enc"]
+    if not signing:
+        raise Refused("the JWKS has no signing key (use sig or no use)")
+    return signing
 
 
 def discover(settings, get=https_get):
@@ -135,16 +145,17 @@ def _same(a, b):
 def refresh(issuer, store, get=https_get, now=None):
     """One issuer: (result, document). result is published or unchanged; Refused when nothing is published."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    current = check(get(discover(issuer, get)), issuer.get("algorithms"))
+    skipped = []
+    current = check(get(discover(issuer, get)), issuer.get("algorithms"), skipped)
     previous = store.read(issuer["name"])
     previous = json.loads(previous) if previous else None
     keys = merge(current, previous, now)
     if previous and _same(keys, previous.get("keys", [])):
-        return "unchanged", previous
+        return "unchanged", {**previous, "skipped": len(skipped)}
     doc = {"issuer": issuer["issuer"], "keys": keys, "fetched_at": _iso(now)}
     store.write(issuer["name"], json.dumps(doc, sort_keys=True))
     store.prune(issuer["name"], KEEP_VERSIONS)
-    return "published", doc
+    return "published", {**doc, "skipped": len(skipped)}
 
 
 class SecretStore:
@@ -197,6 +208,8 @@ def run(issuers, store, get=https_get, now=None, say=print):
         try:
             result, doc = refresh(issuer, store, get, now)
             line.update(result=result, keys=len(doc["keys"]), fetched_at=doc.get("fetched_at"))
+            if doc.get("skipped"):
+                line["skipped_enc"] = doc["skipped"]  # encryption keys left out
         except (Refused, urllib.error.URLError, OSError, ValueError, KeyError) as e:
             failed += 1
             line.update(severity="ERROR", result="failed", why=str(e)[:300] or type(e).__name__)
