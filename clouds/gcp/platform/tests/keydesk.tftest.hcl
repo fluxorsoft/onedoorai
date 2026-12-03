@@ -84,6 +84,11 @@ run "key_desk_on" {
     error_message = "The key desk may not call the admin service."
   }
   assert {
+    # found live (1.1.6): a member with an email but no Google account (`id`) was granted user:<email> on its secret
+    condition     = jsonencode(module.team["orders"].person_grants) == jsonencode(["user:ann@example.com"])
+    error_message = "Only a member with a Google account (id) is granted its own secret in IAM."
+  }
+  assert {
     condition     = output.keydesk_address == "https://keydesk.${var.domain}"
     error_message = output.keydesk_address
   }

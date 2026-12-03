@@ -55,6 +55,8 @@ locals {
     },
     can(m.identity.issuer) ? { identity = { issuer = try(tostring(m.identity.issuer), ""), subject = try(tostring(m.identity.subject), "") } } : {},
     can(tostring(m.email)) ? { email = tostring(m.email) } : {},
+    # a member without `id` has no Google account: its `id` above is its email, used to match it, never granted in IAM
+    can(tostring(m.id)) ? {} : { google_account = false },
   try(tobool(m.keydesk), try(tobool(v.keydesk), false)) ? { keydesk = true } : {})] }
   key_desk_days     = try(tonumber(local.catalogue.key_desk.key_days), 7)
   member_identities = flatten([for t, ms in local.members : [for m in ms : "oidc|${m.identity.issuer}|${m.identity.subject}" if can(m.identity)]])

@@ -16,7 +16,7 @@ variable "domain" { type = string }
 variable "name" { type = string }
 variable "location" { type = string } # where the team's kept words live: the gateway's primary region, as its own usage record
 variable "members" {
-  type        = list(object({ id = string, handle = string, daily_usd = optional(number), keydesk = optional(bool, false) }))
+  type        = list(object({ id = string, handle = string, daily_usd = optional(number), keydesk = optional(bool, false), google_account = optional(bool, true) }))
   default     = []
   description = "People with a personal key; each gets a secret only they can read"
 }
@@ -174,11 +174,14 @@ resource "google_secret_manager_secret" "person" {
 
 locals {
   member_id = { for m in var.members : m.handle => m.id }
+  # only a member with a Google account (`id`) is granted its own secret; one known by an OIDC identity or an email only
+  # gets its key from the key desk (an email that is not a Google account would also fail the IAM call)
+  google_member = { for m in var.members : m.handle => m.google_account }
 }
 
 resource "google_secret_manager_secret_iam_member" "person" {
   # a member known only by an OIDC identity (1.1.6, the key desk) has no Google account to grant
-  for_each  = { for h, s in google_secret_manager_secret.person : h => s if local.member_id[h] != "" }
+  for_each  = { for h, s in google_secret_manager_secret.person : h => s if local.member_id[h] != "" && local.google_member[h] }
   project   = var.project
   secret_id = each.value.id
   role      = "roles/secretmanager.secretAccessor"
@@ -250,4 +253,5 @@ output "subnet" { value = one(google_compute_subnetwork.app[*].id) }
 output "network" { value = one(google_compute_network.app[*].id) }
 
 # the secrets the key desk may read (1.1.6, D2): for the platform's tests
+output "person_grants" { value = sort([for h, b in google_secret_manager_secret_iam_member.person : b.member]) }
 output "keydesk_secrets" { value = sort([for h, b in google_secret_manager_secret_iam_member.keydesk : "llm-key-${h}"]) }

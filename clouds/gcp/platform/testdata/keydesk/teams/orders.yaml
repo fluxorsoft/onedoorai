@@ -21,3 +21,4 @@ restart: []
 members:
   - {name: dev-one, identity: {issuer: acme, subject: kc-1}, keydesk: true}
   - {id: ann@example.com}
+  - {name: dev-two, email: dev-two@corp.example.com, identity: {issuer: acme, subject: kc-2}}   # no Google account: never granted in IAM
