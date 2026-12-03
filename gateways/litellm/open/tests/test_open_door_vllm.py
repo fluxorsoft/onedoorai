@@ -31,8 +31,9 @@ def records():
             doc = json.loads(line)
         except ValueError:
             continue
-        if isinstance(doc, dict) and "cost_source" in doc and "pretend-vllm" in json.dumps(doc):
-            lines.append(doc)
+        record = doc.get("llm_usage") if isinstance(doc, dict) else None  # {"message": "llm usage", "llm_usage": {...}}
+        if isinstance(record, dict) and record.get("name") == "pretend-vllm":
+            lines.append(record)
     return lines
 
 

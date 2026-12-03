@@ -183,7 +183,30 @@ only the time to a refusal and the classifier's load change.
   objects, is on its own network with the evidence store only, and reads the members folder read-only
   ([KEY-STORE](KEY-STORE.md#open-edition)).
 - **Nothing at start-up.** Presidio's spaCy model and the classifier's model are in the images, so nothing is
-  downloaded when the door starts. The Gemini API and Ollama are the door's only outbound calls.
+  downloaded when the door starts. The door's outbound calls are the model providers in the catalogue (the Gemini API,
+  Ollama, your vLLM) and, with agents by OIDC, the identity provider's discovery and keys.
+
+## Behind a corporate proxy
+
+Off by default (1.1.6). Where calls out go through a proxy, or TLS inspection re-signs them with a corporate CA, name the
+overlay `open/compose.corporate.yaml` in `open/.env`:
+
+```sh
+COMPOSE_FILE=compose.yaml:compose.corporate.yaml
+CA_BUNDLE=/etc/onedoorai/ca-bundle.pem
+HTTPS_PROXY=http://proxy.corp.example.com:3128
+HTTP_PROXY=http://proxy.corp.example.com:3128
+# NO_PROXY=localhost,127.0.0.1,postgres,seaweedfs,door,...   the default lists the stack's own services
+```
+
+- **The bundle replaces the default roots.** Put your corporate CA and the public roots in one PEM file:
+  `cat /etc/ssl/certs/ca-certificates.crt corp-ca.pem | sudo tee /etc/onedoorai/ca-bundle.pem`. Every container that
+  calls out (the doors, the admin service, the runner, the key desk, the dashboard and its sign-in) gets it read-only
+  as `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE`. LiteLLM, httpx, Python's urllib, Inspect's model client and oauth2-proxy
+  read them; a test per client checks that each connects with the bundle and refuses a certificate without it.
+- **The proxy** carries the model providers' calls (Gemini), the identity provider's discovery and keys, and S3 (R2 or
+  another hosted store). Add a vLLM server or an identity provider inside your network to `NO_PROXY`.
+- Without `CA_BUNDLE` set, Compose stops with a message naming it: the overlay never runs with an empty bundle.
 
 ## What it costs
 

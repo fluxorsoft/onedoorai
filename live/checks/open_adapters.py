@@ -9,7 +9,7 @@ cost sink and the files evidence store. Prints one JSON line per check and, last
   LIVE_EVIDENCE_ALIAS    an alias the gate stored a run under in that folder (its evidence is read back)
   LIVE_RELEASE, LIVE_RUN, LIVE_REGION   what the results file says
 
-  python live/test_open_adapters.py [postgres files]   only the named checks (default: both)
+  python live/checks/open_adapters.py [postgres files]   only the named checks (default: both)
 
 Nothing here prints a connection string, a password or a word of a prompt.
 """
@@ -99,7 +99,7 @@ def main(only=()):
         except Exception as e:  # the type and a short message only: never a connection string
             say(adapter=name, error=f"{type(e).__name__}: {str(e)[:200]}")
             ok = False
-        results.append({"kind": kind, "name": name, "test": "live/test_open_adapters.py", "result": "pass" if ok else "fail"})
+        results.append({"kind": kind, "name": name, "test": "live/checks/open_adapters.py", "result": "pass" if ok else "fail"})
     out = {"live": True, "release": os.environ.get("LIVE_RELEASE", "1.1.5"), "date": datetime.date.today().isoformat(),
            "region": os.environ.get("LIVE_REGION", ""), "run": os.environ.get("LIVE_RUN", ""), "adapters": results}
     print("LIVE_RESULTS " + json.dumps(out), flush=True)

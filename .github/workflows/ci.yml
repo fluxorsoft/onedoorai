@@ -136,6 +136,10 @@ jobs:
         run: |
           docker run --rm -e PYTHONPATH=/w/src -v "$PWD:/w" -w /w/tests --entrypoint /app/.venv/bin/python gateway:test             -m unittest -v test_providers 2>&1 | tee providers.txt
           ! grep -q "skipped" providers.txt
+      - name: A custom CA bundle reaches urllib, httpx, LiteLLM and the OpenAI client (G2; 1.1.6)
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w/tests --entrypoint /app/.venv/bin/python gateway:test -m unittest -v test_ca_bundle 2>&1 | tee ca.txt
+          grep -q "^OK" ca.txt && ! grep -q "skipped" ca.txt
       - name: The gateway image can write to the postgres cost sink (psycopg comes with LiteLLM)
         run: docker run --rm -e PYTHONPATH=/w/src -v "$PWD:/w" --entrypoint /app/.venv/bin/python gateway:test -c "import psycopg; from onedoorai.core.adapters import load; load('cost_sink', 'postgres', dsn='postgresql://x')"
       - name: The usage record names the tool
@@ -266,6 +270,11 @@ jobs:
           done
           LITELLM_MASTER_KEY=x LITELLM_SALT_KEY=x POSTGRES_PASSWORD=x COMPOSE_PROFILES=standard,ollama,dashboard,jobs             docker compose config --format json | jq -e '[.services[].ports[]?.host_ip] | all(. == "127.0.0.1")'
           sh -n setup.sh && sh -n postgres/init.sh
+          # behind a corporate proxy (G2, 1.1.6): every container that calls out gets the bundle and the proxy; none without CA_BUNDLE
+          LITELLM_MASTER_KEY=x LITELLM_SALT_KEY=x POSTGRES_PASSWORD=x CA_BUNDLE=/etc/onedoorai/ca.pem HTTPS_PROXY=http://proxy.example.com:3128             COMPOSE_PROFILES=standard,developer,keydesk,dashboard,jobs docker compose -f compose.yaml -f compose.corporate.yaml config --format json             | jq -e '[.services | to_entries[] | select(.key != "postgres" and .key != "seaweedfs") | .value
+                | (.environment.SSL_CERT_FILE == "/etc/onedoorai/ca.pem") and ([.volumes[] | select(.target == "/etc/onedoorai/ca.pem") | .read_only] == [true])] | all'
+          ! LITELLM_MASTER_KEY=x LITELLM_SALT_KEY=x POSTGRES_PASSWORD=x COMPOSE_PROFILES=standard docker compose -f compose.yaml -f compose.corporate.yaml config --quiet 2> ca-err.txt
+          grep -q "set CA_BUNDLE" ca-err.txt
           # the key desk (1.1.6): no master key, database or admin address; not on the door network; members read-only
           LITELLM_MASTER_KEY=x LITELLM_SALT_KEY=x POSTGRES_PASSWORD=x COMPOSE_PROFILES=standard,keydesk docker compose config --format json > kd.json
           jq -e '.services.keydesk | (.environment | keys | map(select(test("MASTER|DATABASE|ADMIN|SALT|POSTGRES"))) | length == 0)

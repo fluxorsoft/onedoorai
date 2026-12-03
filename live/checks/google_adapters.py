@@ -11,7 +11,7 @@ for scripts/levels.py (live/results/<release>.json is written from it by the per
   VERTEX_ACCESS_TOKEN   optional: an access token to call Vertex with, for a run outside Google Cloud; it is given to
                         LiteLLM as its credentials and Application Default Credentials are never looked up
 
-  python live/test_google_adapters.py [model-armor google bigquery gcs vertex]   only the named checks (default: all)
+  python live/checks/google_adapters.py [model-armor google bigquery gcs vertex]   only the named checks (default: all)
 
 Nothing here prints a key, a token or a word of a prompt beyond the fixed test texts.
 """
@@ -166,7 +166,7 @@ def main(only=()):
         except Exception as e:  # the type and message only: no key or token is ever in them
             say(adapter=name, error=f"{type(e).__name__}: {str(e)[:300]}")
             ok = False
-        results.append({"kind": kind, "name": name, "test": "live/test_google_adapters.py", "result": "pass" if ok else "fail"})
+        results.append({"kind": kind, "name": name, "test": "live/checks/google_adapters.py", "result": "pass" if ok else "fail"})
     out = {"live": True, "release": os.environ.get("LIVE_RELEASE", "1.1.5"), "date": datetime.date.today().isoformat(),
            "region": os.environ.get("LIVE_REGION") or os.environ.get("ARMOR_LOCATION"), "run": os.environ.get("LIVE_RUN", ""),
            "adapters": results}

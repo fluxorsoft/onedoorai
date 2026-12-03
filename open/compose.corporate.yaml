@@ -1,0 +1,35 @@
+# Behind a corporate proxy, with TLS inspection (1.1.6, G2): off unless .env names this file, as
+#
+#   COMPOSE_FILE=compose.yaml:compose.corporate.yaml
+#   CA_BUNDLE=/etc/onedoorai/ca-bundle.pem     your corporate CA AND the public roots, in one PEM file (it replaces the
+#                                             default roots: cat /etc/ssl/certs/ca-certificates.crt corp-ca.pem > ...)
+#   HTTPS_PROXY=http://proxy.corp.example.com:3128
+#   HTTP_PROXY=http://proxy.corp.example.com:3128
+#
+# Every container that calls out (the doors, the admin service, the runner, the key desk, the dashboard and its sign-in)
+# gets the bundle read-only at /etc/onedoorai/ca.pem, as SSL_CERT_FILE and REQUESTS_CA_BUNDLE (LiteLLM, httpx, urllib,
+# Inspect and oauth2-proxy read them), and the proxy settings. NO_PROXY keeps the stack's own services off the proxy;
+# add your own (a vLLM server, an identity provider inside the network) to it in .env.
+x-corporate: &corporate
+  environment:
+    SSL_CERT_FILE: /etc/onedoorai/ca.pem
+    REQUESTS_CA_BUNDLE: /etc/onedoorai/ca.pem
+    HTTPS_PROXY: ${HTTPS_PROXY:-}
+    HTTP_PROXY: ${HTTP_PROXY:-}
+    NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,postgres,seaweedfs,door,door-admin,door-developer,keydesk,ollama,vllm,dashboard,dashboard-signin}
+    https_proxy: ${HTTPS_PROXY:-}
+    http_proxy: ${HTTP_PROXY:-}
+    no_proxy: ${NO_PROXY:-localhost,127.0.0.1,postgres,seaweedfs,door,door-admin,door-developer,keydesk,ollama,vllm,dashboard,dashboard-signin}
+  volumes:
+    - ${CA_BUNDLE:?set CA_BUNDLE in .env to your CA bundle (docs/OPEN-EDITION.md, "Behind a corporate proxy")}:/etc/onedoorai/ca.pem:ro
+
+services:
+  door: *corporate
+  door-classifier: *corporate
+  door-gpu: *corporate
+  door-developer: *corporate
+  door-admin: *corporate
+  runner: *corporate
+  keydesk: *corporate
+  dashboard: *corporate
+  dashboard-signin: *corporate

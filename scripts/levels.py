@@ -21,6 +21,15 @@ An adapter's entry may carry its own "run", "date" and "region" (an adapter test
 the file's own are used otherwise. A result already in the level file (same release, run, test and result) is not
 recorded again, so a results file that grows by one adapter can be recorded again without repeating the others.
 A results file without "live": true, a run, a release, or with a result other than pass or fail is refused.
+
+From 1.1.6 (live/run.py, D9): every adapter entry says `mode` (live or simulated) and `edition`; a file with any
+simulated entry is refused whole, as is, from release 1.1.6 on, an entry without `mode` (1.1.3 to 1.1.5 files record
+as before). identity/oidc and model_provider/vllm entries say `against` (the provider and version they were tested
+against, for example keycloak-26.4 or vllm-0.34.0-cpu): refused without it. `against` and `edition` are kept in the
+record, and the table shows `against`.
+
+`check --release` also fails when an adapter that the release relies on is not Certified for it (MUST_BE_CERTIFIED):
+from 1.1.6 the open edition lets agents in by OIDC (D1), so identity/oidc must have that release's live pass.
 """
 import argparse
 import json
@@ -30,6 +39,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 KINDS = ("model_provider", "guardrail", "identity", "cost_sink", "evidence_store", "key_store")
 START, END = "<!-- adapter-levels:start -->", "<!-- adapter-levels:end -->"
+NEEDS_AGAINST = {("identity", "oidc"), ("model_provider", "vllm")}
+MODE_FROM = (1, 1, 6)  # entries without `mode` are refused from this release on
+# adapters a release relies on, from the release that started relying on them: a release is not published without them
+MUST_BE_CERTIFIED = {("identity", "oidc"): (1, 1, 6)}  # the VM lets OIDC agents in (clouds/vm, D1)
+
+
+def version(release):
+    """(1, 1, 6) for "1.1.6" or "v1.1.6"; (0,) when it is not a version."""
+    try:
+        return tuple(int(x) for x in str(release).lstrip("v").split("."))
+    except ValueError:
+        return (0,)
 
 
 def files(root=ROOT):
@@ -63,6 +84,7 @@ def check(release=None, root=ROOT):
     publish workflow passes the tag, so nothing is Certified for a release without its own live pass), else for the
     newest release in its records."""
     problems = []
+    release = str(release).lstrip("v") if release else release  # the publish workflow passes the tag, v1.1.6
     found = {(p.parent.parent.name, p.parent.name) for p in files(root)}
     sys.path.insert(0, str(root / "src"))
     from onedoorai.core.adapters import BUILT_IN
@@ -78,6 +100,9 @@ def check(release=None, root=ROOT):
         want = level(records, for_release)
         if v.get("level") != want:
             problems.append(f"{p.relative_to(root).as_posix()}: says '{v.get('level')}', its records show '{want}' for {for_release}")
+        adapter = (p.parent.parent.name, p.parent.name)
+        if release and adapter in MUST_BE_CERTIFIED and version(release) >= MUST_BE_CERTIFIED[adapter] and want != "certified":
+            problems.append(f"{p.relative_to(root).as_posix()}: release {release} relies on {'/'.join(adapter)}, which has no live pass for it")
     readme = root / "README.md"
     if readme.exists():
         text = readme.read_text(encoding="utf-8")
@@ -98,7 +123,8 @@ def table(root=ROOT):
     for p in sorted(files(root), key=lambda p: (order.get(p.parent.parent.name, 99), p.parent.name)):
         v = read(p)
         passes = [r for r in v.get("records") or [] if r.get("result") == "pass"]
-        last = f"{passes[-1].get('release')} ({passes[-1].get('date')})" if passes else "none"
+        last = (f"{passes[-1].get('release')} ({passes[-1].get('date')}" + (f", against {passes[-1]['against']}" if passes[-1].get("against") else "")
+                + ")") if passes else "none"
         rows.append(f"| {p.parent.parent.name} | `{p.parent.name}` | {str(v.get('level', '')).capitalize()} | {last} |")
     return "\n".join(rows)
 
@@ -116,9 +142,20 @@ def record(results, root=ROOT):
     if results.get("live") is not True or not results.get("run") or not results.get("release"):
         raise ValueError("not a live run's results: live: true, run and release are needed")
     done = []
-    for a in results.get("adapters") or []:
+    entries = results.get("adapters") or []
+    # checked whole before anything is written: a refused file changes no level file
+    for a in entries:
         if a.get("result") not in ("pass", "fail") or a.get("kind") not in KINDS:
             raise ValueError(f"not a result: {a}")
+        if a.get("mode") == "simulated":
+            raise ValueError(f"{a['kind']}/{a.get('name')}: a simulated result is never recorded (pretend services certify nothing)")
+        if a.get("mode") not in (None, "live"):
+            raise ValueError(f"{a['kind']}/{a.get('name')}: mode is live or simulated, not {a.get('mode')!r}")
+        if a.get("mode") is None and version(results["release"]) >= MODE_FROM:
+            raise ValueError(f"{a['kind']}/{a.get('name')}: from 1.1.6 every entry says its mode (live/run.py writes it)")
+        if (a["kind"], a.get("name")) in NEEDS_AGAINST and not a.get("against"):
+            raise ValueError(f"{a['kind']}/{a.get('name')}: says no 'against' (the provider and version it was tested against)")
+    for a in entries:
         path = root / "adapters" / a["kind"] / a["name"] / "level.yaml"
         if not path.exists():
             raise ValueError(f"{path} does not exist")
@@ -126,6 +163,7 @@ def record(results, root=ROOT):
         records = list(v.get("records") or [])
         new = {"release": results["release"], "date": a.get("date") or results.get("date"), "result": a["result"],
                "test": a.get("test"), "region": a.get("region") or results.get("region"), "run": a.get("run") or results["run"]}
+        new.update({k: a[k] for k in ("edition", "against") if a.get(k)})
         if any(all(r.get(k) == new[k] for k in ("release", "run", "test", "result")) for r in records):
             continue  # already recorded from this run
         records.append(new)

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       results:
-        description: "The live run's results file in this repository, for example live/results/1.1.3.json"
+        description: "The live run's results files in this repository, space-separated, for example live/results/1.1.6-google.json live/results/1.1.6-open.json"
         type: string
         required: true
 permissions:
@@ -25,8 +25,13 @@ jobs:
           RESULTS: ${{ inputs.results }}
         run: |
           python3 -m pip install -q pyyaml==6.0.2
-          release="$(jq -r .release "$RESULTS")"
-          python3 scripts/levels.py record --results "$RESULTS"
+          # 1.1.6: one file per edition (live/run.py); every file is recorded before the release is checked
+          release=""
+          for f in $RESULTS; do
+            r="$(jq -r .release "$f")"; [ -z "$release" ] || [ "$r" = "$release" ] || { echo "$f is for $r, not $release"; exit 1; }
+            release="$r"
+            python3 scripts/levels.py record --results "$f"
+          done
           python3 scripts/levels.py check --release "$release"
           git checkout -b "levels/$release-$GITHUB_RUN_ID"
           git add adapters

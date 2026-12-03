@@ -83,5 +83,49 @@ class LevelsTest(unittest.TestCase):
         self.assertIn("says 'certified'", levels.check(root=self.root)[0])
 
 
+    # ---- 1.1.6 (D9, requirement B) ------------------------------------------------------------------------------------
+    def results116(self, **adapter):
+        a = {"kind": "identity", "name": "oidc", "test": "live/checks/oidc.py", "result": "pass", "mode": "live",
+             "edition": "open", "against": "keycloak-26.4", **adapter}
+        return {"live": True, "release": "1.1.6", "date": "2026-12-20", "region": "europe-west2", "run": "live 1.1.6",
+                "adapters": [a]}
+
+    def oidc(self):
+        return levels.read(self.root / "adapters" / "identity" / "oidc" / "level.yaml")
+
+    def test_a_simulated_entry_is_refused_and_nothing_is_written(self):
+        mixed = self.results116()
+        mixed["adapters"] = [dict(mixed["adapters"][0], kind="guardrail", name="model-armor", against=None),
+                             dict(mixed["adapters"][0], mode="simulated")]
+        with self.assertRaises(ValueError) as e:
+            levels.record(mixed, root=self.root)
+        self.assertIn("simulated", str(e.exception))
+        self.assertEqual((self.level()["records"], self.oidc()["records"]), ([], []))  # the live entry was not written either
+
+    def test_from_1_1_6_an_entry_without_mode_is_refused_and_older_files_record_as_before(self):
+        with self.assertRaises(ValueError):
+            levels.record(self.results116(mode=None), root=self.root)
+        levels.record(self.results(), root=self.root)  # 1.1.3, no mode: as before
+        self.assertEqual(self.level()["level"], "certified")
+
+    def test_oidc_and_vllm_need_against(self):
+        for kind, name in (("identity", "oidc"), ("model_provider", "vllm")):
+            with self.subTest(name), self.assertRaises(ValueError):
+                levels.record(self.results116(kind=kind, name=name, against=""), root=self.root)
+
+    def test_oidc_passed_against_keycloak_is_certified_and_the_table_says_against_what(self):
+        levels.record(self.results116(), root=self.root)
+        self.assertEqual(self.oidc()["level"], "certified")
+        self.assertEqual(self.oidc()["records"][-1]["against"], "keycloak-26.4")
+        self.assertIn("| identity | `oidc` | Certified | 1.1.6 (2026-12-20, against keycloak-26.4) |", levels.table(self.root))
+
+    def test_release_1_1_6_needs_oidc_certified(self):
+        problems = levels.check("v1.1.6", root=self.root)
+        self.assertTrue(any("relies on identity/oidc" in p for p in problems), problems)
+        self.assertFalse(any("relies on" in p for p in levels.check("v1.1.5", root=self.root)))
+        levels.record(self.results116(), root=self.root)
+        self.assertFalse(any("relies on" in p for p in levels.check("v1.1.6", root=self.root)))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

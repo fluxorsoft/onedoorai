@@ -5,12 +5,12 @@ by the person running the live test, never typed).
 
 Inside the stack (the runner's image: its key store, its evidence store, the door at http://door:8080):
 
-  docker compose run --rm -v $PWD/../live:/live --entrypoint python runner /live/test_open_edition.py \
+  docker compose run --rm -v $PWD/../live:/live --entrypoint python runner /live/checks/open_edition.py \
       [keys ollama gemini rules presidio classifier s3]
 
 The s3 check alone against another store (for example Cloudflare R2, from any machine with the package):
 
-  R2_ENV_FILE=<file with R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY> python live/test_open_edition.py s3
+  R2_ENV_FILE=<file with R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY> python live/checks/open_edition.py s3
 
   LIVE_TEAM (orders), LIVE_MODEL (orders-local: an ollama row), LIVE_DOOR (http://door:8080/v1)
   LIVE_GEMINI_TEAM (support), LIVE_GEMINI_MODEL (support-chat: a gemini row)    for the gemini check
@@ -170,7 +170,7 @@ if __name__ == "__main__":
         except Exception as e:  # a check that cannot run is a failure, named by its type only
             say(adapter=f"{kind}/{name}", error=type(e).__name__)
             ok = False
-        out.append({"kind": kind, "name": name, "test": "live/test_open_edition.py", "result": "pass" if ok else "fail"})
+        out.append({"kind": kind, "name": name, "test": "live/checks/open_edition.py", "result": "pass" if ok else "fail"})
     print("LIVE_RESULTS " + json.dumps({"live": True, "release": os.environ.get("LIVE_RELEASE", ""),
                                         "date": datetime.date.today().isoformat(),
                                         "region": os.environ.get("LIVE_REGION", ""), "run": os.environ.get("LIVE_RUN", ""),

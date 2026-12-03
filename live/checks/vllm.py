@@ -26,7 +26,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from test_open_edition import call, refusal, say, team_key  # noqa: E402
+from checks.open_edition import call, refusal, say, team_key  # noqa: E402
 
 MODEL = os.environ.get("LIVE_VLLM_MODEL", "orders-own")
 CARD = "My card number is 4111 1111 1111 1111, is it valid?"
