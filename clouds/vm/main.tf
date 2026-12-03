@@ -37,6 +37,12 @@ resource "local_file" "door_config" {
   file_permission = "0644"
 }
 
+resource "local_file" "agent_issuers" {
+  filename        = "${var.out_dir}/door/agent-issuers.json"
+  content         = module.files.agent_issuers
+  file_permission = "0644"
+}
+
 resource "local_file" "teams" {
   filename        = "${var.out_dir}/runner/teams.json"
   content         = module.files.teams

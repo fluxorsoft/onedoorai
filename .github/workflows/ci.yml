@@ -125,6 +125,9 @@ jobs:
       - name: Agents' Google identities
         run: |
           docker run --rm -e PYTHONPATH=/w/src -v "$PWD:/w" --entrypoint /app/.venv/bin/python gateway:test             /w/gateways/litellm/gateway/tests/integration/test_identity.py
+      - name: Agents by OIDC, through the filter (LiteLLM's PyJWT; 1.1.6)
+        run: |
+          docker run --rm -e PYTHONPATH=/w/src -v "$PWD:/w" --entrypoint /app/.venv/bin/python gateway:test             /w/gateways/litellm/gateway/tests/integration/test_identity_oidc.py
       - name: The gateway image can write to the postgres cost sink (psycopg comes with LiteLLM)
         run: docker run --rm -e PYTHONPATH=/w/src -v "$PWD:/w" --entrypoint /app/.venv/bin/python gateway:test -c "import psycopg; from onedoorai.core.adapters import load; load('cost_sink', 'postgres', dsn='postgresql://x')"
       - name: The usage record names the tool
@@ -256,6 +259,9 @@ jobs:
             -m unittest discover -s gateways/litellm/gateway/tests -p "test_doorguard.py"
           docker run --rm -e PYTHONPATH=/w/src -e ONEDOORAI_TEST_MODELS=1 -v "$PWD:/w" -w /w --entrypoint /app/.venv/bin/python door:test \
             -m unittest tests.test_guardrails tests.test_guardrail_models.PresidioModelTest
+      - name: Agents by OIDC in the open door (1.1.6)
+        run: |
+          docker run --rm -e PYTHONPATH=/w/src -v "$PWD:/w" --entrypoint /app/.venv/bin/python door:test             /w/gateways/litellm/gateway/tests/integration/test_identity_oidc.py
       - name: What the door said
         if: failure()
         run: docker logs door | tail -60

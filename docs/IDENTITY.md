@@ -94,5 +94,13 @@ their groups matches. A team file with `groups:` is refused.
 
 ## Stopping an agent
 
-Set `stopped: true` on the agent in its team file. The key step then blocks the agent's key in LiteLLM, and every
-instance of the door refuses it.
+At once, from the runner or by an operator with the admin service:
+
+```sh
+onedoorai agents stop --team payments --agent billing-bot
+```
+
+This blocks the agent's own key in LiteLLM. LiteLLM keeps the block in its database, so every instance of the door
+refuses the key within its key cache time (30 seconds). Then set `stopped: true` on the agent in its team file, in the
+same change window: the key step keeps a stopped agent's key blocked, and the door also refuses an OIDC agent the
+agents' map marks stopped. `onedoorai agents start` undoes the block; remove `stopped` from the team file with it.

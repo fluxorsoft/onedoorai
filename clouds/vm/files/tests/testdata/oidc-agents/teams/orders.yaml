@@ -1,0 +1,14 @@
+# The orders team: a local model only.
+cloud: vm
+owner: orders-leads@example.com
+residency: on-machine
+models:
+  local:
+    model: qwen3-0.6b
+    locations: [local]
+budget_monthly_usd: 10
+limits: {rpm: 60, tpm: 100000}
+keys: [1]
+key_days: 30
+agents:
+  - {name: sorter, identity: {issuer: acme, subject: svc-sorter}, models: [local], daily_usd: 1, rpm: 10}

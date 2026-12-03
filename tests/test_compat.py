@@ -47,6 +47,26 @@ class AgentsMapCompatibilityTest(unittest.TestCase):
         self.assertEqual(seen[0][1].get("Authorization"), "Bearer t")
         self.assertEqual(json.loads(value), MAP_115)
 
+    def test_the_gateway_reads_the_map_through_the_key_store_with_the_1_1_5_request(self):
+        from onedoorai.litellm.identity import Identities
+
+        seen = []
+        secret = _pretend_secret_manager(seen)
+
+        def urlopen(req, timeout=None):
+            if "computeMetadata" in req.full_url:  # the metadata server's token, as 1.1.5 asked for it
+                seen.append((req.full_url, dict(req.header_items())))
+                return _Answer(json.dumps({"access_token": "meta-token", "expires_in": 3600}).encode())
+            return secret(req, timeout)
+        with mock.patch("urllib.request.urlopen", urlopen), mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("KEY_STORE", None)
+            ids = Identities("https://gw.example.com", "example-project/llmgw-agents")
+            self.assertEqual(ids.agents(), MAP_115)
+        urls = [u for u, _ in seen]
+        self.assertTrue(urls[0].endswith("/computeMetadata/v1/instance/service-accounts/default/token"))
+        self.assertEqual(urls[1:], [PATH_115])
+        self.assertEqual(seen[1][1].get("Authorization"), "Bearer meta-token")
+
     def test_a_1_1_5_map_gives_the_same_agent_and_key(self):
         from onedoorai.litellm.identity import Identities
 

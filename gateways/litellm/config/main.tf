@@ -123,7 +123,7 @@ output "keys" {
     models  = local.names[t]
     maker   = module.settings.key_maker
     members = v.members
-    agents  = [for g in v.agents : merge(g, { calls_per_task = g.calls })]
+    agents  = [for g in v.agents : merge(g, { calls_per_task = g.calls }, can(g.models) ? { models = [for m in g.models : "${t}-${m}"] } : {})]
     servers = try(v.tool_servers, {})
     # the tools' names on each person's key too: LiteLLM's Gemini route applies a key's names, not the team's
     aliases = { for n, a in try(v.tool_models, {}) : n => "${t}-${a}" }

@@ -15,6 +15,7 @@ x-door: &door
     postgres: {condition: service_healthy}
   volumes:
     - ./generated/door/config.yaml:/etc/litellm/config.yaml:ro
+    - ./generated/door:/etc/onedoorai/door:ro             # 1.1.6: agent-issuers.json (OIDC agents)
     - ./keys:/srv/keys:ro
   secrets: [usage-writer-dsn]
   environment: &door-env
@@ -26,6 +27,9 @@ x-door: &door
     DISABLE_SCHEMA_UPDATE: "true"
     KEY_STORE_DIR: /srv/keys
     GEMINI_API_KEY_SECRET: platform/gemini-api-key    # the key store's file; never in this file
+    KEY_STORE: files
+    AGENTS_SECRET: platform/agents                    # 1.1.6: the agents' map, written by the key step
+    AGENT_ISSUERS_FILE: /etc/onedoorai/door/agent-issuers.json
     OLLAMA_API_BASE: http://ollama:11434
     COST_SINK: postgres
     COST_SINK_DSN_FILE: /run/secrets/usage-writer-dsn
@@ -132,6 +136,7 @@ services:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
       KEY_STORE: files
       KEY_STORE_DIR: /srv/keys
+      AGENTS_SECRET: platform/agents
       GATE_DOOR: http://door:8080/v1
       GATE_KEYS: files
       GATE_SETTINGS: /srv/repo/${ONEDOORAI_SETTINGS:-settings/open-example}

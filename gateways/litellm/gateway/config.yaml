@@ -31,6 +31,7 @@ general_settings:
   proxy_batch_write_at: 10
   allow_requests_on_db_unavailable: false # a key that cannot be checked is refused
   disable_error_logs: true         # error rows can hold request content
+  user_api_key_cache_ttl: 30       # 1.1.6: a blocked key (a stopped agent) is refused everywhere within 30 s (LiteLLM's default is 60)
 
 guardrails:
   - guardrail_name: model-armor

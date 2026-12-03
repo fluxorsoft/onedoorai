@@ -25,7 +25,7 @@ locals {
   problems = concat(
     [for t, v in local.teams : "${t}: cloud '${v.cloud}': clouds/vm serves teams with cloud: vm" if v.cloud != "vm"],
     distinct([for k, d in local.deployments : "${d.name}: model '${d.model}' has provider '${d.provider}'; the open edition serves ${join(" and ", local.providers)}" if !contains(local.providers, d.provider)]),
-    [for t, v in local.teams : "${t}: agents need a Google identity; they are not available on the VM" if length(v.agents) > 0],
+    flatten([for t, v in local.teams : [for g in v.agents : "${t}: agent '${g.name}' has a Google identity; on the VM agents sign in by OIDC (docs/IDENTITY.md)" if !can(g.oidc)]]),
     contains(["rules", "presidio", "classifier"], local.adapters.guardrail) ? [] : ["catalogue: adapters.guardrail is '${local.adapters.guardrail}'; the open door runs rules, presidio and classifier"],
     contains(["files", "s3"], local.adapters.evidence_store) ? [] : ["catalogue: adapters.evidence_store is '${local.adapters.evidence_store}'; on the VM use s3 or files"],
     local.adapters.key_store == "files" ? [] : ["catalogue: adapters.key_store is '${local.adapters.key_store}'; on the VM use files"],
@@ -88,6 +88,7 @@ locals {
       store_model_in_db                = false
       proxy_batch_write_at             = 10
       allow_requests_on_db_unavailable = false
+      user_api_key_cache_ttl           = 30 # 1.1.6: a blocked key is refused within 30 s (LiteLLM's default is 60)
       disable_error_logs               = true
     }
     guardrails = [{
@@ -119,7 +120,7 @@ locals {
     models  = local.names[t]
     maker   = module.settings.key_maker
     members = v.members
-    agents  = []
+    agents  = [for g in v.agents : merge(g, { calls_per_task = g.calls }, can(g.models) ? { models = [for m in g.models : "${t}-${m}"] } : {}) if can(g.oidc)]
     servers = try(v.tool_servers, {})
     aliases = { for n, a in try(v.tool_models, {}) : n => "${t}-${a}" }
     },
@@ -131,6 +132,12 @@ locals {
 }
 
 output "problems" { value = local.problems }
+
+# 1.1.6 (D1): the issuers whose agents the door accepts (the catalogue's identity_issuers with a door audience); "[]"
+# when there are none, and the door then refuses every identity token
+output "agent_issuers" {
+  value = jsonencode([for e in try(local.catalogue.identity_issuers, []) : e if try(e.door_audience, null) != null])
+}
 
 output "rows" {
   value = local.rows

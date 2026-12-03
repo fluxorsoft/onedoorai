@@ -106,6 +106,16 @@ def usual_models(models, w):
     return out
 
 
+def agent_wanted(w, agent):
+    """The team's wanted entry as an agent's key sees it (1.1.6): with the agent's own `models`, only those of the team's
+    models, so keys_follow_team and withdrawn models act on that list and never widen it. An agent without `models` (a
+    Google agent, as in 1.1.5) gets the team's."""
+    if not agent or agent.get("models") is None:
+        return w
+    own = set(agent["models"])
+    return {**w, "models": [m for m in w.get("models") or [] if m in own]}
+
+
 def key_models(key, w):
     """The model list and metadata an existing team, person or agent key should have now: some of the team's models are
     withdrawn (past their deadline) or served again, and with `follow` (keys_follow_team) the team file gave or took away
@@ -319,6 +329,12 @@ def run(wanted, admin, write=write_secret, apply=False, say=print, agents_secret
             if entry is not None and entry.get("calls_per_task") != agent.get("calls_per_task"):
                 entry["calls_per_task"] = agent.get("calls_per_task")
                 map_changed = True
+            if entry is not None and bool(entry.get("stopped")) != bool(agent.get("stopped")):  # 1.1.6: the door refuses too
+                if agent.get("stopped"):
+                    entry["stopped"] = True
+                else:
+                    entry.pop("stopped", None)
+                map_changed = True
             if (existing[team][alias].get("object_permission") or {}).get("mcp_servers", []) != agent["permission"]["mcp_servers"] or agent["permission"].get("mcp_tool_permissions"):
                 admin.set_key_permission(existing[team][alias]["token"], agent["permission"])
         if action == "keep" and apply and "." in alias and team in teams and                 (existing[team][alias].get("aliases") or {}) != (w.get("aliases") or {}):  # a person's key: the tools' names
@@ -326,7 +342,7 @@ def run(wanted, admin, write=write_secret, apply=False, say=print, agents_secret
             line["aliases"] = "updated"
         if action in ("keep", "stop", "start") and not EVAL.match(alias):  # withdrawn models leave the key and come back;
             # with keys_follow_team the key also follows the team file
-            moved = key_models(existing[team][alias], w)
+            moved = key_models(existing[team][alias], agent_wanted(w, next((g for g in w.get("agents") or [] if f"{team}~{g['name']}" == alias), None)) if AGENT.match(alias) else w)
             if moved == "empty":
                 line["models"] = ("left as they are: the team file leaves this key no model it may call (an empty list "
                                   "would call every model)" if w.get("follow") else
@@ -368,10 +384,15 @@ def run(wanted, admin, write=write_secret, apply=False, say=print, agents_secret
         elif action == "create" and AGENT.match(alias):
             agent = next(g for g in w["agents"] if f"{team}~{g['name']}" == alias)
             value = "sk-" + secrets.token_urlsafe(36) if w.get("maker", "litellm") == "terraform" else None
-            made = admin.create_agent(teams[team]["team_id"], alias, usual_models(teams[team].get("models") or w.get("models") or [], w), w["days"], agent, value)
+            team_models = teams[team].get("models") or w.get("models") or []
+            if agent.get("models") is not None:  # 1.1.6: the agent's own models, within the team's
+                team_models = [m for m in team_models if m in set(agent["models"])]
+            made = admin.create_agent(teams[team]["team_id"], alias, usual_models(team_models, w), w["days"], agent, value)
             if agent.get("stopped"):
                 admin.block(admin.keys(teams[team]["team_id"])[alias]["token"])
             agent_map[agent["identity"]] = {"key": made, "team": team, "agent": agent["name"], "calls_per_task": agent.get("calls_per_task")}
+            if agent.get("stopped"):
+                agent_map[agent["identity"]]["stopped"] = True
             map_changed = True
         elif action == "create":
             value = "sk-" + secrets.token_urlsafe(36) if w.get("maker", "litellm") == "terraform" else None

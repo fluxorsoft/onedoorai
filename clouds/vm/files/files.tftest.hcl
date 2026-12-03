@@ -40,7 +40,7 @@ run "settings_the_vm_cannot_serve_are_refused_with_every_reason" {
   }
   expect_failures = [output.rows, output.litellm_config, output.teams, output.wanted]
   assert {
-    condition = alltrue([for w in ["orders: cloud 'gcp'", "provider 'vertex'", "orders: agents need a Google identity",
+    condition = alltrue([for w in ["orders: cloud 'gcp'", "provider 'vertex'", "has a Google identity; on the VM agents sign in by OIDC",
       "adapters.guardrail is 'model-armor'", "adapters.evidence_store is 'gcs'", "adapters.key_store is 'secret-manager'",
     "adapters.cost_sink is 'bigquery'"] : anytrue([for p in output.problems : strcontains(p, w)])]) && length(output.problems) == 7
     error_message = join("\n", output.problems)
