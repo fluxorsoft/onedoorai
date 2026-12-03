@@ -34,6 +34,24 @@ def is_image(path):
     return any(p == "image" for p in path if isinstance(p, str))
 
 
+def images(value):
+    """Every image reference in a resource's attributes."""
+    if isinstance(value, dict):
+        return [x for k, v in value.items() for x in ([v] if k == "image" and isinstance(v, str) else images(v))]
+    if isinstance(value, list):
+        return [x for v in value for x in images(v)]
+    return []
+
+
+def follows_image(path, after):
+    """The migrate job's run_execution_token is the first 12 characters of its new image's digest (gateway.tf), so the
+    migration runs again on a new image: it passes only when it is exactly that."""
+    if path != ("run_execution_token",):
+        return False
+    token = (after or {}).get("run_execution_token")
+    return bool(token) and any(i.split("@sha256:")[-1][:12] == token for i in images(after) if "@sha256:" in i)
+
+
 def check(plan):
     """(lines, ok)."""
     lines, ok = [], True
@@ -48,7 +66,7 @@ def check(plan):
         c = rc["change"]
         paths = changed_paths(c.get("before"), c.get("after"))
         unknown = [p for p in changed_paths({}, c.get("after_unknown") or {}) if p[0] not in COMPUTED]
-        others = [p for p in paths + unknown if not is_image(p)]
+        others = [p for p in paths + unknown if not is_image(p) and not follows_image(p, c.get("after"))]
         if others:
             ok = False
             lines.append(f"REFUSED {rc['address']}: " + ", ".join(".".join(map(str, p)) for p in others))

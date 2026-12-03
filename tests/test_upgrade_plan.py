@@ -25,6 +25,17 @@ class UpgradePlanTest(unittest.TestCase):
                                                    rc("x.y", ["no-op"], {}, {})]})
         self.assertTrue(ok, lines)
 
+    def test_the_migrate_jobs_token_passes_only_when_it_follows_the_new_image(self):
+        # found live (1.1.6): gateway.tf sets run_execution_token to the first 12 of the gateway image's digest
+        job = {"run_execution_token": "aaaaaaaaaaaa", "template": [{"template": [{"containers": [{"image": "g@sha256:" + "a" * 64}]}]}]}
+        new = {"run_execution_token": "bbbbbbbbbbbb", "template": [{"template": [{"containers": [{"image": "g@sha256:" + "b" * 64}]}]}]}
+        lines, ok = up.check({"resource_changes": [rc("google_cloud_run_v2_job.migrate", ["update"], job, new)]})
+        self.assertTrue(ok, lines)
+        other = {**new, "run_execution_token": "cccccccccccc"}
+        self.assertFalse(up.check({"resource_changes": [rc("google_cloud_run_v2_job.migrate", ["update"], job, other)]})[1])
+        renamed = {**new, "name": "x"}
+        self.assertFalse(up.check({"resource_changes": [rc("google_cloud_run_v2_job.migrate", ["update"], job, renamed)]})[1])
+
     def test_an_env_change_create_or_replace_fails(self):
         after = {**SVC, "template": [{"containers": [{**SVC["template"][0]["containers"][0],
                                                       "env": [{"name": "A", "value": "2"}]}]}]}
