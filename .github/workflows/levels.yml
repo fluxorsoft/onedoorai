@@ -32,11 +32,12 @@ jobs:
             release="$r"
             python3 scripts/levels.py record --results "$f"
           done
+          python3 scripts/levels.py table   # README.md's adapter table from the level files (check compares them)
           python3 scripts/levels.py check --release "$release"
           git checkout -b "levels/$release-$GITHUB_RUN_ID"
-          git add adapters
+          git add adapters README.md
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "Adapter levels: live results for $release"
           git push origin "levels/$release-$GITHUB_RUN_ID"
           gh pr create --base "${GITHUB_REF_NAME}" --title "Adapter levels: live results for $release" \
-            --body "Recorded from $RESULTS by scripts/levels.py (live run: $(jq -r .run "$RESULTS"))."
+            --body "Recorded from $RESULTS by scripts/levels.py (live runs: $(jq -r .run $RESULTS | paste -sd ';' -))."
