@@ -301,6 +301,9 @@ Two optional settings in `size` (1.1.6), both unset by default and separate:
 - `db_max_connections`: Cloud SQL's `max_connections` flag, on the primary and the database copy alike (a copy's value
   must be at least the primary's). Unset, the tier's own default applies and the check uses `db_connections`. From 14
   to 262131; a plan warns when it is more than twice Google's default for the tier's memory (each connection uses memory).
+  Only a value outside 14 to 262131 is refused: Google publishes a default for each tier's memory, not a ceiling, so a
+  larger value is a warning, not a refusal. To refuse above a limit of your own, change the `db_max_connections`
+  validation in `clouds/gcp/platform/variables.tf` and rebuild.
 - `db_pool_per_instance`: each instance's pool (LiteLLM's `database_connection_pool_limit`); unset, the image's 5.
 
 **Changing `db_max_connections` restarts Cloud SQL, and its copy**, during the apply. Measured on the trial size
