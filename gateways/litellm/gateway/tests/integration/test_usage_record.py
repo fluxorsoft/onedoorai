@@ -27,6 +27,48 @@ class RecordTest(unittest.TestCase):
         self.assertEqual((r["tool"], r["tool_server"]), (None, None))
 
 
+class CostSourceTest(unittest.TestCase):
+    """1.1.6 (D8): where cost_usd comes from, on every record (schema 3)."""
+
+    def rec(self, info, ok=True, **p):
+        return usage.record({"standard_logging_object": {"id": "c", "metadata": {}, **p},
+                             "litellm_params": {"model_info": info}}, ok)
+
+    def test_a_vertex_row_without_a_price_is_the_providers_list(self):
+        r = self.rec({"base_model": "gemini-3.5-flash"}, response_cost=0.0012)
+        self.assertEqual((r["schema"], r["cost_source"], r["cost_usd"]), (3, "provider", 0.0012))
+        self.assertNotIn("cost_basis", r)
+
+    def test_a_row_with_the_catalogues_price_is_configured(self):
+        r = self.rec({"base_model": "gemini/gemini-3.5-flash", "input_cost_per_token": 3e-07, "output_cost_per_token": 2.5e-06})
+        self.assertEqual(r["cost_source"], "configured")
+
+    def test_an_ollama_row_without_a_price_is_configured_at_zero_and_says_so(self):
+        r = self.rec({"base_model": "ollama_chat/qwen3-0.6b", "input_cost_per_token": 0, "output_cost_per_token": 0,
+                      "cost_basis": "no price set"}, response_cost=0.0)
+        self.assertEqual((r["cost_source"], r["cost_basis"], r["cost_usd"]), ("configured", "no price set", 0.0))
+
+    def test_a_vllm_row_priced_from_gpu_hours_is_derived_with_its_basis_and_location(self):
+        basis = {"gpu_hour_usd": 0.35, "tokens_per_hour": 700000, "estimated_on": "2026-12-03"}
+        r = self.rec({"base_model": "hosted_vllm/Qwen/Qwen3-0.6B", "input_cost_per_token": 5e-07, "output_cost_per_token": 5e-07,
+                      "cost_basis": basis, "location": "on-prem-eu"}, response_cost=0.0005, prompt_tokens=600, completion_tokens=400)
+        self.assertEqual((r["cost_source"], r["cost_basis"], r["location"], r["cost_usd"]), ("derived", basis, "on-prem-eu", 0.0005))
+
+    def test_the_model_info_from_the_calls_metadata_counts_too(self):
+        r = usage.record({"standard_logging_object": {"id": "c", "metadata": {}},
+                          "litellm_params": {"metadata": {"model_info": {"input_cost_per_token": 0}}}}, True)
+        self.assertEqual(r["cost_source"], "configured")
+
+    def test_no_model_called_no_cost_source(self):
+        r = usage.failed_record({"litellm_call_id": "x", "metadata": {"user_api_key_team_alias": "t"}}, Exception("401"))
+        self.assertIsNone(r["cost_source"])
+        self.assertEqual(r["schema"], 3)
+
+    def test_a_failure_after_the_model_was_chosen_keeps_its_source(self):
+        r = usage.failed_record({"litellm_call_id": "x", "metadata": {"model_info": {"base_model": "gemini-3.5-flash"}}}, Upstream429())
+        self.assertEqual(r["cost_source"], "provider")
+
+
 class CloudTest(unittest.TestCase):
     def tearDown(self):
         os.environ.pop("GATEWAY_CLOUD", None)

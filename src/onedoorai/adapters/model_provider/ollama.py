@@ -46,6 +46,8 @@ class Ollama:
         params = {"model": f"ollama_chat/{model}", "api_base": BASE, "timeout": timeout, "stream_timeout": timeout,
                   "input_cost_per_token": inp, "output_cost_per_token": out}
         info = {"base_model": f"ollama_chat/{model}", "input_cost_per_token": inp, "output_cost_per_token": out}
+        if not (self._model(model) or {}).get("price"):
+            info["cost_basis"] = "no price set"  # 1.1.6 (D8): cost_source configured, at 0
         for k, n in (("context_length", "max_input_tokens"), ("output_tokens", "max_output_tokens")):
             if entry.get(k):
                 info[n] = entry[k]

@@ -63,6 +63,7 @@ Community: conformance tests with pretend services only. The table is written by
 | model_provider | `gemini` | Certified | 1.1.5 (2026-12-02) |
 | model_provider | `ollama` | Certified | 1.1.5 (2026-12-02) |
 | model_provider | `vertex` | Certified | 1.1.5 (2026-12-02) |
+| model_provider | `vllm` | Community | none |
 | guardrail | `classifier` | Certified | 1.1.5 (2026-12-02) |
 | guardrail | `model-armor` | Certified | 1.1.5 (2026-12-02) |
 | guardrail | `presidio` | Certified | 1.1.5 (2026-12-02) |

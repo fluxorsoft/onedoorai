@@ -1,0 +1,8 @@
+# An open-edition model in a Google settings folder: refused with the 1.1.5 message (bedrock is refused by the settings)
+schema: 3
+key_maker: litellm
+models:
+  qwen3-0.6b: {provider: ollama, locations: [local], review_by: "2027-06-01"}
+residency:
+  here: {locations: [local]}
+limits: {max_monthly_usd: 100, max_key_days: 90}

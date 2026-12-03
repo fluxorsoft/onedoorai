@@ -24,6 +24,8 @@ def main(argv=None):
     sub.add_parser("login", help="your own key from the key desk, through your identity provider, kept in your keychain",
                    add_help=False)
     sub.add_parser("run", help="run a tool with your key in its environment only: onedoorai run -- <tool>", add_help=False)
+    sub.add_parser("doctor", help="check what the door depends on: each vLLM endpoint answers and serves its model",
+                   add_help=False)
     sub.add_parser("jwks", help="publish allow-listed issuers' signing keys for the Google gateway (run by its own job)",
                    add_help=False)
     sub.add_parser("gate", help="run the catalogue's eval suites through the door; evidence, summaries (onedoorai[inspect])",
@@ -64,6 +66,9 @@ def main(argv=None):
     if argv[:1] == ["run"]:
         from .login import run
         return run(argv[1:])
+    if argv[:1] == ["doctor"]:
+        from .doctor import main as doctor
+        return doctor(argv[1:])
     if argv[:1] == ["jwks"]:
         from .jwks import main as jwks
         return jwks(argv[1:])

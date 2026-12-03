@@ -49,6 +49,7 @@ onedoorai = "onedoorai.inspect._registry"
 vertex = "onedoorai.adapters.model_provider.vertex:Vertex"
 gemini = "onedoorai.adapters.model_provider.gemini:Gemini"
 ollama = "onedoorai.adapters.model_provider.ollama:Ollama"
+vllm = "onedoorai.adapters.model_provider.vllm:Vllm"
 
 [project.entry-points."onedoorai.guardrail"]
 model-armor = "onedoorai.adapters.guardrail.model_armor:ModelArmor"

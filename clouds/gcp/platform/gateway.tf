@@ -51,12 +51,12 @@ locals {
     })
   }
   secret_environment = {
-    for k, s in local.services : k => {
+    for k, s in local.services : k => merge({
       DATABASE_URL       = google_secret_manager_secret_version.database_url.id
       LITELLM_MASTER_KEY = google_secret_manager_secret_version.master_key.id
       LITELLM_SALT_KEY   = google_secret_manager_secret_version.salt_key.id
       REDIS_PASSWORD     = google_secret_manager_secret_version.redis[s.region].id
-    }
+    }, s.role != "admin" ? local.own_model_keys : {}) # 1.1.6 (D6): own_models.tf
   }
 }
 
@@ -382,6 +382,13 @@ resource "google_cloud_run_v2_job" "runner" {
       containers {
         dynamic "env" {
           for_each = module.settings.agents_on ? { AGENTS_SECRET = "${var.project}/${var.name}-agents" } : {}
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+        dynamic "env" {
+          for_each = local.own_models_runner_env # own_model_endpoints: only then (own_models.tf)
           content {
             name  = env.key
             value = env.value

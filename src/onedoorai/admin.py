@@ -39,11 +39,33 @@ def identity():
         return cache["token"]
 
 
+def model_info_moved(body):
+    """1.1.6 (D6): the Terraform provider sends no free model_info, so a vllm row carries its own (licence, location,
+    cost_basis, its price) as litellm_params.onedoorai_model_info; it is moved into model_info here, on the way to
+    LiteLLM, so it never reaches the model. Any other body is returned unchanged, byte for byte."""
+    if b"onedoorai_model_info" not in (body or b""):
+        return body
+    try:
+        doc = json.loads(body)
+    except ValueError:
+        return body
+    params = doc.get("litellm_params") if isinstance(doc, dict) else None
+    if not isinstance(params, dict) or "onedoorai_model_info" not in params:
+        return body
+    extra = params.pop("onedoorai_model_info")
+    if isinstance(extra, str):
+        extra = json.loads(extra)
+    doc["model_info"] = {**(doc.get("model_info") or {}), **extra}
+    return json.dumps(doc).encode()
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1" # keeps connections open: a browser opens fewer
 
     def forward(self):
         body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        if self.command in ("POST", "PUT", "PATCH"):
+            body = model_info_moved(body)
         headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
         headers["X-Serverless-Authorization"] = "Bearer " + identity()
         headers["Accept-Encoding"] = "identity"

@@ -253,6 +253,28 @@ variable "agent_issuers" {
   description = "Agents by OIDC (1.1.6): names of the catalogue's identity_issuers (with a door_audience) whose agents the gateway accepts. Their keys are published hourly by the <name>-jwks job"
 }
 
+variable "own_model_endpoints" {
+  type = list(object({
+    name             = string
+    url              = string                # https://host[:port] of the customer's vLLM, at a private address
+    insecure_private = optional(bool, false) # http:// allowed, for a private address only
+    key_env          = optional(string)      # VLLM_API_KEY or VLLM_API_KEY_<NAME>, as the catalogue's key_env
+    key_secret       = optional(string)      # a secret in this project holding vLLM's --api-key
+  }))
+  default     = []
+  description = "Own models (1.1.6): the customer's vLLM servers the gateways may call, at private addresses only (docs/OWN-MODELS.md). Empty: vllm rows are refused, as in 1.1.5"
+  validation {
+    condition     = alltrue([for e in var.own_model_endpoints : can(regex("^VLLM_API_KEY(_[A-Z0-9]+)?$", e.key_env)) if e.key_env != null])
+    error_message = "own_model_endpoints: key_env is VLLM_API_KEY or VLLM_API_KEY_<NAME>."
+  }
+}
+
+variable "private_dns_suffixes" {
+  type        = list(string)
+  default     = []
+  description = "Own models (1.1.6): DNS names served only by a private Cloud DNS zone on the platform's network; an endpoint under one counts as private"
+}
+
 variable "key_desk" {
   type = object({
     domain        = optional(string)    # default: keydesk.<domain>

@@ -309,6 +309,11 @@ class Gate:
             inspect_version = None
         when = now().isoformat(timespec="seconds")
         failure = "quality_threshold" if status == "failed" else None
+        # 1.1.6 (D7, D8): a vLLM model's licence, and a derived price said to be an estimate (only when set)
+        entry = ((getattr(self.settings, "catalogue", None) or {}).get("models") or {}).get(subject.model) or {}
+        model_facts = {"licence": entry["licence"]} if entry.get("licence") else {}
+        if isinstance(entry.get("price"), dict) and "gpu_hour_usd" in entry["price"]:
+            model_facts["cost_note"] = "derived from GPU hours and an estimate of tokens per hour: an estimate, never a bill"
         doc = {
             "format": 1, "uri": base + "evidence.json", "subject": subject.name, "alias": subject.door_alias, "model": subject.model,
             "provider_model": subject.provider_model, "door": self.door,
@@ -316,7 +321,7 @@ class Gate:
             "gateway_version": __version__, "litellm_version": self.litellm_version,
             "inspect_version": inspect_version, "guardrail": self.guardrail, "judge": judge,
             "keys": {"model": f"{team}_{subject.role}", "judge": f"{team}_judge"},  # names, never values
-            **self.provenance(subject), "when": when, "status": status, "failure_category": failure,
+            **self.provenance(subject), **model_facts, "when": when, "status": status, "failure_category": failure,
             "why": why if status not in evidence.VERDICTS else None,
             "tasks": subject.tasks,  # a part of the suites only (no summary), or null
             # null: the calls were made but had no price (the catalogue names none for the model); never a made-up 0

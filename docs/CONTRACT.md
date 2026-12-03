@@ -107,21 +107,26 @@ One line per call, `message: "llm usage"`, field `llm_usage`. Never the question
 
 | Field | Since | Meaning |
 |---|---|---|
-| `schema` | 2 | the record's version |
+| `schema` | 2 | the record's version: 3 since 1.1.6 (`cost_source`, `cost_basis` added; every version 2 field keeps its name, type and meaning) |
 | `cloud`, `gateway`, `door` | 2 | where it ran: the deployment's `GATEWAY_CLOUD` (`gcp` when not set; `local` in `local/compose.yaml`), `litellm`, and `apps` or `developers` |
 | `task` | 2 | the task id from `X-Task-Id`, when given; never used for access |
 | `agent`, `acting_for` | 2 | the agent that called, and the person it acted for (from a signed token only) |
 | `tool`, `tool_server` | 2 | for a tool-server call: the tool and its server |
 | `call_id`, `ok` | 1 | the call, and whether it succeeded |
 | `team`, `key`, `name`, `model` | 1 | who, with which key, which of the team's models, which provider model |
-| `project`, `location` | 1 | where the model ran and was billed |
+| `project`, `location` | 1 | where the model ran and was billed; for a `vllm` row (1.1.6), `location` is the catalogue's residency label |
 | `input_tokens`, `output_tokens`, `cost_usd`, `seconds` | 1 | what it took |
+| `cost_source` | 3 (1.1.6) | where `cost_usd` comes from: `provider` (the provider's published price, LiteLLM's price list, applied to the provider's reported tokens), `configured` (the catalogue's own token `price`; an Ollama or vLLM model with no price is `configured` at 0 with `cost_basis: "no price set"`), `derived` (a vLLM model's GPU-hour price divided by the operator's estimate of tokens per hour: an estimate, never a bill); null where no model was called (refused at the key or before the call) |
+| `cost_basis` | 3 (1.1.6) | only when there is one: for `derived`, `{gpu_hour_usd, tokens_per_hour, estimated_on}`; or `"no price set"` |
 | `error`, `error_code` | 1 | why it failed |
 | `filters` | 2 (1.1.3) | for a guardrail's refusal: what the refusal named (the matched filters, such as `sdp` or `rai.dangerous`, or why the check did not count; on the open edition since 1.1.5 the open guardrail's, such as `card_number`, `CREDIT_CARD` or `prompt_injection`); otherwise null, and null for `guardrail_unavailable` (no filter ran). Never the words |
 | `prompt_injection` | 2 (1.1.5) | only on the open edition's door: `off` when its prompt-injection classifier is off, else the classifier's model (`qwen3guard-gen`, `prompt-guard-2`). Not in the Google Cloud edition's records |
 | `usage_known`, `usage_from`, `usage_estimate` | 2 (1.1.4) | only on the record of a streamed answer the guardrail refused: whether its tokens and cost are known, and from where: `provider` (the provider's own counts, thinking tokens included: the door asks for them with `stream_options.include_usage` on every streamed chat, and takes that chunk out of the answer of a caller who did not ask for it) or, only when no counts arrived, `tokenizer` with `usage_estimate: true` (counted from the held answer with LiteLLM's local tokenizer, after the refusal went: it cannot count what never reached the stream as words, such as a model's thinking); `usage_known: false` with zeros when neither could count them |
 
-A reader of version 1 ignores the newer fields.
+A reader of version 1 ignores the newer fields, and a reader of version 2 ignores the version 3 fields. In BigQuery the log
+sink adds the new columns itself: the first record that carries one can reach Cloud Logging before BigQuery has the
+column (the README's known issues); the BigQuery reader reads only the columns the table has. Postgres keeps the whole
+record as jsonb.
 
 Where the records go (since 1.1.4): the line on stdout, as always (Cloud Logging copies it to BigQuery on the Google
 Cloud edition); and, where the deployment sets `COST_SINK` to another cost sink (`postgres`), also that sink, with the

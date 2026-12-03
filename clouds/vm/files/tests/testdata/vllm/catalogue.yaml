@@ -1,0 +1,33 @@
+# vLLM models on the VM (1.1.6, D7, D8): a derived price, a configured price, no price, a key and a served name.
+schema: 3
+key_maker: litellm
+adapters: {guardrail: rules, cost_sink: postgres, evidence_store: s3, key_store: files}
+models:
+  qwen3-vllm:
+    provider: vllm
+    review_by: "2027-06-01"
+    endpoint: "http://vllm:8000"
+    served_name: Qwen/Qwen3-0.6B
+    licence: Apache-2.0
+    locations: [on-prem-eu]
+    price: {gpu_hour_usd: 0.35, tokens_per_hour: 700000, estimated_on: "2026-12-03", basis: "a load test of 200 chat turns on one L4"}
+    context_length: 32768
+  priced-vllm:
+    provider: vllm
+    review_by: "2027-06-01"
+    endpoint: "https://vllm.internal.example.com/"
+    licence: other:the-model-licence
+    key_env: VLLM_API_KEY_PRICED
+    locations: [on-prem-eu]
+    price: {input: 0.1, output: 0.2}
+    timeout_seconds: 60
+  free-vllm:
+    provider: vllm
+    review_by: "2027-06-01"
+    endpoint: "https://vllm.internal.example.com"
+    licence: MIT
+    locations: [on-prem-eu]
+residency:
+  on-prem:
+    locations: [on-prem-eu]
+limits: {max_monthly_usd: 100, max_key_days: 90}

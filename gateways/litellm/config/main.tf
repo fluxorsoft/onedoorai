@@ -20,6 +20,30 @@ variable "admin_url" {
   default = "http://127.0.0.1:9000" # onedoorai admin (src/onedoorai/admin.py)
 }
 
+# 1.1.6 (D6): the customer's own vLLM servers this platform may call, at private addresses only (docs/OWN-MODELS.md).
+# Empty (the default): a vllm row is refused, as in 1.1.5. Given by the platform's own_model_endpoints.
+variable "own_model_endpoints" {
+  type = list(object({
+    name             = string
+    url              = string
+    insecure_private = optional(bool, false) # http:// allowed, for a private address only
+    key_env          = optional(string)      # the gateway's variable holding vLLM's --api-key (from key_secret)
+  }))
+  default = []
+}
+
+variable "vpc_ranges" {
+  description = "The platform network's subnet ranges: an address in one is private, as is RFC 1918's."
+  type        = list(string)
+  default     = []
+}
+
+variable "private_dns_suffixes" {
+  description = "Names served only by a private Cloud DNS zone on the platform's network (for example models.corp.example.com)."
+  type        = list(string)
+  default     = []
+}
+
 variable "master_key" {
   type      = string
   sensitive = true
@@ -42,26 +66,73 @@ locals {
   # LiteLLM reads a team's empty model list as every model: a team whose every model is past its deadline (settings
   # schema 3) keeps the names of its withdrawn models, none of which is deployed, so it can call nothing
   team_models = { for t, n in local.names : t => length(n) > 0 ? n : try(module.settings.withdrawn[t], n) }
+
+  # 1.1.6 (D6): a vllm row only at a listed endpoint whose host is private. An IPv4 address is private in RFC 1918 or the
+  # network's ranges (as integers: no cidrcontains in Terraform); a name is private under .internal or a listed suffix.
+  vllm      = module.settings.vllm_models
+  endpoints = { for e in var.own_model_endpoints : trimsuffix(e.url, "/") => e }
+  ranges = [for r in concat(["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"], var.vpc_ranges) : {
+    base = sum([for i, o in split(".", cidrhost(r, 0)) : tonumber(o) * pow(256, 3 - i)])
+    size = pow(2, 32 - tonumber(split("/", r)[1]))
+  }]
+  endpoint_problems = { for u, e in local.endpoints : u => compact([
+    can(regex("^https?://[^/:[:space:]]+(:[0-9]+)?$", u)) ? "" : "${e.name}: url is scheme://host[:port], nothing after it",
+    !can(regex("^https?://", u)) || startswith(u, "https://") || e.insecure_private ? "" : "${e.name}: http:// needs insecure_private = true (and a private address)",
+    can(regex("^https?://([^/:]+)", u)) && (
+      can(regex("^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$", try(regex("^https?://([^/:]+)", u)[0], ""))) ? anytrue([for r in local.ranges : (
+        sum([for i, o in split(".", regex("^https?://([^/:]+)", u)[0]) : tonumber(o) * pow(256, 3 - i)]) >= r.base &&
+        sum([for i, o in split(".", regex("^https?://([^/:]+)", u)[0]) : tonumber(o) * pow(256, 3 - i)]) < r.base + r.size
+      )]) : anytrue([for x in concat([".internal"], var.private_dns_suffixes) : endswith(lower(regex("^https?://([^/:]+)", u)[0]), lower(startswith(x, ".") ? x : ".${x}"))])
+    ) ? "" : "${e.name}: ${u} is not a private address (RFC 1918, the network's ranges, .internal, or a private_dns_suffixes name); public endpoints are refused",
+  ]) }
 }
 
 resource "litellm_model" "this" {
   for_each            = module.settings.deployments
   model_name          = each.value.name
-  custom_llm_provider = "vertex_ai"
-  base_model          = each.value.model
-  vertex_project      = each.value.project
-  vertex_location     = each.value.location
+  custom_llm_provider = each.value.provider == "vllm" ? "hosted_vllm" : "vertex_ai"
+  base_model          = each.value.provider == "vllm" ? local.vllm[each.value.model].served : each.value.model
+  vertex_project      = each.value.provider == "vllm" ? null : each.value.project
+  vertex_location     = each.value.provider == "vllm" ? null : each.value.location
+  model_api_base      = each.value.provider == "vllm" ? "${local.vllm[each.value.model].endpoint}/v1" : null
   mode                = "chat"
-  additional_litellm_params = {
+  # a vllm row (1.1.6, D6): its price per token, its key by reference (os.environ/, never the value), and its model_info
+  # (licence, location, cost_basis), which the admin step moves out of litellm_params (onedoorai.admin)
+  additional_litellm_params = each.value.provider != "vllm" ? {
     order          = tostring(each.value.order)
     timeout        = tostring(each.value.timeout)
     stream_timeout = tostring(each.value.timeout)
-  }
+    } : merge({
+      order                 = tostring(each.value.order)
+      timeout               = local.vllm[each.value.model].timeout
+      stream_timeout        = local.vllm[each.value.model].timeout
+      input_cost_per_token  = format("%.12g", local.vllm[each.value.model].input)
+      output_cost_per_token = format("%.12g", local.vllm[each.value.model].output)
+      onedoorai_model_info = jsonencode(merge({
+        licence               = local.vllm[each.value.model].licence
+        location              = each.value.location
+        input_cost_per_token  = local.vllm[each.value.model].input
+        output_cost_per_token = local.vllm[each.value.model].output
+      }, local.vllm[each.value.model].basis == "null" ? {} : { cost_basis = jsondecode(local.vllm[each.value.model].basis) }))
+  }, local.vllm[each.value.model].key_env == null ? {} : { api_key = "os.environ/${local.vllm[each.value.model].key_env}" })
   lifecycle {
-    # since 1.1.5 the settings may name the open edition's providers (gemini, ollama): those rows are made by clouds/vm
+    # since 1.1.5 the settings may name the open edition's providers (gemini, ollama): those rows are made by clouds/vm.
+    # 1.1.6 (D6): vllm rows too, at a private endpoint the platform lists (own_model_endpoints)
     precondition {
-      condition     = try(each.value.provider, "vertex") == "vertex"
+      condition     = contains(["vertex", "vllm"], try(each.value.provider, "vertex"))
       error_message = "${each.value.name}: model '${each.value.model}' has provider '${try(each.value.provider, "vertex")}'; the Google Cloud edition serves vertex models (the open edition's are written by clouds/vm)"
+    }
+    precondition {
+      condition     = each.value.provider != "vllm" || contains(keys(local.endpoints), try(local.vllm[each.value.model].endpoint, ""))
+      error_message = "${each.value.name}: model '${each.value.model}' is a vllm model at ${try(local.vllm[each.value.model].endpoint, "?")}, which is not in the platform's own_model_endpoints; on Google Cloud vLLM is called at a listed private endpoint only (docs/OWN-MODELS.md)"
+    }
+    precondition {
+      condition     = each.value.provider != "vllm" || length(try(local.endpoint_problems[local.vllm[each.value.model].endpoint], [])) == 0
+      error_message = "${each.value.name}: ${join("; ", try(local.endpoint_problems[local.vllm[each.value.model].endpoint], []))}"
+    }
+    precondition {
+      condition     = each.value.provider != "vllm" || try(local.vllm[each.value.model].key_env, null) == try(local.endpoints[local.vllm[each.value.model].endpoint].key_env, null)
+      error_message = "${each.value.name}: the catalogue's key_env and the platform's own_model_endpoints key_env for this endpoint differ: the gateway has the key under the platform's name"
     }
   }
 }

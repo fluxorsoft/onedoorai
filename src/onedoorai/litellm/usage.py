@@ -184,6 +184,30 @@ def provider_model(group):
         return None
 
 
+def model_info(kwargs, p=None):
+    """The chosen deployment's model_info: LiteLLM 1.110.3 puts it in litellm_params and in the call's metadata."""
+    lp = kwargs.get("litellm_params") or {}
+    for where in (lp.get("model_info"), (lp.get("metadata") or {}).get("model_info"), ((p or {}).get("metadata") or {}).get("model_info")):
+        if isinstance(where, dict) and where:
+            return where
+    return {}
+
+
+def cost_source(info, called):
+    """(cost_source, cost_basis), 1.1.6 (D8). derived: the row's model_info has a cost_basis from GPU hours (vllm only; an
+    estimate, never a bill); configured: the row has its own token price (the catalogue's price; an Ollama or vLLM row
+    without one is configured at 0 with cost_basis "no price set"); provider: LiteLLM's price list for the provider's
+    reported tokens. None where no model was called."""
+    if not called:
+        return None, None
+    basis = info.get("cost_basis")
+    if isinstance(basis, dict):
+        return "derived", basis
+    if "input_cost_per_token" in info:
+        return "configured", basis
+    return "provider", None
+
+
 def record(kwargs, ok):
     p = kwargs.get("standard_logging_object") or {}
     filt = told(kwargs)
@@ -193,8 +217,11 @@ def record(kwargs, ok):
     error = p.get("error_information") or {}
     # a tool call (MCP): LiteLLM 1.110 keeps it in the logging object's metadata
     tool = meta.get("mcp_tool_call_metadata") or p.get("mcp_tool_call_metadata") or kwargs.get("mcp_tool_call_metadata") or {}
+    info = model_info(kwargs, p)
+    called = bool(ok or info or base or p.get("prompt_tokens") or p.get("completion_tokens"))
+    source, basis = cost_source(info, called)
     return {
-        "schema": 2,
+        "schema": 3,  # 3 since 1.1.6 (cost_source, cost_basis); every schema 2 field unchanged
         "cloud": os.environ.get("GATEWAY_CLOUD") or "gcp",  # where it runs, set by the deployment (local in Compose)
         "gateway": "litellm",
         "door": os.environ.get("GATEWAY_DOOR", "apps"),
@@ -210,10 +237,12 @@ def record(kwargs, ok):
         "name": p.get("model_group"),
         "model": p.get("model"),
         "project": where.group(1) if where else None,
-        "location": where.group(2) if where else None,
+        "location": where.group(2) if where else info.get("location"),  # a vLLM row's residency label
         "input_tokens": p.get("prompt_tokens"),
         "output_tokens": p.get("completion_tokens"),
         "cost_usd": p.get("response_cost"),
+        "cost_source": source,
+        **({"cost_basis": basis} if basis is not None else {}),
         "seconds": p.get("response_time"),
         "error": error.get("error_class"),
         "error_code": str(error.get("error_code") or "") or None,
@@ -233,10 +262,11 @@ def prompt_injection():
 def failed_record(request_data, exception):
     """The record of a call that failed upstream, from what the proxy hands its failure hook. LiteLLM has taken its
     logging object out of request_data by then, and lifted the standard logging object into it, when it had one."""
-    kwargs = {"standard_logging_object": request_data.get("standard_logging_object") or {},
-              "litellm_params": {"proxy_server_request": request_data.get("proxy_server_request") or {}}}
-    line = record(kwargs, False)
     meta = request_data.get("metadata") or request_data.get("litellm_metadata") or {}
+    kwargs = {"standard_logging_object": request_data.get("standard_logging_object") or {},
+              "litellm_params": {"proxy_server_request": request_data.get("proxy_server_request") or {},
+                                 "metadata": {"model_info": meta.get("model_info")} if meta.get("model_info") else {}}}
+    line = record(kwargs, False)
     name = line["name"] or meta.get("model_group") or request_data.get("model")
     line.update({  # what the standard logging object did not have, from the proxy's own request data
         "call_id": line["call_id"] or request_data.get("litellm_call_id"),

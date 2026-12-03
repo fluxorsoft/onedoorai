@@ -1,0 +1,54 @@
+# Your own model on vLLM beside the open door (docs/OWN-MODELS.md). An example, in no default profile: OneDoorAI never
+# hosts vLLM; you own the machine, vLLM, the weights, capacity and performance. vLLM 0.34.0, pinned by digest.
+#
+#   docker compose -f compose.yaml -f examples/vllm/compose.vllm.yaml --profile vllm-cpu up -d vllm-cpu
+#   (or --profile vllm-gpu: an NVIDIA GPU with the container toolkit)
+#
+# The catalogue then names it (settings/<yours>/catalogue.yaml):
+#   qwen3-vllm: {provider: vllm, endpoint: "http://vllm:8000", served_name: Qwen/Qwen3-0.6B, licence: Apache-2.0,
+#                key_env: VLLM_API_KEY, locations: [local], review_by: "2027-06-01"}
+#
+# vLLM is started with an API key: the key is in the key store (keys/platform/vllm-api-key/1, as the Gemini key is,
+# docs/KEY-STORE.md), read by the door as VLLM_API_KEY and by vLLM from the same file. It never appears in this file.
+# vLLM listens on the door's network only: no port on the host.
+x-vllm: &vllm
+  networks:
+    door: {aliases: [vllm]}
+  volumes:
+    - vllm-cache:/root/.cache/huggingface
+    - ./keys/platform/vllm-api-key:/run/vllm-key:ro
+  # the key goes in vLLM's own VLLM_API_KEY variable, never on the command line (which any local user can list)
+  entrypoint: ["sh", "-c", "VLLM_API_KEY=\"$$(cat /run/vllm-key/1)\" && export VLLM_API_KEY && exec vllm serve \"$$VLLM_MODEL\" --served-model-name \"$$VLLM_MODEL\" --host 0.0.0.0 --port 8000 $$VLLM_ARGS"]
+  restart: unless-stopped
+
+services:
+  vllm-cpu:
+    <<: *vllm
+    image: vllm/vllm-openai-cpu:v0.34.0@sha256:1640fdc27ae499572f611ffd4dc55e0b07ce97608f33566d5834c98671b115d4
+    profiles: [vllm-cpu]
+    environment:
+      VLLM_MODEL: ${VLLM_MODEL:-Qwen/Qwen3-0.6B}
+      VLLM_ARGS: ${VLLM_ARGS:---max-model-len 4096 --reasoning-parser qwen3}   # the parser matches the model
+      VLLM_CPU_KVCACHE_SPACE: "2"          # GiB for the KV cache: size it to the machine
+  vllm-gpu:
+    <<: *vllm
+    image: vllm/vllm-openai:v0.34.0@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1
+    profiles: [vllm-gpu]
+    environment:
+      VLLM_MODEL: ${VLLM_MODEL:-Qwen/Qwen3-0.6B}
+      VLLM_ARGS: ${VLLM_ARGS:---max-model-len 8192 --gpu-memory-utilization 0.85 --reasoning-parser qwen3}
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+
+  # the door reads the same key (only when a catalogue row names key_env: VLLM_API_KEY)
+  door:
+    environment: {VLLM_API_KEY_SECRET: platform/vllm-api-key}
+  door-classifier:
+    environment: {VLLM_API_KEY_SECRET: platform/vllm-api-key}
+  door-gpu:
+    environment: {VLLM_API_KEY_SECRET: platform/vllm-api-key}
+
+volumes:
+  vllm-cache: {}

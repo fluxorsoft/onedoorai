@@ -555,7 +555,9 @@ def keys_from_files(environ=os.environ, needed=None):
     in the environment. One that is needed and named but cannot be read stops the door (no key, no calls). Returns the
     names set."""
     done = []
-    for name in FILE_KEYS:
+    # 1.1.6: a vLLM endpoint's key, by the name its catalogue row gives (key_env: VLLM_API_KEY or VLLM_API_KEY_<NAME>)
+    names = list(FILE_KEYS) + sorted(n for n in (needed or ()) if re.match(r"^VLLM_API_KEY(_[A-Z0-9]+)?$", n))
+    for name in names:
         if environ.get(name) or (needed is not None and name not in needed):
             continue
         value = None

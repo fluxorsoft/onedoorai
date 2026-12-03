@@ -1,0 +1,11 @@
+cloud: vm
+owner: orders-leads@example.com
+residency: on-prem
+models:
+  derived: {model: qwen3-vllm, locations: [on-prem-eu]}
+  priced: {model: priced-vllm, locations: [on-prem-eu]}
+  free: {model: free-vllm, locations: [on-prem-eu]}
+budget_monthly_usd: 10
+limits: {rpm: 60, tpm: 100000}
+keys: [1]
+key_days: 30

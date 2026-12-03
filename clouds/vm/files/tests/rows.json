@@ -1,11 +1,11 @@
 [
  {"model_name": "orders-local",
   "litellm_params": {"model": "ollama_chat/qwen3-0.6b", "api_base": "os.environ/OLLAMA_API_BASE", "timeout": "120", "stream_timeout": "120", "input_cost_per_token": 0, "output_cost_per_token": 0},
-  "model_info": {"base_model": "ollama_chat/qwen3-0.6b", "input_cost_per_token": 0, "output_cost_per_token": 0}},
+  "model_info": {"base_model": "ollama_chat/qwen3-0.6b", "input_cost_per_token": 0, "output_cost_per_token": 0, "cost_basis": "no price set"}},
  {"model_name": "support-chat",
   "litellm_params": {"model": "gemini/gemini-3.5-flash", "api_key": "os.environ/GEMINI_API_KEY", "timeout": "45", "stream_timeout": "45", "input_cost_per_token": 3e-07, "output_cost_per_token": 2.5e-06},
   "model_info": {"base_model": "gemini/gemini-3.5-flash", "input_cost_per_token": 3e-07, "output_cost_per_token": 2.5e-06}},
  {"model_name": "support-local",
   "litellm_params": {"model": "ollama_chat/qwen3-0.6b", "api_base": "os.environ/OLLAMA_API_BASE", "timeout": "120", "stream_timeout": "120", "input_cost_per_token": 0, "output_cost_per_token": 0},
-  "model_info": {"base_model": "ollama_chat/qwen3-0.6b", "input_cost_per_token": 0, "output_cost_per_token": 0}}
+  "model_info": {"base_model": "ollama_chat/qwen3-0.6b", "input_cost_per_token": 0, "output_cost_per_token": 0, "cost_basis": "no price set"}}
 ]

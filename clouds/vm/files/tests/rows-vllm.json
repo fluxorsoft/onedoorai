@@ -1,0 +1,11 @@
+[
+ {"model_name": "orders-derived",
+  "litellm_params": {"model": "hosted_vllm/Qwen/Qwen3-0.6B", "api_base": "http://vllm:8000/v1", "timeout": "120", "stream_timeout": "120", "input_cost_per_token": 5e-07, "output_cost_per_token": 5e-07},
+  "model_info": {"base_model": "hosted_vllm/Qwen/Qwen3-0.6B", "licence": "Apache-2.0", "input_cost_per_token": 5e-07, "output_cost_per_token": 5e-07, "cost_basis": {"gpu_hour_usd": 0.35, "tokens_per_hour": 700000, "estimated_on": "2026-12-03"}, "max_input_tokens": 32768, "location": "on-prem-eu"}},
+ {"model_name": "orders-free",
+  "litellm_params": {"model": "hosted_vllm/free-vllm", "api_base": "https://vllm.internal.example.com/v1", "timeout": "120", "stream_timeout": "120", "input_cost_per_token": 0.0, "output_cost_per_token": 0.0},
+  "model_info": {"base_model": "hosted_vllm/free-vllm", "licence": "MIT", "input_cost_per_token": 0.0, "output_cost_per_token": 0.0, "cost_basis": "no price set", "location": "on-prem-eu"}},
+ {"model_name": "orders-priced",
+  "litellm_params": {"model": "hosted_vllm/priced-vllm", "api_base": "https://vllm.internal.example.com/v1", "timeout": "60", "stream_timeout": "60", "api_key": "os.environ/VLLM_API_KEY_PRICED", "input_cost_per_token": 1e-07, "output_cost_per_token": 2e-07},
+  "model_info": {"base_model": "hosted_vllm/priced-vllm", "licence": "other:the-model-licence", "input_cost_per_token": 1e-07, "output_cost_per_token": 2e-07, "location": "on-prem-eu"}}
+]

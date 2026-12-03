@@ -20,7 +20,19 @@ locals {
   teams       = module.settings.teams
   deployments = module.settings.deployments
   adapters    = module.settings.adapters
-  providers   = ["gemini", "ollama"]
+  providers   = ["gemini", "ollama", "vllm"]
+
+  # 1.1.6 (D7, D8): a vLLM model's price per token: derived from GPU hours (one blended price, an estimate), configured
+  # ({input, output} per million tokens), or 0 with "no price set" (as an Ollama model without a price)
+  vllm_price = { for m, c in local.catalogue.models : m => can(c.price.gpu_hour_usd) ? {
+    input  = tonumber(format("%.12g", c.price.gpu_hour_usd / c.price.tokens_per_hour))
+    output = tonumber(format("%.12g", c.price.gpu_hour_usd / c.price.tokens_per_hour))
+    basis  = jsonencode({ gpu_hour_usd = c.price.gpu_hour_usd, tokens_per_hour = c.price.tokens_per_hour, estimated_on = tostring(c.price.estimated_on) })
+    } : can(c.price.input) ? {
+    input  = tonumber(format("%.12g", c.price.input / 1000000))
+    output = tonumber(format("%.12g", c.price.output / 1000000))
+    basis  = "null"
+  } : { input = 0, output = 0, basis = jsonencode("no price set") } if try(c.provider, "") == "vllm" }
 
   problems = concat(
     [for t, v in local.teams : "${t}: cloud '${v.cloud}': clouds/vm serves teams with cloud: vm" if v.cloud != "vm"],
@@ -42,6 +54,25 @@ locals {
       can(local.catalogue.models[d.model].price.input) ? { input_cost_per_token = tonumber(format("%.12g", local.catalogue.models[d.model].price.input / 1000000)), output_cost_per_token = tonumber(format("%.12g", local.catalogue.models[d.model].price.output / 1000000)) } : {},
       can(local.catalogue.models[d.model].context_length) ? { max_input_tokens = local.catalogue.models[d.model].context_length } : {},
     can(local.catalogue.models[d.model].output_tokens) ? { max_output_tokens = local.catalogue.models[d.model].output_tokens } : {})
+    }) : d.provider == "vllm" ? jsonencode({
+    model_name = d.name
+    litellm_params = merge({
+      model                 = "hosted_vllm/${try(local.catalogue.models[d.model].served_name, d.model)}"
+      api_base              = "${trimsuffix(local.catalogue.models[d.model].endpoint, "/")}/v1"
+      timeout               = tostring(try(local.catalogue.models[d.model].timeout_seconds, 120))
+      stream_timeout        = tostring(try(local.catalogue.models[d.model].timeout_seconds, 120))
+      input_cost_per_token  = local.vllm_price[d.model].input
+      output_cost_per_token = local.vllm_price[d.model].output
+    }, can(local.catalogue.models[d.model].key_env) ? { api_key = "os.environ/${local.catalogue.models[d.model].key_env}" } : {})
+    model_info = merge({
+      base_model            = "hosted_vllm/${try(local.catalogue.models[d.model].served_name, d.model)}"
+      licence               = local.catalogue.models[d.model].licence
+      input_cost_per_token  = local.vllm_price[d.model].input
+      output_cost_per_token = local.vllm_price[d.model].output
+      location              = d.location
+      }, local.vllm_price[d.model].basis == "null" ? {} : { cost_basis = jsondecode(local.vllm_price[d.model].basis) },
+      can(local.catalogue.models[d.model].context_length) ? { max_input_tokens = local.catalogue.models[d.model].context_length } : {},
+    can(local.catalogue.models[d.model].output_tokens) ? { max_output_tokens = local.catalogue.models[d.model].output_tokens } : {})
     }) : jsonencode({
     model_name = d.name
     litellm_params = {
@@ -56,7 +87,7 @@ locals {
       base_model            = "ollama_chat/${d.model}"
       input_cost_per_token  = try(tonumber(format("%.12g", local.catalogue.models[d.model].price.input / 1000000)), 0)
       output_cost_per_token = try(tonumber(format("%.12g", local.catalogue.models[d.model].price.output / 1000000)), 0)
-      }, can(local.catalogue.models[d.model].context_length) ? { max_input_tokens = local.catalogue.models[d.model].context_length } : {},
+      }, can(local.catalogue.models[d.model].price.input) ? {} : { cost_basis = "no price set" }, can(local.catalogue.models[d.model].context_length) ? { max_input_tokens = local.catalogue.models[d.model].context_length } : {},
     can(local.catalogue.models[d.model].output_tokens) ? { max_output_tokens = local.catalogue.models[d.model].output_tokens } : {})
   }))]
 

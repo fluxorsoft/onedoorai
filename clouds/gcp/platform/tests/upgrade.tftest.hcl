@@ -41,6 +41,11 @@ run "upgrade_defaults" {
   }
 
   assert {
+    condition     = length(local.own_models_runner_env) == 0 && length(google_secret_manager_secret_iam_member.own_model_key) == 0 && alltrue([for k, e in local.secret_environment : length(e) == 4])
+    error_message = "No own-model settings for the runner, no key grant and no new gateway secret for 1.1.5 settings (D6 is off unless set)."
+  }
+
+  assert {
     condition     = length(google_sql_database_instance.this.settings[0].database_flags) == 0
     error_message = "A 1.1.5 deployment must get no database flags (D10 is off unless set)."
   }

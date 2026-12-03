@@ -185,7 +185,8 @@ PROTOCOLS = {"model_provider": ModelProvider, "guardrail": Guardrail, "identity"
 BUILT_IN = {
     "model_provider": {"vertex": "onedoorai.adapters.model_provider.vertex:Vertex",
                        "gemini": "onedoorai.adapters.model_provider.gemini:Gemini",
-                       "ollama": "onedoorai.adapters.model_provider.ollama:Ollama"},
+                       "ollama": "onedoorai.adapters.model_provider.ollama:Ollama",
+                       "vllm": "onedoorai.adapters.model_provider.vllm:Vllm"},
     "guardrail": {"model-armor": "onedoorai.adapters.guardrail.model_armor:ModelArmor",
                   "rules": "onedoorai.adapters.guardrail.rules:Rules",
                   "presidio": "onedoorai.adapters.guardrail.presidio:Presidio",

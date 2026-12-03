@@ -1,0 +1,27 @@
+schema: 3
+key_maker: litellm
+adapters: {guardrail: rules, cost_sink: postgres, evidence_store: s3, key_store: files}
+models:
+  qwen3-vllm:
+    provider: vllm
+    review_by: "2027-06-01"
+    endpoint: "vllm:8000"
+    locations: [on-prem-eu]
+    price: {gpu_hour_usd: 0.35, tokens_per_hour: 700000}
+  priced-vllm:
+    provider: vllm
+    review_by: "2027-06-01"
+    endpoint: "https://vllm.internal.example.com"
+    licence: Apache-2.0
+    key_env: OPENAI_API_KEY
+    locations: [on-prem-eu]
+    price: {gpu_hour_usd: 0.35, tokens_per_hour: 0, estimated_on: "2026-12-03", basis: "guess"}
+  free-vllm:
+    provider: ollama
+    review_by: "2027-06-01"
+    licence: MIT
+    locations: [on-prem-eu]
+residency:
+  on-prem:
+    locations: [on-prem-eu]
+limits: {max_monthly_usd: 100, max_key_days: 90}

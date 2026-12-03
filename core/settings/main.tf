@@ -33,7 +33,7 @@ locals {
   # adapters (schema 3): the ones installed in this release, by kind; the same names as the entry points in pyproject.toml
   # (tests/test_adapters.py keeps the two lists equal). A kind not named in the catalogue gets the Google Cloud adapter.
   installed_adapters = {
-    model_provider = ["gemini", "ollama", "vertex"]
+    model_provider = ["gemini", "ollama", "vertex", "vllm"]
     guardrail      = ["classifier", "model-armor", "presidio", "rules"]
     identity       = ["google", "oidc"]
     cost_sink      = ["bigquery", "postgres"]
@@ -321,7 +321,16 @@ locals {
     [for m, c in local.catalogue.models : "catalogue: model '${m}' suites is a list of suite names" if !local.suites_ok[m]],
     flatten([for m, ns in local.model_suites : [for n in ns : "catalogue: model '${m}' names suite '${n}', which is not in evals.suites" if !contains(keys(local.suites), n)]]),
     [for m, ns in local.model_suites : "catalogue: model '${m}' names a suite twice" if length(distinct(ns)) != length(ns)],
-    [for m, c in local.catalogue.models : "catalogue: model '${m}' price is {input, output}, USD per million tokens, 0 or more" if can(c.price) && !try(c.price.input >= 0 && c.price.output >= 0, false)],
+    [for m, c in local.catalogue.models : "catalogue: model '${m}' price is {input, output}, USD per million tokens, 0 or more" if can(c.price) && !can(c.price.gpu_hour_usd) && !try(c.price.input >= 0 && c.price.output >= 0, false)],
+    # 1.1.6 (D7, D8): vLLM models, and a price derived from GPU hours (an estimate, never a bill; vllm only)
+    [for m, c in local.catalogue.models : "catalogue: model '${m}': a price from gpu_hour_usd is for provider vllm only" if can(c.price.gpu_hour_usd) && try(c.provider, "vertex") != "vllm"],
+    [for m, c in local.catalogue.models : "catalogue: model '${m}': a derived price needs estimated_on (YYYY-MM-DD): it is an estimate, never a bill" if can(c.price.gpu_hour_usd) && !can(regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", tostring(c.price.estimated_on)))],
+    [for m, c in local.catalogue.models : "catalogue: model '${m}': a derived price needs basis (how tokens_per_hour was estimated)" if can(c.price.gpu_hour_usd) && trimspace(try(tostring(c.price.basis), "")) == ""],
+    [for m, c in local.catalogue.models : "catalogue: model '${m}': gpu_hour_usd is 0 or more and tokens_per_hour above 0" if can(c.price.gpu_hour_usd) && !try(c.price.gpu_hour_usd >= 0 && c.price.tokens_per_hour > 0, false)],
+    [for m, c in local.catalogue.models : "catalogue: model '${m}': endpoint is vLLM's address, https://host[:port]" if try(c.provider, "") == "vllm" && !can(regex("^https?://[^/[:space:]]+", tostring(c.endpoint)))],
+    [for m, c in local.catalogue.models : "catalogue: model '${m}': licence is required (an SPDX id such as Apache-2.0, or other:<name>)" if try(c.provider, "") == "vllm" && !can(regex("^([A-Za-z0-9][A-Za-z0-9.+-]*|other:[^[:space:]].*)$", tostring(c.licence)))],
+    [for m, c in local.catalogue.models : "catalogue: model '${m}': key_env is VLLM_API_KEY or VLLM_API_KEY_<NAME>" if can(c.key_env) && !can(regex("^VLLM_API_KEY(_[A-Z0-9]+)?$", tostring(c.key_env)))],
+    [for m, c in local.catalogue.models : "catalogue: model '${m}' sets ${join(", ", [for f in ["endpoint", "served_name", "licence", "key_env"] : f if can(c[f])])}, which are for provider vllm only" if try(c.provider, "vertex") != "vllm" && anytrue([for f in ["endpoint", "served_name", "licence", "key_env"] : can(c[f])])],
     [for m in local.candidates : "catalogue: model '${m}' is a candidate: that needs the evals block (an eval team to test it)" if local.evals == null],
     # evidence before approval: a model that says status: approved, and a team model with its own suite
     [for m, c in local.catalogue.models : "catalogue: model '${m}' says status: approved, which needs the evals block" if try(c.status, "") == "approved" && local.evals == null],
@@ -485,6 +494,21 @@ output "key_desk" { value = local.keydesk_on ? { key_days = local.key_desk_days 
 
 # 1.1.6 (D1, D2): the catalogue's identity_issuers as written (null when there are none, as in 1.1.5)
 output "identity_issuers" { value = length(local.issuer_list) > 0 ? local.issuer_list : null }
+
+# 1.1.6 (D6, D7): each vLLM model's row facts, for the Google config (gateways/litellm/config); {} when there is none.
+# price: per token; basis is JSON text ("null" for a configured price) so every entry has one type
+output "vllm_models" {
+  value = { for m, c in local.catalogue.models : m => {
+    endpoint = trimsuffix(tostring(c.endpoint), "/")
+    served   = tostring(try(c.served_name, m))
+    key_env  = try(tostring(c.key_env), null)
+    licence  = tostring(c.licence)
+    timeout  = tostring(try(c.timeout_seconds, 120))
+    input    = can(c.price.gpu_hour_usd) ? tonumber(format("%.12g", c.price.gpu_hour_usd / c.price.tokens_per_hour)) : can(c.price.input) ? tonumber(format("%.12g", c.price.input / 1000000)) : 0
+    output   = can(c.price.gpu_hour_usd) ? tonumber(format("%.12g", c.price.gpu_hour_usd / c.price.tokens_per_hour)) : can(c.price.output) ? tonumber(format("%.12g", c.price.output / 1000000)) : 0
+    basis    = can(c.price.gpu_hour_usd) ? jsonencode({ gpu_hour_usd = c.price.gpu_hour_usd, tokens_per_hour = c.price.tokens_per_hour, estimated_on = tostring(c.price.estimated_on) }) : can(c.price.input) ? "null" : jsonencode("no price set")
+  } if try(c.provider, "") == "vllm" && length(local.errors) == 0 }
+}
 
 output "team_safety" { value = { for t, v in local.whole : t => v.safety if try(v.safety, null) != null } }
 

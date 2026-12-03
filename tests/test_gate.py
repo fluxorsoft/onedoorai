@@ -116,7 +116,7 @@ def capitals():
 '''
 
 
-def settings_folder(status="candidate", judge_model="gemini-3.1-flash-lite", changed=None):
+def settings_folder(status="candidate", judge_model="gemini-3.1-flash-lite", changed=None, licence=None):
     """Governed evaluation settings with a task file of their own: a model, its eval alias, the judge, the eval keys."""
     d = Path(tempfile.mkdtemp())
     (d / "teams").mkdir()
@@ -131,7 +131,7 @@ models:
     status: {status}
     suites: [baseline]
     price: {{input: 0.30, output: 2.50}}
-  gemini-3.1-flash-lite: {{locations: [eu], review_by: "2099-01-01"}}
+{f'    licence: {licence}' + chr(10) if licence else ''}  gemini-3.1-flash-lite: {{locations: [eu], review_by: "2099-01-01"}}
 residency:
   eu: {{locations: [eu]}}
 limits: {{max_monthly_usd: 100, max_key_days: 90}}
@@ -372,10 +372,18 @@ class GateRunTest(DoorCase):
         self.assertEqual(self.gate(settings_folder()), 2)
         self.assertEqual(list(self.out.rglob("*.json")), [])
 
+    def test_the_evidence_names_the_models_licence_when_the_catalogue_has_one(self):
+        Door.allowed = {KEYS["candidate"]: {"evals-next"}, KEYS["judge"]: {"evals-judge"}}
+        self.assertEqual(self.gate(settings_folder(licence="Apache-2.0")), 0)
+        ev = json.loads(self.stored("evidence.json"))
+        self.assertEqual(ev["licence"], "Apache-2.0")
+        self.assertNotIn("cost_note", ev)
+
     def test_a_pass_stores_evidence_and_a_summary_with_its_provenance_and_key_names_never_values(self):
         Door.allowed = {KEYS["candidate"]: {"evals-next"}, KEYS["judge"]: {"evals-judge"}}  # LiteLLM's key model lists
         self.assertEqual(self.gate(settings_folder()), 0)
         ev = json.loads(self.stored("evidence.json"))
+        self.assertNotIn("licence", ev)
         self.assertEqual((ev["status"], ev["alias"], ev["model"], ev["judge"]["alias"]), ("passed", "evals-next", "gemini-3.8-flash", "evals-judge"))
         self.assertEqual(ev["keys"], {"model": "evals_candidate", "judge": "evals_judge"})
         self.assertEqual((ev["evaluation_type"], ev["trigger"], ev["run_id"], ev["previous_summary"]), ("qualification", "new_model", "r1", None))

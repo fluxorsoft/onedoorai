@@ -1,0 +1,12 @@
+owner: orders-leads@example.com
+project: orders-project-id
+residency: uk
+models:
+  chat: {model: gemini-3.5-flash, locations: [europe-west2]}
+  derived: {model: qwen3-vllm, locations: [europe-west2]}
+  priced: {model: priced-vllm, locations: [europe-west2]}
+budget_monthly_usd: 10
+limits: {rpm: 60, tpm: 100000}
+keys: [1]
+key_days: 30
+app_service_account: llm-orders

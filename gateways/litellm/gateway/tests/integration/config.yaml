@@ -10,6 +10,8 @@ model_list:
   - {model_name: pretend-limited-openai, litellm_params: {model: openai/limited, api_key: none, api_base: "http://127.0.0.1:9200/v1"}}
   # a Gemini that answers, with thinking tokens (fake_upstream.py, /answers/): the usage of a refused streamed answer
   - {model_name: pretend-gemini, litellm_params: {model: gemini/gemini-2.5-flash, api_key: none, api_base: "http://127.0.0.1:9200/answers"}}
+  # a vLLM row (1.1.6, D6; fake_upstream.py /vllm/): Model Armor checks it as any other row
+  - {model_name: pretend-vllm, litellm_params: {model: hosted_vllm/Qwen/Qwen3-0.6B, api_key: none, api_base: "http://127.0.0.1:9200/vllm/v1"}, model_info: {licence: Apache-2.0, location: on-prem-eu}}
 mcp_servers:
   tools: {url: "http://127.0.0.1:8765/mcp", transport: http}
 litellm_settings: {callbacks: [usage.usage], drop_params: true, turn_off_message_logging: true}
