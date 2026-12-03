@@ -93,6 +93,13 @@ signed before a rotation still verify. The gateway and the developers' door read
 Only the runner's service account can write it, and every change is in Secret Manager's audit log. An alert fires when a
 refresh fails, and when no refresh has succeeded for 3 hours. Google agents are not affected by any of this.
 
+**Rotating an issuer's signing key.** The gateway knows only the keys the job last published, so a token signed by a
+key the job has not yet seen is refused (401 "the token's key is not one of the issuer's keys") until the next refresh,
+up to an hour later. Publish a new key before it signs anything: in Keycloak, add the new key provider with a higher
+priority but `active` off (Keycloak serves a passive key in its key set without signing with it), wait for the next
+refresh or run it at once (`gcloud run jobs execute <name>-jwks`), then turn `active` on. Entra ID, Okta and Auth0
+publish their next keys ahead of use. The retired key stays published for 7 days, so tokens it signed still verify.
+
 If your organisation's policy forbids Cloud Run's default egress (`run.allowedVPCEgress`), run the same step from a
 scheduled GitHub Actions workflow instead: `python -m onedoorai jwks` with `JWKS_ISSUERS`, `JWKS_PROJECT` and
 `JWKS_PREFIX`, as an identity allowed to add versions to those secrets.
