@@ -108,7 +108,11 @@ class Principal:
     subject: str
     email: str = None
     groups: tuple = ()
-    kind: Literal["person", "agent", "service"] = "person"
+    # "unresolved" (1.1.6, the oidc adapter): the adapter verified the token and does not say who the caller is; the
+    # agent path and the key desk each decide from their own list (agents' map, team members), never from claims
+    kind: Literal["person", "agent", "service", "unresolved"] = "person"
+    issuer: str = None  # 1.1.6: the catalogue's name of the OIDC issuer that signed the token (None: Google)
+    claims: dict = field(default=None, compare=False, hash=False, repr=False)  # 1.1.6: the verified claims (OIDC)
 
 
 @runtime_checkable
@@ -181,7 +185,8 @@ BUILT_IN = {
                   "rules": "onedoorai.adapters.guardrail.rules:Rules",
                   "presidio": "onedoorai.adapters.guardrail.presidio:Presidio",
                   "classifier": "onedoorai.adapters.guardrail.classifier:Classifier"},
-    "identity": {"google": "onedoorai.adapters.identity.google:GoogleIdentity"},
+    "identity": {"google": "onedoorai.adapters.identity.google:GoogleIdentity",
+                 "oidc": "onedoorai.adapters.identity.oidc:OidcIdentity"},
     "cost_sink": {"bigquery": "onedoorai.adapters.cost_sink.bigquery:BigQuery",
                   "postgres": "onedoorai.adapters.cost_sink.postgres:Postgres"},
     "evidence_store": {"gcs": "onedoorai.adapters.evidence_store.gcs:CloudStorage",

@@ -29,6 +29,8 @@ dashboard = ["inspect_ai>=0.3.292,<0.3.300", "fastapi>=0.119,<1", "uvicorn>=0.30
 postgres = ["psycopg[binary]>=3.2,<4"]
 # the Google Cloud adapters' extra needs: the identity adapter (IAP and Google ID tokens)
 gcp = ["google-auth>=2.40.3,<3", "cryptography>=44"]
+# the OIDC identity adapter (any identity provider; LiteLLM's proxy already brings both)
+oidc = ["pyjwt>=2.13,<3", "cryptography>=44"]
 # the open guardrail's Presidio layer (spaCy's en_core_web_sm is installed separately: it is not on PyPI)
 presidio = ["presidio-analyzer>=2.2.366,<2.3", "spacy>=3.8,<3.9"]
 # the open guardrail's prompt-injection classifier: transformers below 5 (Prompt Guard 2 scores wrongly on 5.x); the
@@ -54,6 +56,7 @@ classifier = "onedoorai.adapters.guardrail.classifier:Classifier"
 
 [project.entry-points."onedoorai.identity"]
 google = "onedoorai.adapters.identity.google:GoogleIdentity"
+oidc = "onedoorai.adapters.identity.oidc:OidcIdentity"
 
 [project.entry-points."onedoorai.cost_sink"]
 bigquery = "onedoorai.adapters.cost_sink.bigquery:BigQuery"

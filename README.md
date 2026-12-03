@@ -68,6 +68,7 @@ Community: conformance tests with pretend services only. The table is written by
 | guardrail | `presidio` | Certified | 1.1.5 (2026-12-02) |
 | guardrail | `rules` | Certified | 1.1.5 (2026-12-02) |
 | identity | `google` | Certified | 1.1.5 (2026-12-02) |
+| identity | `oidc` | Community | none |
 | cost_sink | `bigquery` | Certified | 1.1.5 (2026-12-02) |
 | cost_sink | `postgres` | Certified | 1.1.5 (2026-12-02) |
 | evidence_store | `files` | Certified | 1.1.5 (2026-12-02) |

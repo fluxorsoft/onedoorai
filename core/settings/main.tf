@@ -35,7 +35,7 @@ locals {
   installed_adapters = {
     model_provider = ["gemini", "ollama", "vertex"]
     guardrail      = ["classifier", "model-armor", "presidio", "rules"]
-    identity       = ["google"]
+    identity       = ["google", "oidc"]
     cost_sink      = ["bigquery", "postgres"]
     evidence_store = ["files", "gcs", "s3"]
     key_store      = ["files", "secret-manager"]
@@ -64,17 +64,27 @@ locals {
   capture_ok   = try(local.catalogue.capture.approved_teams, [])
   capture_days = try(local.catalogue.capture.max_days, 90)
 
-  # agents: a named entry with its own Google identity, budget and limits; stopped blocks its key at once
-  agents = { for t, v in local.whole : t => [for g in try(v.agents, []) : {
+  # agents: a named entry with its own identity, budget and limits; stopped blocks its key at once. Since 1.1.6 the
+  # identity is the Google service account (a string, as in 1.1.5) or an OIDC identity {issuer: <a catalogue
+  # identity_issuers name>, subject: <the token's sub>}, whose map key is "oidc|<issuer>|<subject>" (no email holds
+  # "|"). `models` (1.1.6): the agent's own model names; required for an OIDC agent; unset on a Google agent keeps the
+  # team's models, as in 1.1.5. New fields appear only when set, so 1.1.5 settings give exactly 1.1.5's output.
+  agents = { for t, v in local.whole : t => [for g in try(v.agents, []) : merge({
     name      = try(g.name, "")
-    identity  = try(g.identity, "")
+    identity  = can(tostring(g.identity)) ? tostring(g.identity) : (can(g.identity.issuer) ? "oidc|${try(tostring(g.identity.issuer), "")}|${try(tostring(g.identity.subject), "")}" : "")
     owner     = try(g.owner, v.owner)
     daily_usd = try(g.daily_usd, null)
     rpm       = try(g.rpm, null)
     stopped   = try(g.stopped, false)
     calls     = try(g.calls_per_task, null) # calls per X-Task-Id, a day
     tools     = try(g.tools, {})            # {server: [tool]}: within the team's tool_servers
-  }] }
+    },
+    can(g.identity.issuer) ? { oidc = { issuer = try(tostring(g.identity.issuer), ""), subject = try(tostring(g.identity.subject), "") } } : {},
+  can(g.models) ? { models = try([for m in g.models : tostring(m)], []) } : {})] }
+  # OIDC issuers (1.1.6, D1): the catalogue's allow-list; the oidc adapter checks the same rules when it loads
+  issuer_list    = try(local.catalogue.identity_issuers, [])
+  issuers        = { for e in local.issuer_list : try(tostring(e.name), "") => e... }
+  bad_algorithms = ["NONE", "HS256", "HS384", "HS512"]
   # tool servers (MCP): listed in the catalogue, allowed per team with the tools it may call ("*" for all)
   servers          = try(local.catalogue.tool_servers, {})
   team_servers     = { for t, v in local.whole : t => try(v.tool_servers, {}) }
@@ -381,7 +391,23 @@ locals {
     [for t, v in local.whole : "${t}: capture.days must be 1 to ${local.capture_days}" if try(v.capture, null) != null && !try(v.capture.days >= 1 && v.capture.days <= local.capture_days, false)],
     flatten([for t, v in local.whole : [for r in try(v.capture.readers, []) : "${t}: a capture reader is user:, group: or serviceAccount:, not '${r}'" if !can(regex("^(user|group|serviceAccount):", r))]]),
     flatten([for t, gs in local.agents : [for g in gs : "${t}: an agent's name is 2 to 30 lower-case letters, digits and hyphens, not '${g.name}'" if !can(regex("^[a-z][a-z0-9-]{1,29}$", g.name))]]),
-    flatten([for t, gs in local.agents : [for g in gs : "${t}: agent '${g.name}' needs its own service account as identity, not '${g.identity}'" if !can(regex("^[a-z0-9-]+@[a-z0-9-]+\\.iam\\.gserviceaccount\\.com$", g.identity))]]),
+    flatten([for t, gs in local.agents : [for g in gs : "${t}: agent '${g.name}' needs its own service account as identity, not '${g.identity}'" if !can(g.oidc) && !can(regex("^[a-z0-9-]+@[a-z0-9-]+\\.iam\\.gserviceaccount\\.com$", g.identity))]]),
+    flatten([for t, gs in local.agents : [for g in gs : "${t}: agent '${g.name}' names issuer '${g.oidc.issuer}', which is not in the catalogue's identity_issuers" if can(g.oidc) && !contains(keys(local.issuers), try(g.oidc.issuer, ""))]]),
+    flatten([for t, gs in local.agents : [for g in gs : "${t}: agent '${g.name}' needs a subject (what the provider puts in the token's sub)" if can(g.oidc) && try(length(g.oidc.subject) == 0, true)]]),
+    flatten([for t, gs in local.agents : [for g in gs : "${t}: agent '${g.name}' signs in with issuer '${g.oidc.issuer}', which has no door_audience" if can(g.oidc) && contains(keys(local.issuers), try(g.oidc.issuer, "")) && try(local.issuers[g.oidc.issuer][0].door_audience, null) == null]]),
+    flatten([for t, gs in local.agents : [for g in gs : "${t}: OIDC agent '${g.name}' needs models (its own list of the team's model names)" if can(g.oidc) && try(length(g.models) == 0, true)]]),
+    flatten([for t, gs in local.agents : [for g in gs : [for m in try(g.models, []) : "${t}: agent '${g.name}' lists model '${m}', which is not one of the team's models" if !contains(keys(local.whole[t].models), m)]]]),
+    flatten([for t, gs in local.agents : [for g in gs : [for m in try(g.models, []) : "${t}: agent '${g.name}' lists model '${m}', which is on a candidate model" if contains(keys(local.whole[t].models), m) && contains(local.candidates, try(local.whole[t].models[m].model, ""))]]]),
+    [for i, e in local.issuer_list : "catalogue: identity_issuers entry ${i + 1} needs a name without '|'" if try(length(tostring(e.name)) == 0 || strcontains(tostring(e.name), "|"), true)],
+    [for n, es in local.issuers : "catalogue: identity issuer '${n}' is named twice" if length(es) > 1],
+    [for n, es in local.issuers : "catalogue: identity issuer '${n}': issuer is the provider's exact https:// issuer" if !can(regex("^https://", es[0].issuer))],
+    [for n, es in local.issuers : "catalogue: identity issuer '${n}': door_audience and keydesk_audience must differ" if try(es[0].door_audience == es[0].keydesk_audience, false)],
+    [for n, es in local.issuers : "catalogue: identity issuer '${n}' needs door_audience, keydesk_audience or both" if try(es[0].door_audience, null) == null && try(es[0].keydesk_audience, null) == null],
+    [for n, es in local.issuers : "catalogue: identity issuer '${n}': kind is generic or entra" if !contains(["generic", "entra"], try(es[0].kind, "generic"))],
+    [for n, es in local.issuers : "catalogue: identity issuer '${n}': jwks_uri must be https://" if try(es[0].jwks_uri, null) != null && !can(regex("^https://", try(es[0].jwks_uri, "")))],
+    flatten([for n, es in local.issuers : [for a in try(es[0].algorithms, []) : "catalogue: identity issuer '${n}': algorithm '${a}' is refused (none and HS* never)" if contains(local.bad_algorithms, upper(a))]]),
+    [for t, v in local.teams : "${t}: groups are not team settings: team files are the only source of membership (identity groups only gate sign-in, in the catalogue's identity_issuers)" if can(v.groups)],
+    flatten([for t, v in local.teams : [for m in try(v.members, []) : "${t}: a member has groups: team files are the only source of membership" if can(m.groups)]]),
     flatten([for t, gs in local.agents : [for g in gs : "${t}: agent '${g.name}' calls_per_task is a whole number above 0" if g.calls != null && !try(g.calls >= 1 && floor(g.calls) == g.calls, false)]]),
     [for i in distinct(local.agent_identities) : "identity '${i}' is used by more than one agent" if length([for x in local.agent_identities : x if x == i]) > 1],
     flatten([for t, gs in local.agents : [for g in gs : "${t}: agent '${g.name}' daily_usd must be above 0 and at most the team's budget" if g.daily_usd != null && !try(g.daily_usd > 0 && g.daily_usd <= local.whole[t].budget_monthly_usd, false)]]),

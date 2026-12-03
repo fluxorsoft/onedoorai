@@ -1,0 +1,98 @@
+# Identity: people and agents
+
+OneDoorAI has two kinds of caller, and they sign in in two different ways. Neither way falls back into the other.
+
+| | People | Agents |
+|---|---|---|
+| Who | a team member using a coding tool or an app | a program acting on its own (a service, a scheduled job, an AI agent) |
+| How | a personal key, provisioned by the key step | its own identity token, sent to the door on every call |
+| Listed in | the team file's `members` | the team file's `agents` |
+| Checked against | team members only | the agents' map only |
+
+- The agent path reads only the agents' map. It never reads team members, never matches by email, and refuses a token
+  whose issuer and subject are not in the map.
+- People never send identity tokens to the door. On the Google Cloud edition their personal key is a secret only they
+  can read; on any edition the key desk (when it is on) gives a signed-in person their own key and nothing else.
+- Each side has its own audience per issuer (`door_audience`, `keydesk_audience`). A token minted for one is refused by
+  the other. The settings refuse the same audience for both, and the same identity as both an agent and a member.
+
+## Agents with a Google identity (Google Cloud edition)
+
+An agent sends a Google ID token for its own service account, with the gateway's address as audience. The team file
+names the service account:
+
+```yaml
+agents:
+  - {name: triage, identity: triage@your-project-id.iam.gserviceaccount.com, daily_usd: 3, rpm: 30}
+```
+
+This is unchanged since 1.1.3.
+
+## Agents with an OIDC identity (any edition)
+
+Any OpenID Connect provider that issues signed JWT access tokens can sign agents in, through the `oidc` identity
+adapter. The catalogue allow-lists each issuer:
+
+```yaml
+identity_issuers:
+  - name: acme                                   # the name team files use
+    issuer: https://idp.example.com/realms/acme  # exactly as the provider writes it in `iss`
+    door_audience: onedoorai-door                # the audience the door requires
+    keydesk_audience: onedoorai-keydesk          # the audience the key desk requires (if it is on)
+    # jwks_uri: https://...                      # else read from the issuer's discovery document
+    # algorithms: [RS256, ES256]                 # the default; none and HS* are always refused
+    # leeway: 60                                 # seconds of clock difference allowed
+    # kind: generic                              # or entra (how members are matched at the key desk)
+    # single_tenant: false                       # true: the issuer has one tenant (members may match by verified email)
+    # allowed_groups: []                         # people only: sign-in needs one of these groups
+```
+
+The team file names the agent by issuer and subject, and lists the models it may use (required for an OIDC agent):
+
+```yaml
+agents:
+  - name: billing-bot
+    identity: {issuer: acme, subject: 6a1f0c2e-1111-4d2b-9c0a-000000000001}
+    models: [code]
+    daily_usd: 2
+    rpm: 20
+```
+
+`subject` is what the provider puts in the token's `sub` for that client (see the table below). The agent gets its own
+LiteLLM key, with its own models, budget, limits and tools; never the team key.
+
+### What the door checks
+
+Every check is required; any failure is a 401.
+
+- `iss` is exactly one allow-listed issuer (no trailing-slash or case folding).
+- `alg` is in the issuer's `algorithms`, and the signature verifies against the issuer's keys.
+- `aud` contains the issuer's `door_audience`.
+- `exp` and `iat` are present, and the token lives at most one hour (`exp - iat`, plus the leeway).
+- `exp` and `nbf` are within the leeway.
+- `sub` is present, and `(issuer, sub)` is an agent in the agents' map. A stopped agent is refused.
+
+An unknown key id makes the door fetch the issuer's keys once; another unknown key id within a minute does not.
+
+### Provider notes
+
+| Provider | What to set | The agent's `sub` |
+|---|---|---|
+| Keycloak | an **audience mapper** on the client, adding `door_audience` (else `aud` is `account` or absent). Access tokens last 5 minutes by default | the client's service-account user id |
+| Microsoft Entra ID | an app registration exposing an application ID URI used as `door_audience`; `kind: entra`. Access tokens last 60 to 90 minutes by default, more than the one-hour limit: set a token lifetime policy of one hour or less for the app | the service principal's object id |
+| Okta | a **custom authorisation server**: access tokens from the org authorisation server cannot be validated by anyone but Okta | the client id |
+| Auth0 | an API whose identifier is `door_audience`, and `audience` on every token request: without it Auth0 issues an opaque token | `<client id>@clients` |
+
+Keycloak is the provider OneDoorAI tests live. Entra ID, Okta and Auth0 are **Community**: documented and unit-tested
+against the provider's published behaviour, with no live guarantee.
+
+## Groups
+
+Team files are the only source of membership, models, budgets and limits. An identity provider's groups never add
+anyone to a team and never grant a model. `allowed_groups` on an issuer only refuses a person's sign-in when none of
+their groups matches. A team file with `groups:` is refused.
+
+## Stopping an agent
+
+Set `stopped: true` on the agent in its team file. The key step then blocks the agent's key in LiteLLM, and every
+instance of the door refuses it.

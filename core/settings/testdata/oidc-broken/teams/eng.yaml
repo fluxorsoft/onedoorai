@@ -1,0 +1,26 @@
+owner: eng-leads@example.com
+project: eng-project
+residency: eu
+models: {code: {model: gemini-3.5-flash, locations: [eu]}}
+budget_monthly_usd: 100
+member_monthly_usd: 30
+groups: [eng]
+members:
+  - {id: ann.lee@example.com, daily_usd: 5}
+  - {id: bob@example.com, groups: [eng]}
+limits: {rpm: 60, tpm: 100000}
+keys: [1]
+key_days: 30
+app_service_account: llm-app
+safety: strict
+developer_tools: [gemini-cli, codex]
+tool_models: {gemini-3.8-flash: code, gemini-3.5-flash: code}
+capture: {days: 30, readers: ["group:eng-leads@example.com"]}
+tool_servers: {files: [read, list]}
+agents:
+  - {name: no-models, identity: {issuer: acme, subject: s-1}}
+  - {name: dup-a, identity: {issuer: acme, subject: s-2}, models: [code]}
+  - {name: dup-b, identity: {issuer: acme, subject: s-2}, models: [code]}
+  - {name: stranger, identity: {issuer: nobody, subject: s-3}, models: [code]}
+  - {name: off-list, identity: {issuer: acme, subject: s-4}, models: [nope]}
+  - {name: no-subject, identity: {issuer: acme}, models: [code]}

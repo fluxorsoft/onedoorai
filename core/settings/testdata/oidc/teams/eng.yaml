@@ -1,0 +1,22 @@
+owner: eng-leads@example.com
+project: eng-project
+residency: eu
+models: {code: {model: gemini-3.5-flash, locations: [eu]}}
+budget_monthly_usd: 100
+member_monthly_usd: 30
+members:
+  - {id: ann.lee@example.com, daily_usd: 5}
+  - {id: bob@example.com}
+limits: {rpm: 60, tpm: 100000}
+keys: [1]
+key_days: 30
+app_service_account: llm-app
+safety: strict
+developer_tools: [gemini-cli, codex]
+tool_models: {gemini-3.8-flash: code, gemini-3.5-flash: code}
+capture: {days: 30, readers: ["group:eng-leads@example.com"]}
+tool_servers: {files: [read, list]}
+agents:
+  - {name: triage, identity: triage@eng-project.iam.gserviceaccount.com, daily_usd: 3, rpm: 30, tools: {files: [read]}}
+  - {name: billing-bot, identity: {issuer: acme, subject: 6a1f0c2e-1111-4d2b-9c0a-000000000001}, models: [code], daily_usd: 2, rpm: 20}
+provider_tools: [google_search]
