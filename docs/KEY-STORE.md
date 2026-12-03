@@ -60,6 +60,8 @@ through your own secret delivery, never the whole folder.
 
 ## The key desk (1.1.6)
 
+![People and the key desk](images/13-key-desk.png)
+
 The key desk gives a signed-in person their own personal key, and nothing else. A developer runs `onedoorai login`,
 signs in through their company's identity provider in the browser, and the key lands in their operating system's
 keychain ([DEVELOPERS](DEVELOPERS.md#the-key-through-the-key-desk)). It is off unless a member is on it.

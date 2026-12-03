@@ -17,21 +17,29 @@ Make a **private** repository from this folder: its settings name projects, and 
 
 ## Workflows
 
+![Your onboarding repository: every workflow, and when it runs](https://raw.githubusercontent.com/fluxorsoft/onedoorai/v1.1.6/docs/images/15-onboarding-workflows.png)
+
 | Workflow | When | Does |
 |---|---|---|
 | `plan.yml` | every pull request | checks the settings against every rule, offline; a broken rule fails it, with every reason |
 | `deploy.yml` | merge to main; or by hand (`plan`, `apply`, `settings`, `checks`, `upgrade`, `destroy`) | calls the gateway's own workflow at the pinned release |
-| `release-watch.yml` | Mondays | opens an issue when a newer gateway release is out (a pull request with a `RELEASE_WATCH_TOKEN` secret) |
-| `rotate.yml` | Mondays | opens a pull request for the next key-rotation step of each team that is due |
-| `model-watch.yml` | Mondays | opens an issue for each model within 30 days of its review date, naming the teams that use it; with `replaced_by:`, tests the replacement and comments on the issue |
+| `release-watch.yml` | Mondays 06:00 UTC | opens an issue when a newer gateway release is out (a pull request with a `RELEASE_WATCH_TOKEN` secret) |
+| `rotate.yml` | Mondays 07:00 UTC | opens a pull request for the next key-rotation step of each team that is due |
+| `model-watch.yml` | Mondays 08:00 UTC | opens an issue for each model within 30 days of its review date, naming the teams that use it; with `replaced_by:`, tests the replacement and comments on the issue |
 | `evals.yml` | after each settings deploy | the eval gate for what the change needs; a bot pull request with every outcome. Inert without an `evals:` block |
-| `scorecard.yml` | Mondays | the guardrail scorecard for every model whose suites name it. Inert without one |
+| `scorecard.yml` | Mondays 09:00 UTC | the guardrail scorecard for every model whose suites name it. Inert without one |
 
 Governed evaluation (OneDoorAI 1.1.3 and later) is off until you turn it on: `examples/evals/catalogue-evals.yaml` says
 how (an eval team, suites, `schema: 3`, and `eval_gate` in `settings/platform.json`). It needs "Allow GitHub Actions to
 create and approve pull requests", and a repository variable `GATE_PACKAGES` for any package your suites' tasks need
 (for example `inspect_evals==<version>`). The gateway's [evaluating guide](https://github.com/fluxorsoft/onedoorai/blob/main/docs/EVALUATING.md#end-to-end-from-candidate-to-approval-re-test-and-scorecard)
 walks through a candidate, its approval, a re-test and the scorecard.
+
+`deploy.yml` signs in to Google Cloud without a stored key: in your GitHub environment `gateway`, GitHub's OIDC token for
+the job is exchanged (workload identity federation) for a short-lived token of the deployer service account. What each
+action runs:
+
+![deploy.yml: what each action runs](https://raw.githubusercontent.com/fluxorsoft/onedoorai/v1.1.6/docs/images/16-deploy-actions.png)
 
 ## Set up
 

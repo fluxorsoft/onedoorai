@@ -33,6 +33,9 @@ This is unchanged since 1.1.3.
 Any OpenID Connect provider that issues signed JWT access tokens can sign agents in, through the `oidc` identity
 adapter. The catalogue allow-lists each issuer:
 
+![Agents sign in with their own OIDC identity: the token, the door's checks, the agent's own key](images/11-agents-oidc.png)
+
+
 ```yaml
 identity_issuers:
   - name: acme                                   # the name team files use
@@ -78,6 +81,8 @@ once the door has keys, a failed refresh keeps it verifying with them.
 
 ### On Google Cloud: the published keys
 
+![OIDC on Google Cloud: the hourly job publishes the issuer's keys to Secret Manager; the gateway reads them privately](images/12-oidc-google.png)
+
 The Google gateway's network has no internet route, so the gateway never fetches from your provider. Name the issuers
 whose agents it accepts in the platform's settings:
 
@@ -117,6 +122,8 @@ Keycloak is the provider OneDoorAI tests live. Entra ID, Okta and Auth0 are **Co
 against the provider's published behaviour, with no live guarantee.
 
 ## People on the key desk (any edition)
+
+![People and the key desk: sign-in with PKCE, member matching, the key in the keychain, the audit](images/13-key-desk.png)
 
 A person signs in to the key desk with a token for its audience (`keydesk_audience`) and gets their own key. The key desk
 matches them to a team member in this order, and the first rule that applies decides:

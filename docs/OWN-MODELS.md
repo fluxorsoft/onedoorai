@@ -81,6 +81,8 @@ Qwen/Qwen3-0.6B with `--reasoning-parser qwen3`, returns its thinking as `reason
 
 ## Google Cloud
 
+(Page 12 of [the diagrams](images/12-oidc-google.png) shows where a private vLLM endpoint sits in the platform.)
+
 vLLM rows are allowed only at private endpoints that the platform lists:
 
 ```hcl

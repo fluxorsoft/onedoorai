@@ -10,12 +10,15 @@ a location is down. Terraform builds it, GitHub Actions delivers it, and checks 
 
 It runs [LiteLLM](https://github.com/BerriAI/litellm) on Cloud Run. This project is not affiliated with BerriAI.
 Since 1.1.5 it also runs on one Linux VM with no Google Cloud project, from the same settings files: the
-[open edition](docs/OPEN-EDITION.md).
+[open edition](docs/OPEN-EDITION.md). Since 1.1.6 agents sign in with their own OIDC identity, and people get their own
+key from the key desk by signing in.
 
 ![Architecture](docs/images/1-architecture.png)
 
 - [What you get](#what-you-get)
 - [Adapters and their levels](#adapters-and-their-levels)
+- [New in 1.1.6: agents and people by OIDC](#new-in-116-agents-and-people-by-oidc)
+- [How OneDoorAI is released, and how your repository deploys it](#how-onedoorai-is-released-and-how-your-repository-deploys-it)
 - [New in 1.1.5: the open edition](#new-in-115-the-open-edition)
 - [New in 1.1.4](#new-in-114)
 - [New in 1.1.3](#new-in-113)
@@ -80,6 +83,97 @@ Community: documented and unit-tested against the provider's published behaviour
 | key_store | `files` | Certified | 1.1.6 (2026-12-03) |
 | key_store | `secret-manager` | Community | none |
 <!-- adapter-levels:end -->
+
+## New in 1.1.6: agents and people by OIDC
+
+Additions that are off unless chosen: a 1.1.5 deployment on Google Cloud upgraded with the same settings behaves as
+before; its plan changes the images only (measured live: 0 to add, 5 to change, 0 to destroy). LiteLLM stays at
+1.110.3; Inspect at 0.3.292.
+
+- **Agents sign in with their own OIDC identity**, on any edition ([IDENTITY](docs/IDENTITY.md)). The catalogue
+  allow-lists an issuer (`identity_issuers`, with its `door_audience`); a team file names an agent by `{issuer,
+  subject}` and the models it may use. Nothing is inferred: no email matching, no team key, no fallback to another way in.
+  - **What the door checks**, every call, any failure a 401: `iss` exactly an allow-listed issuer; `alg` allowed (never
+    `none` or `HS*`) and the signature; `aud` contains the door's audience; the token lives at most one hour; `exp` and
+    `nbf` within the leeway (60 s); `(issuer, sub)` an agent in the agents' map and not stopped.
+  - **Its own LiteLLM key**: its own models, `daily_usd`, `rpm` and tools; the usage record names the agent.
+  - **Keys it cannot get**: an unknown key id fetches the issuer's keys once a minute at most; with no keys at all the
+    call is a 503 `identity_unavailable`, never a pass; a failed refresh keeps the keys it has.
+  - **Stop at once**: `onedoorai agents stop` blocks the agent's key in every door within 30 s; then `stopped: true`.
+  - Keycloak is Certified (`against keycloak-26.4.7`, both editions). Entra ID, Okta and Auth0 are Community, with the
+    settings each needs in IDENTITY's provider notes.
+
+  ![Agents sign in with their own OIDC identity](docs/images/11-agents-oidc.png)
+
+- **On Google Cloud, without an internet route** (`agent_issuers = ["acme"]`). The gateway's network still has no NAT. A
+  job of its own, `<name>-jwks`, with no VPC, runs every hour (Cloud Scheduler, at :05): it fetches only the allow-listed
+  issuers' public keys, checks them (64 KB at most, RSA or EC, a key id, no private parts; encryption keys left out), and
+  adds a version of the secret `<name>-jwks-<issuer>` when they change. A retired key stays published 7 days; the newest
+  10 versions are kept. The gateway reads the latest version through Private Google Access. Two alerts: a refresh
+  failed; no refresh for 3 hours. Where Cloud Run's default egress is not allowed, the same step runs from GitHub
+  Actions (`python -m onedoorai jwks`).
+
+  ![OIDC on Google Cloud: the published keys](docs/images/12-oidc-google.png)
+
+- **The key desk: people get their own key by signing in** ([KEY-STORE](docs/KEY-STORE.md#the-key-desk-116)). A
+  developer runs `onedoorai login` (a browser sign-in with PKCE; `--device` where the provider allows it); the key goes
+  into the operating system's keychain (`pip install onedoorai[login]`), and `onedoorai run --team orders -- <tool>`
+  hands it to a tool. One endpoint, `POST /keydesk/v1/key`, returns the caller's own key and nothing else.
+  - Its own service, with no master key, no database and no admin access; on Google `<name>-keydesk` behind the internal
+    load balancer at `keydesk.<domain>`; on the open edition the Compose profile `keydesk` at `127.0.0.1:4004`.
+  - **Who you are**: issuer and subject first; Entra ID by `oid` and `tid`; a verified email last, and only from a
+    single-tenant issuer. Groups only refuse a sign-in (`allowed_groups`); team files stay the only source of membership.
+  - **Limits and audit**: 10 keys an hour a person, 30 requests a minute an address; every retrieval and refusal is a
+    write-once audit object, and without the audit object there is no key.
+  - Key-desk keys expire (`key_days`, 7 by default, 1 to 30); the next one is made 2 days before, at most two are live.
+    A leaver: revoke the key, disable them at the provider, remove them from the team file, read the audit.
+
+  ![People and the key desk](docs/images/13-key-desk.png)
+
+- **Your own vLLM** ([OWN-MODELS](docs/OWN-MODELS.md)): model provider `vllm` (`hosted_vllm/<served_name>`, a
+  `licence` required). On Google Cloud only at a private endpoint listed in `own_model_endpoints` (a public address is
+  refused at plan), and Model Armor checks it as any other model. On the open edition, any endpoint you control; an
+  example Compose file for CPU and GPU. Certified `against vllm-0.34.0-cpu`.
+- **Where each cost comes from**: every usage record says `cost_source`: `provider` (the provider's list price),
+  `configured` (your catalogue price) or `derived` (a vLLM model's GPU hour price over your tokens-per-hour estimate,
+  with `cost_basis`: an estimate, never a bill). The record's `schema` is 3; every version 2 field is unchanged
+  ([CONTRACT](docs/CONTRACT.md)).
+- **`db_max_connections` and `db_pool_per_instance`** (optional, unset by default): Cloud SQL's connection limit and
+  LiteLLM's pool, with the plan's connection check using both. Only outside 14 to 262131 is refused; above twice the
+  tier's default is a warning. A change restarts Cloud SQL: the plan and `scripts/tf.sh` say so. Measured: a 22 s
+  update, about 3 s without the database, 136 of 136 calls answered across it ([OPERATIONS](docs/OPERATIONS.md)).
+- **One live suite**: `live/run.py --edition google|open` writes `live/results/<release>-<edition>.json`, each check
+  `live` or `simulated`; `scripts/levels.py record` takes live passes only, and the dispatched `levels.yml` opens a pull
+  request with the level files and README's table.
+- **Smaller additions**: a custom CA bundle and proxy settings for networks with TLS inspection (`CA_BUNDLE`,
+  `HTTPS_PROXY`); provider keys only for the models a catalogue uses; `DOOR_LAYERS_IN_ORDER=1` runs the rule check and
+  Presidio before the classifier (refusals by those two in 0.04 s instead of 1.5 s on a CPU, same verdicts); the
+  `developer` Compose profile (the developers' door on the open edition, which refuses the master key as a caller's
+  key); `onedoorai gate` refuses a used run id before it runs a suite; CI builds the classifier images on every change
+  to what they are built from.
+- **Fixed** (found by the release tests): the door said "Google identity tokens are not accepted here" for a token from
+  an issuer that is not allowed; the gate gave a vLLM candidate no cost; `login --device` printed a traceback when the
+  provider refused; Compose did not pass `DOOR_LAYERS_IN_ORDER`; OPEN-EDITION said `docker compose up -d` after a
+  settings change, which does not restart the door; vLLM in the example Compose file needed more shared memory;
+  `levels.yml` failed on every dispatch.
+
+## How OneDoorAI is released, and how your repository deploys it
+
+OneDoorAI is built and tested in a private repository. Only the release commit and its tag go to this one, and only
+this repository publishes: the images to GHCR (signed, with an SBOM), the package to PyPI (trusted publishing, no
+token), and the reusable workflows your onboarding repository calls at the tag.
+
+![How a OneDoorAI release is made](docs/images/14-releasing.png)
+
+Your settings live in your own repository, made from [onboarding/](onboarding/). Changes are pull requests checked
+offline by `plan.yml`; a merge runs `deploy.yml` in your GitHub environment `gateway`, which signs in to Google Cloud
+without a stored key (GitHub's OIDC token exchanged by workload identity federation for a short-lived token of the
+deployer); `evals.yml` runs the eval gate after it; four Monday jobs keep the release, keys, models and guardrail
+scorecard current.
+
+![The onboarding repository's workflows](docs/images/15-onboarding-workflows.png)
+
+![deploy.yml: what each action runs](docs/images/16-deploy-actions.png)
 
 ## New in 1.1.5: the open edition
 
@@ -806,6 +900,43 @@ Armor and the Google identity adapter passed again; the gateway no longer calls 
 the dashboard's first `/runs` over 1,000 runs took 6.6 to 10.5 s (16.9 s with 1.1.4); `dashboard.min_instances` keeps
 instances running and goes back to 0.
 
+**1.1.6, the open edition, live** on 3 December 2026, on one Linux VM with the release's images built there, Keycloak
+26.4.7 as the identity provider and a CPU vLLM 0.34.0 (`Qwen/Qwen3-0.6B`):
+- **OIDC agents**: a Keycloak agent answered; refused with 401 and the reason in the door's log: an issuer not allowed,
+  an unknown subject, a wrong audience, a person's token at the door, an expired token, a two-hour token; a stopped agent
+  refused at once, and answered again after `agents start`.
+- **The key desk**: a member gets exactly `{key, team, member}`; an unverified email, an outsider, a foreign issuer, an
+  agent's token and a person with no allowed group refused; asking for another member returns your own key; no master
+  key, database or admin service reachable from it; one write-once audit object per request, a delete refused even to
+  the runner's admin identity. `onedoorai login` on Windows 11 with the browser and the Windows Credential Manager.
+  Found: a token issued before a person was disabled still got their key for the rest of its life (295 s left); kept,
+  and the leaver runbook says to revoke the key first.
+- **vLLM**: answer, stream, a card number refused, the reasoning checked, `cost_source: derived` with the exact cost,
+  a fallback to Ollama with vLLM stopped; the gate with a vLLM candidate, its licence in the evidence.
+- **A TLS-inspecting proxy** (Squid with its own CA): Keycloak, the agent, the key desk and the Gemini API through it
+  with the bundle; refused without it.
+- **Secrets in logs**: none in about 600 lines.
+
+**1.1.6, the Google edition, live** the same day: a v1.1.5 deployment from the onboarding repository upgraded to 1.1.6
+(plan 0 to add, 5 to change, 0 to destroy; a second plan found nothing); every Google adapter again; then the 1.1.6
+switches on:
+- **OIDC agents with the published keys**: the same 401 cases as the open edition, a stopped agent refused within 0.1 s.
+  **Key rotation**: a token on a new key refused until the job published it, then both keys answered; a key published
+  while passive and then made active answered at once. **The issuer down**: refresh failed, nothing published, the alert
+  opened about 3 minutes later; earlier tokens still answered; a forged signature and `alg: none` refused; the Google
+  agent answered throughout. The firewall log showed no connection from the gateway's subnet to the issuer.
+- **The key desk** behind the internal load balancer: the same cases; its identity can read its members' keys only (the
+  master key, the database address, other secrets and the admin service refused); only the runner can add a JWKS
+  version.
+- **vLLM** at a private endpoint: answer, stream, Model Armor refusing an injection on the vLLM row, the reasoning; an
+  unlisted endpoint refused at plan.
+- **`db_max_connections`**: 300000 and 13 refused; 150 warned; 100 applied, a 22 s Cloud SQL update, 136 of 136 calls
+  answered across it.
+- **Secrets in logs**: none in about 5,000 lines.
+
+Not tested live in 1.1.6: Entra ID, Okta and Auth0 (Community); the 3-hour "no keys published" alert (in place, not
+waited out); the Gemini API (Google answered 503 all morning; its code is unchanged since 1.1.5, which it passed).
+
 **Not tested live**: the GPU profile. The `door-gpu` image is built and published, not tested live on a GPU; the
 classifiers' speed on a T4 was measured separately ([GUARDRAIL-FINDINGS](docs/GUARDRAIL-FINDINGS.md#on-a-gpu)).
 
@@ -828,7 +959,7 @@ and on-premises callers, embeddings with a real model, and the drift schedule (i
 They are signed. Verify with cosign 3 or newer:
 
 ```bash
-cosign verify ghcr.io/fluxorsoft/onedoorai/gateway:1.1.5 \
+cosign verify ghcr.io/fluxorsoft/onedoorai/gateway:1.1.6 \
   --certificate-identity-regexp '^https://github.com/fluxorsoft/onedoorai/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -837,7 +968,8 @@ The Python parts are on PyPI as [onedoorai](https://pypi.org/project/onedoorai/)
 `onedoorai[litellm]` for the parts that run inside a LiteLLM proxy): `onedoorai admin`, `key`, `spend`, `rotate`, `models`.
 Since 1.1.4: `onedoorai[dashboard]` (`onedoorai dashboard`), `onedoorai[postgres]` (the PostgreSQL cost sink),
 `onedoorai[gcp]` (the Google identity adapter's libraries). Since 1.1.5: `onedoorai[presidio]` and `onedoorai[classifier]`
-(the open guardrail's layers).
+(the open guardrail's layers). Since 1.1.6: `onedoorai[oidc]` (the OIDC identity adapter) and `onedoorai[login]`
+(`onedoorai login` with the operating system's keychain).
 
 Cloud Run cannot pull from GHCR directly: copy them by digest to
 your Artifact Registry, or let the workflow build its own.
