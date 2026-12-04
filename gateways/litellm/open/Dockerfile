@@ -19,7 +19,9 @@ FROM ${UV_IMAGE} AS uv
 
 FROM ${LITELLM_IMAGE} AS base
 USER root
-RUN rm -rf /app/enterprise /app/.venv/lib/python3.*/site-packages/litellm_enterprise* /opt/liteadmin /app/docker \
+# 1.1.7: LiteLLM 1.112 also ships the enterprise folder inside its package (site-packages/litellm/enterprise, under the
+# BerriAI Enterprise licence); nothing outside that folder imports it, so it is removed too.
+RUN rm -rf /app/enterprise /app/.venv/lib/python3.*/site-packages/litellm_enterprise* /app/.venv/lib/python3.*/site-packages/litellm/enterprise /opt/liteadmin /app/docker \
     && test -z "$(find / -xdev -iname '*litellm_enterprise*' -not -path '/proc/*' 2>/dev/null)"
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_NO_CACHE=1 UV_PYTHON=/app/.venv/bin/python
