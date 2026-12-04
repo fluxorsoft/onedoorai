@@ -17,7 +17,7 @@ Make a **private** repository from this folder: its settings name projects, and 
 
 ## Workflows
 
-![Your onboarding repository: every workflow, and when it runs](https://raw.githubusercontent.com/fluxorsoft/onedoorai/v1.1.6/docs/images/15-onboarding-workflows.png)
+![Your onboarding repository: every workflow, and when it runs](https://raw.githubusercontent.com/fluxorsoft/onedoorai/v1.1.7/docs/images/15-onboarding-workflows.png)
 
 | Workflow | When | Does |
 |---|---|---|
@@ -39,7 +39,7 @@ walks through a candidate, its approval, a re-test and the scorecard.
 the job is exchanged (workload identity federation) for a short-lived token of the deployer service account. What each
 action runs:
 
-![deploy.yml: what each action runs](https://raw.githubusercontent.com/fluxorsoft/onedoorai/v1.1.6/docs/images/16-deploy-actions.png)
+![deploy.yml: what each action runs](https://raw.githubusercontent.com/fluxorsoft/onedoorai/v1.1.7/docs/images/16-deploy-actions.png)
 
 ## Set up
 

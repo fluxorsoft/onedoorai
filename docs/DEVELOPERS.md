@@ -105,7 +105,7 @@ onedoorai run -- codex                             # the tool gets LLM_KEY (and 
 ```
 
 To install with every dependency pinned by hash (the release's `requirements/cli.txt`):
-`pip install --require-hashes -r requirements/cli.txt && pip install --no-deps onedoorai==1.1.6`.
+`pip install --require-hashes -r requirements/cli.txt && pip install --no-deps onedoorai==1.1.7`.
 
 `login.json` holds the key desk's address and your provider's details:
 `{"desk": "https://keydesk.llm.internal.example.com", "issuer": "https://idp.example.com/realms/acme", "client_id": "onedoorai-cli"}`

@@ -84,6 +84,48 @@ Community: documented and unit-tested against the provider's published behaviour
 | key_store | `secret-manager` | Community | none |
 <!-- adapter-levels:end -->
 
+## New in 1.1.7: fixes from running the open edition end to end
+
+Fixes only: nothing new to switch on, and nothing that was on changes. LiteLLM stays at 1.110.3; the runner and
+dashboard images move to Inspect 0.3.294 (the Inspect plug-in is tested with 0.3.292, 0.3.293 and 0.3.294).
+
+- **The admin record works beside the key desk.** On the open edition the key desk writes its events to the same store
+  as the daily admin record (`audit/keydesk-<time>-<id>/`). `onedoorai audit` took the newest folder as the previous
+  record, and from the first key desk sign-in on every run failed (HTTP 404). It now reads only admin-record folders
+  (`audit/<UTC time>/`), so the chain continues; the Google Cloud reader takes only `audit/<time>.json` as well.
+- **A generated file never becomes a directory.** The doors mount `generated/` files with `create_host_path: false`:
+  a file missing for a moment (an apply while a door restarts) now stops that container ("bind source path does not
+  exist") and the next start after the apply works; before, Docker left an empty root-owned directory in its place and
+  the apply failed. The docs say the safe order: stop the doors, apply, start them ([OPEN-EDITION](docs/OPEN-EDITION.md)).
+- **A team without `cloud: vm` is told so.** A team file that names no cloud and lacks only `project` and
+  `app_service_account` gets "(a team on the open edition's machine says cloud: vm and needs neither)".
+- **The dashboard works with today's libraries.** `opentelemetry-api` 1.46.0 (4 December 2026) breaks FastAPI 0.165's
+  telemetry, so every dashboard request answered 500 on a fresh install; the image pins 1.45.3 and the `[dashboard]`
+  extra requires `opentelemetry-api<1.46`.
+- **Docs** ([OPEN-EDITION](docs/OPEN-EDITION.md), [EVALUATING](docs/EVALUATING.md)): own `/opt/onedoorai` before
+  cloning as an ordinary user; the door starts only when every key the catalogue names is stored; `keys_follow_team`
+  (or rotate) when a team gains a model or a fallback; switching doors (stop and remove the running one first, both
+  use 4001); while PostgreSQL is down calls are answered but their records are not written or retried; a judge model
+  on a CPU (`--max-connections 1`, short judge instructions); the open example catalogue names its `model_provider`
+  and `identity`.
+- **Adapter levels follow the release being checked.** `scripts/levels.py check` without `--release` now checks for the
+  package's own version, as the publish step does, so the two can no longer disagree.
+
+**Upgrading from 1.1.6** (measured live on 4 December 2026, a door with 1.1.6 data): back up, stop the doors, apply
+`clouds/vm`, start them, run the key step. About a minute; every key and usage record kept; no database migration
+(LiteLLM unchanged).
+
+**Tested live for 1.1.7** (the open edition, one VM): the companion workshop's route on 1.1.6, the upgrade in place, then
+`live/run.py`: OIDC 13 of 13 against Keycloak 26.4.7; postgres, files evidence, files keys, Ollama, Gemini, rules,
+Presidio, the classifier, S3 (SeaweedFS and Cloudflare R2) and vLLM (vllm-openai-cpu 0.34.0) all passed: these
+adapters are Certified for 1.1.7. The Google Cloud adapters were not live-tested for 1.1.7 and stay Tested (1.1.6).
+
+**LiteLLM 1.112.1 is not in 1.1.7.** It was tested in full with these fixes, and is kept as the tag `1.1.8-rc1` (source
+only: no images, no package). With one worker per door it answered about 13% fewer calls a second than 1.110.3 at the
+door's limit (same machine, the images alternated); upstream LiteLLM alone showed the same direction (median 1.68 s
+instead of 1.01 s at 60 calls a second against a 1 s model). It also ships its enterprise folder inside the package,
+which 1.1.8-rc1's images remove.
+
 ## New in 1.1.6: agents and people by OIDC
 
 Additions that are off unless chosen: a 1.1.5 deployment on Google Cloud upgraded with the same settings behaves as
@@ -959,7 +1001,7 @@ and on-premises callers, embeddings with a real model, and the drift schedule (i
 They are signed. Verify with cosign 3 or newer:
 
 ```bash
-cosign verify ghcr.io/fluxorsoft/onedoorai/gateway:1.1.6 \
+cosign verify ghcr.io/fluxorsoft/onedoorai/gateway:1.1.7 \
   --certificate-identity-regexp '^https://github.com/fluxorsoft/onedoorai/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
