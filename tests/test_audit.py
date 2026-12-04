@@ -55,6 +55,11 @@ class AuditToAStoreTest(unittest.TestCase):
             self.assertNotIn("sk-x", json.dumps(saved))
             with self.assertRaises(EvidenceExists):
                 to_store(store, self.Admin([]), now="2026-12-03T100000Z")
+            # 1.1.7 (F8): the key desk writes its events beside the records; "keydesk-..." sorts after every date,
+            # and the next record must still chain to the last record, not to an event
+            store.put("audit", "keydesk-20261203T110000Z-ab12cd34", {"event.json": b'{"message": "keydesk"}'})
+            third = to_store(store, self.Admin([{"team_alias": "orders", "team_id": "id"}]), now="2026-12-04T100000Z")
+            self.assertEqual(third["previous"], second["digest"])
         finally:
             for p in d.rglob("*"):
                 try:

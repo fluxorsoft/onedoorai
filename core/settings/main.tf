@@ -381,7 +381,7 @@ locals {
     local.schema > local.readable ? ["catalogue: settings schema ${local.schema} needs a newer gateway; this version reads up to ${local.readable}"] : [],
     [for t, v in local.whole : "${t}: cloud '${try(v.cloud, "gcp")}' is not available (available: ${join(", ", local.clouds)})" if !contains(local.clouds, try(v.cloud, "gcp"))],
     [for m, c in local.catalogue.models : "catalogue: model '${m}' has provider '${try(c.provider, "vertex")}', not available (available: ${join(", ", local.providers)})" if !contains(local.providers, try(c.provider, "vertex"))],
-    [for t, v in local.teams : "${t}: missing ${join(", ", setsubtract(setsubtract(local.required, keys(v)), try(v.cloud, "gcp") == "vm" ? local.vm_optional : []))}" if !contains(keys(local.whole), t)],
+    [for t, v in local.teams : "${t}: missing ${join(", ", setsubtract(setsubtract(local.required, keys(v)), try(v.cloud, "gcp") == "vm" ? local.vm_optional : []))}${!can(v.cloud) && length(setsubtract(setsubtract(local.required, keys(v)), local.vm_optional)) == 0 ? " (a team on the open edition's machine says cloud: vm and needs neither)" : ""}" if !contains(keys(local.whole), t)],
     [for t in keys(local.teams) : "${t}: a team name is 2 to 20 lower-case letters, digits and hyphens" if !can(regex("^[a-z][a-z0-9-]{1,19}$", t))],
     [for t, v in local.whole : "${t}: residency '${v.residency}' is not in the catalogue" if !contains(keys(local.catalogue.residency), v.residency)],
     [for t, v in local.whole : "${t}: residency '${v.residency}' needs the team in approved_teams" if !contains(try(local.catalogue.residency[v.residency].approved_teams, [t]), t)],

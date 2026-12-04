@@ -461,6 +461,7 @@ class SumsAndFallbackTest(unittest.TestCase):
             shutil.rmtree(d, ignore_errors=True)
 
 
+@unittest.skipIf(TestClient is None, "the dashboard's libraries are not installed")
 class PromptInjectionNotCheckedTest(unittest.TestCase):
     """1.1.5: the open edition's door writes prompt_injection ("off" or the classifier's model) in every usage record;
     the guardrails page counts the calls whose door had the classifier off, per team, from the sums or the records."""
@@ -666,6 +667,7 @@ class SlowStoreTest(unittest.TestCase):
             shutil.rmtree(d, ignore_errors=True)
 
 
+@unittest.skipIf(TestClient is None, "the dashboard's libraries are not installed")
 class WarmUpTest(unittest.TestCase):
     """1.1.5: the dashboard reads every run's evidence when it starts (DASHBOARD_WARM); a page asked meanwhile waits for
     that read instead of reading the same documents again, and 64 are read at once (measured with this fixture, 1,000

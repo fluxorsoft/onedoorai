@@ -14,8 +14,11 @@ x-door: &door
   depends_on:
     postgres: {condition: service_healthy}
   volumes:
-    - ./generated/door/config.yaml:/etc/litellm/config.yaml:ro
-    - ./generated/door:/etc/onedoorai/door:ro             # 1.1.6: agent-issuers.json (OIDC agents)
+    # 1.1.7: generated files are mounted with create_host_path: false. A file missing for a moment (an apply while a door
+    # restarts) stops the container with "bind source path does not exist" instead of Docker making an empty, root-owned
+    # directory in its place; the next restart after the apply starts it. Stop the doors, apply, start them (OPEN-EDITION).
+    - {type: bind, source: ./generated/door/config.yaml, target: /etc/litellm/config.yaml, read_only: true, bind: {create_host_path: false}}
+    - {type: bind, source: ./generated/door, target: /etc/onedoorai/door, read_only: true, bind: {create_host_path: false}}  # 1.1.6: agent-issuers.json (OIDC agents)
     - ./keys:/srv/keys:ro
   secrets: [usage-writer-dsn]
   environment: &door-env
@@ -167,7 +170,7 @@ services:
     secrets: [evidence-access-key, evidence-secret-key]
     volumes:
       - ${ONEDOORAI_REPO:-..}:/srv/repo:ro
-      - ./generated:/srv/generated:ro
+      - {type: bind, source: ./generated, target: /srv/generated, read_only: true, bind: {create_host_path: false}}
       - ./keys:/srv/keys
     networks: [door]
 
@@ -194,7 +197,7 @@ services:
       EVIDENCE_S3_SECRET_KEY_FILE: /run/secrets/keydesk-evidence-secret-key
     secrets: [keydesk-evidence-access-key, keydesk-evidence-secret-key]
     volumes:
-      - ./generated/keydesk:/etc/onedoorai/keydesk:ro
+      - {type: bind, source: ./generated/keydesk, target: /etc/onedoorai/keydesk, read_only: true, bind: {create_host_path: false}}
       - ./keys/members:/srv/keys/members:ro
     read_only: true
     tmpfs: [/tmp]

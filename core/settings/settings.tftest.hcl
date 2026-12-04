@@ -418,6 +418,8 @@ run "a_google_team_still_needs_its_project_and_service_account" {
   expect_failures = [output.teams, output.deployments]
   assert {
     condition = (anytrue([for e in output.errors : strcontains(e, "onprem: missing app_service_account, project")])
+      # 1.1.7 (F3): a team that names no cloud and lacks only these two is told about cloud: vm
+      && anytrue([for e in output.errors : strcontains(e, "onprem: missing app_service_account, project (a team on the open edition's machine says cloud: vm")])
     && !anytrue([for e in output.errors : strcontains(e, "onvm:")]))
     error_message = join("\n", output.errors)
   }
