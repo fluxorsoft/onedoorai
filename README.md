@@ -66,21 +66,21 @@ Community: documented and unit-tested against the provider's published behaviour
 | Kind | Adapter | Level | Last live pass |
 |---|---|---|---|
 | model_provider | `gemini` | Tested | 1.1.5 (2026-12-02) |
-| model_provider | `ollama` | Certified | 1.1.6 (2026-12-03) |
-| model_provider | `vertex` | Certified | 1.1.6 (2026-12-03) |
-| model_provider | `vllm` | Certified | 1.1.6 (2026-12-03, against vllm-0.34.0-cpu) |
-| guardrail | `classifier` | Certified | 1.1.6 (2026-12-03) |
-| guardrail | `model-armor` | Certified | 1.1.6 (2026-12-03) |
-| guardrail | `presidio` | Certified | 1.1.6 (2026-12-03) |
-| guardrail | `rules` | Certified | 1.1.6 (2026-12-03) |
-| identity | `google` | Certified | 1.1.6 (2026-12-03) |
-| identity | `oidc` | Certified | 1.1.6 (2026-12-03, against keycloak-26.4.7) |
-| cost_sink | `bigquery` | Certified | 1.1.6 (2026-12-03) |
-| cost_sink | `postgres` | Certified | 1.1.6 (2026-12-03) |
-| evidence_store | `files` | Certified | 1.1.6 (2026-12-03) |
-| evidence_store | `gcs` | Certified | 1.1.6 (2026-12-03) |
-| evidence_store | `s3` | Certified | 1.1.6 (2026-12-03) |
-| key_store | `files` | Certified | 1.1.6 (2026-12-03) |
+| model_provider | `ollama` | Tested | 1.1.6 (2026-12-03) |
+| model_provider | `vertex` | Tested | 1.1.6 (2026-12-03) |
+| model_provider | `vllm` | Tested | 1.1.6 (2026-12-03, against vllm-0.34.0-cpu) |
+| guardrail | `classifier` | Tested | 1.1.6 (2026-12-03) |
+| guardrail | `model-armor` | Tested | 1.1.6 (2026-12-03) |
+| guardrail | `presidio` | Tested | 1.1.6 (2026-12-03) |
+| guardrail | `rules` | Tested | 1.1.6 (2026-12-03) |
+| identity | `google` | Tested | 1.1.6 (2026-12-03) |
+| identity | `oidc` | Certified | 1.1.7 (2026-12-04, against keycloak-26.4.7) |
+| cost_sink | `bigquery` | Tested | 1.1.6 (2026-12-03) |
+| cost_sink | `postgres` | Tested | 1.1.6 (2026-12-03) |
+| evidence_store | `files` | Tested | 1.1.6 (2026-12-03) |
+| evidence_store | `gcs` | Tested | 1.1.6 (2026-12-03) |
+| evidence_store | `s3` | Tested | 1.1.6 (2026-12-03) |
+| key_store | `files` | Tested | 1.1.6 (2026-12-03) |
 | key_store | `secret-manager` | Community | none |
 <!-- adapter-levels:end -->
 

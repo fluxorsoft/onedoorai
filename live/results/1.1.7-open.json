@@ -1,0 +1,195 @@
+{
+ "live": true,
+ "release": "1.1.7",
+ "date": "2026-12-04",
+ "region": "local",
+ "run": "live check of the open edition's OIDC adapter for 1.1.7, 4 December 2026: the agent path (S1 to S6, S16) on the 1.1.7 images (LiteLLM 1.110.3) against Keycloak 26.4.7, from the door's network",
+ "adapters": [
+  {
+   "kind": "identity",
+   "name": "oidc",
+   "test": "live/checks/oidc.py",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "oidc-agent",
+    "oidc-unknown-issuer",
+    "oidc-not-in-map",
+    "oidc-wrong-audience",
+    "oidc-expired",
+    "oidc-long-lived",
+    "oidc-stopped"
+   ],
+   "run": "live check of the open edition's OIDC adapter for 1.1.7, 4 December 2026: the agent path (S1 to S6, S16) on the 1.1.7 images (LiteLLM 1.110.3) against Keycloak 26.4.7, from the door's network",
+   "date": "2026-12-04",
+   "region": "local",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "kind": "identity",
+   "name": "oidc",
+   "test": "live/checks/oidc.py",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "keydesk-member",
+    "keydesk-unverified",
+    "keydesk-outsider",
+    "keydesk-unknown-issuer",
+    "keydesk-other-member",
+    "keydesk-agent-token"
+   ],
+   "run": "live check of the open edition's OIDC adapter for 1.1.7, 4 December 2026: the key desk (S7, S9, S12, S17, member, outsider) on the 1.1.7 images against Keycloak 26.4.7, from the key desk's network",
+   "date": "2026-12-04",
+   "region": "local",
+   "against": "keycloak-26.4.7"
+  }
+ ],
+ "checks": [
+  {
+   "check": "oidc-agent",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "oidc-unknown-issuer",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "oidc-not-in-map",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "oidc-wrong-audience",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "oidc-expired",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "oidc-long-lived",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "oidc-stopped",
+   "group": "failure handling",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "keydesk-member",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "keydesk-unverified",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "keydesk-outsider",
+   "group": "team isolation",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "keydesk-unknown-issuer",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "keydesk-other-member",
+   "group": "team isolation",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "keydesk-agent-token",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  }
+ ]
+}
