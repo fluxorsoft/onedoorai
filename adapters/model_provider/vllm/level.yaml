@@ -1,5 +1,6 @@
 # model_provider/vllm: written by scripts/levels.py from live results; never by hand
-level: tested
+level: certified
 records:
   - {"release": "1.1.6", "date": "2026-12-03", "result": "pass", "test": "live/checks/vllm.py", "region": "europe-west2", "run": "1.1.6 live test, open edition, VM odai-116-vm (n2-standard-8), release-1.1.6 b995948, 2026-12-03", "edition": "open", "against": "vllm-0.34.0-cpu"}
   - {"release": "1.1.6", "date": "2026-12-03", "result": "pass", "test": "live/checks/vllm.py", "region": "europe-west1", "run": "live acceptance of 1.1.6, 3 December 2026, Google edition (the trial projects, upgraded from v1.1.5 to release-1.1.6): probe job qa-116-vllm: gateway image 4468b8a-live116g as the orders app (llm-app, its team key) on the team network; vLLM 0.34.0 CPU on a VM in the platform's network", "edition": "google", "against": "vllm-0.34.0-cpu"}
+  - {"release": "1.1.7", "date": "2026-12-04", "result": "pass", "test": "live/checks/vllm.py", "region": "europe-west2", "run": "live check of the open edition's vllm provider for 1.1.7, 4 December 2026 (second run: the doctor with the server's key in its environment and the real vLLM row only; reasoning again): live/run.py on the 1.1.7 images against vllm-openai-cpu 0.34.0 (Qwen3 0.6B)", "edition": "open", "against": "vllm-0.34.0-cpu"}

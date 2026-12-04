@@ -1,5 +1,6 @@
 # model_provider/gemini: written by scripts/levels.py from live results; never by hand
-level: tested
+level: certified
 records:
   - {"release": "1.1.5", "date": "2026-12-02", "result": "pass", "test": "live/test_open_edition.py", "region": "global", "run": "live check of the gemini model provider for 1.1.5, 2 December 2026: a local door (the request filter and LiteLLM 1.110.3 with the open guardrail, rules and presidio) from a cloud: vm settings copy, gemini-3.5-flash-lite on the Gemini API with a free-tier key and synthetic data, live/test_open_edition.py gemini and a gate run with a gemini candidate and judge, evidence in SeaweedFS 4.56"}
   - {"release": "1.1.6", "date": "2026-12-03", "result": "fail", "test": "live/checks/open_edition.py", "region": "europe-west2", "run": "1.1.6 live test, open edition, VM odai-116-vm (n2-standard-8), release-1.1.6 b995948, 2026-12-03", "edition": "open"}
+  - {"release": "1.1.7", "date": "2026-12-04", "result": "pass", "test": "live/checks/open_edition.py", "region": "europe-west2", "run": "live check of the open edition's adapters for 1.1.7, 4 December 2026: live/run.py on the 1.1.7 images (LiteLLM 1.110.3), the workshop VM odai-117-vm (n2-standard-8), classifier door", "edition": "open"}

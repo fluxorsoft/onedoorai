@@ -1,6 +1,7 @@
 # evidence_store/files: written by scripts/levels.py from live results; never by hand
-level: tested
+level: certified
 records:
   - {"release": "1.1.4", "date": "2026-12-01", "result": "pass", "test": "live/test_open_adapters.py", "region": "europe-west2", "run": "live acceptance of 1.1.4, open edition, 1 December 2026: reference VM (Compose, gateway COST_SINK=postgres under postgres.sql roles, the gate with --store files), live/test_open_adapters.py"}
   - {"release": "1.1.5", "date": "2026-12-02", "result": "pass", "test": "live/test_open_adapters.py", "region": "europe-west1", "run": "live check of the postgres cost sink and the files evidence store for 1.1.5, 2 December 2026: build VM, the local Compose stack with the 1.1.5 gateway image (COST_SINK=postgres under postgres.sql roles, three real calls through the door), live/test_open_adapters.py in the gateway image"}
   - {"release": "1.1.6", "date": "2026-12-03", "result": "pass", "test": "live/checks/open_adapters.py", "region": "europe-west2", "run": "live acceptance of 1.1.6, 3 December 2026: build VM odai-116-vm, the local Compose stack with the 1.1.6 gateway image (4468b8a-live116g; COST_SINK=postgres under postgres.sql roles, three real calls through the door), live/run.py in the gateway image", "edition": "open"}
+  - {"release": "1.1.7", "date": "2026-12-04", "result": "pass", "test": "live/checks/open_adapters.py", "region": "europe-west2", "run": "live check of the open edition's adapters for 1.1.7, 4 December 2026: live/run.py on the 1.1.7 images (LiteLLM 1.110.3), the workshop VM odai-117-vm (n2-standard-8), classifier door", "edition": "open"}

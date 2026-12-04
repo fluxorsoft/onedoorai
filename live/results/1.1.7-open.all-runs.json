@@ -1,0 +1,607 @@
+{
+ "live": true,
+ "release": "1.1.7",
+ "date": "2026-12-04",
+ "region": "local",
+ "run": "live check of the open edition's OIDC adapter for 1.1.7, 4 December 2026: the agent path (S1 to S6, S16) on the 1.1.7 images (LiteLLM 1.110.3) against Keycloak 26.4.7, from the door's network",
+ "adapters": [
+  {
+   "kind": "identity",
+   "name": "oidc",
+   "test": "live/checks/oidc.py",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "oidc-agent",
+    "oidc-unknown-issuer",
+    "oidc-not-in-map",
+    "oidc-wrong-audience",
+    "oidc-expired",
+    "oidc-long-lived",
+    "oidc-stopped"
+   ],
+   "run": "live check of the open edition's OIDC adapter for 1.1.7, 4 December 2026: the agent path (S1 to S6, S16) on the 1.1.7 images (LiteLLM 1.110.3) against Keycloak 26.4.7, from the door's network",
+   "date": "2026-12-04",
+   "region": "local",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "kind": "identity",
+   "name": "oidc",
+   "test": "live/checks/oidc.py",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "keydesk-member",
+    "keydesk-unverified",
+    "keydesk-outsider",
+    "keydesk-unknown-issuer",
+    "keydesk-other-member",
+    "keydesk-agent-token"
+   ],
+   "run": "live check of the open edition's OIDC adapter for 1.1.7, 4 December 2026: the key desk (S7, S9, S12, S17, member, outsider) on the 1.1.7 images against Keycloak 26.4.7, from the key desk's network",
+   "date": "2026-12-04",
+   "region": "local",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "kind": "cost_sink",
+   "name": "postgres",
+   "test": "live/checks/open_adapters.py",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "postgres"
+   ],
+   "run": "live check of the open edition's adapters for 1.1.7, 4 December 2026: live/run.py on the 1.1.7 images (LiteLLM 1.110.3), the workshop VM odai-117-vm (n2-standard-8), classifier door",
+   "date": "2026-12-04",
+   "region": "europe-west2"
+  },
+  {
+   "kind": "evidence_store",
+   "name": "files",
+   "test": "live/checks/open_adapters.py",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "files-evidence"
+   ],
+   "run": "live check of the open edition's adapters for 1.1.7, 4 December 2026: live/run.py on the 1.1.7 images (LiteLLM 1.110.3), the workshop VM odai-117-vm (n2-standard-8), classifier door",
+   "date": "2026-12-04",
+   "region": "europe-west2"
+  },
+  {
+   "kind": "key_store",
+   "name": "files",
+   "test": "live/checks/open_edition.py",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "keys"
+   ],
+   "run": "live check of the open edition's adapters for 1.1.7, 4 December 2026: live/run.py on the 1.1.7 images (LiteLLM 1.110.3), the workshop VM odai-117-vm (n2-standard-8), classifier door",
+   "date": "2026-12-04",
+   "region": "europe-west2"
+  },
+  {
+   "kind": "model_provider",
+   "name": "ollama",
+   "test": "live/checks/open_edition.py",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "ollama"
+   ],
+   "run": "live check of the open edition's adapters for 1.1.7, 4 December 2026: live/run.py on the 1.1.7 images (LiteLLM 1.110.3), the workshop VM odai-117-vm (n2-standard-8), classifier door",
+   "date": "2026-12-04",
+   "region": "europe-west2"
+  },
+  {
+   "kind": "model_provider",
+   "name": "gemini",
+   "test": "live/checks/open_edition.py",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "gemini"
+   ],
+   "run": "live check of the open edition's adapters for 1.1.7, 4 December 2026: live/run.py on the 1.1.7 images (LiteLLM 1.110.3), the workshop VM odai-117-vm (n2-standard-8), classifier door",
+   "date": "2026-12-04",
+   "region": "europe-west2"
+  },
+  {
+   "kind": "guardrail",
+   "name": "rules",
+   "test": "live/checks/open_edition.py",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "rules"
+   ],
+   "run": "live check of the open edition's adapters for 1.1.7, 4 December 2026: live/run.py on the 1.1.7 images (LiteLLM 1.110.3), the workshop VM odai-117-vm (n2-standard-8), classifier door",
+   "date": "2026-12-04",
+   "region": "europe-west2"
+  },
+  {
+   "kind": "guardrail",
+   "name": "presidio",
+   "test": "live/checks/open_edition.py",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "presidio"
+   ],
+   "run": "live check of the open edition's adapters for 1.1.7, 4 December 2026: live/run.py on the 1.1.7 images (LiteLLM 1.110.3), the workshop VM odai-117-vm (n2-standard-8), classifier door",
+   "date": "2026-12-04",
+   "region": "europe-west2"
+  },
+  {
+   "kind": "guardrail",
+   "name": "classifier",
+   "test": "live/checks/open_edition.py",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "classifier"
+   ],
+   "run": "live check of the open edition's adapters for 1.1.7, 4 December 2026: live/run.py on the 1.1.7 images (LiteLLM 1.110.3), the workshop VM odai-117-vm (n2-standard-8), classifier door",
+   "date": "2026-12-04",
+   "region": "europe-west2"
+  },
+  {
+   "kind": "evidence_store",
+   "name": "s3",
+   "test": "live/checks/open_edition.py",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "s3"
+   ],
+   "run": "live check of the open edition's adapters for 1.1.7, 4 December 2026: live/run.py on the 1.1.7 images (LiteLLM 1.110.3), the workshop VM odai-117-vm (n2-standard-8), classifier door",
+   "date": "2026-12-04",
+   "region": "europe-west2"
+  },
+  {
+   "kind": "model_provider",
+   "name": "vllm",
+   "test": "live/checks/vllm.py",
+   "edition": "open",
+   "mode": "live",
+   "result": "fail",
+   "checks": [
+    "vllm-doctor",
+    "vllm-answer",
+    "vllm-stream",
+    "vllm-card",
+    "vllm-reasoning",
+    "vllm-record"
+   ],
+   "run": "live check of the open edition's vllm provider for 1.1.7, 4 December 2026: live/run.py on the 1.1.7 images (LiteLLM 1.110.3) against vllm-openai-cpu 0.34.0 (Qwen3 0.6B), the workshop VM odai-117-vm",
+   "date": "2026-12-04",
+   "region": "europe-west2",
+   "against": "vllm-0.34.0-cpu"
+  },
+  {
+   "kind": "model_provider",
+   "name": "vllm",
+   "test": "live/checks/vllm.py",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "vllm-doctor",
+    "vllm-answer",
+    "vllm-stream",
+    "vllm-card",
+    "vllm-reasoning",
+    "vllm-record"
+   ],
+   "run": "live check of the open edition's vllm provider for 1.1.7, 4 December 2026 (second run: the doctor with the server's key in its environment and the real vLLM row only; reasoning again): live/run.py on the 1.1.7 images against vllm-openai-cpu 0.34.0 (Qwen3 0.6B)",
+   "date": "2026-12-04",
+   "region": "europe-west2",
+   "against": "vllm-0.34.0-cpu"
+  },
+  {
+   "kind": "evidence_store",
+   "name": "s3",
+   "test": "live/checks/open_edition.py",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "s3"
+   ],
+   "run": "live check of the s3 evidence store against Cloudflare R2 (EU endpoint) for 1.1.7, 4 December 2026: live/run.py in a 1.1.7 door container on the workshop VM",
+   "date": "2026-12-04",
+   "region": "eu"
+  }
+ ],
+ "checks": [
+  {
+   "check": "oidc-agent",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "oidc-unknown-issuer",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "oidc-not-in-map",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "oidc-wrong-audience",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "oidc-expired",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "oidc-long-lived",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "oidc-stopped",
+   "group": "failure handling",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "keydesk-member",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "keydesk-unverified",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "keydesk-outsider",
+   "group": "team isolation",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "keydesk-unknown-issuer",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "keydesk-other-member",
+   "group": "team isolation",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "keydesk-agent-token",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/oidc.py",
+   "kind": "identity",
+   "name": "oidc",
+   "against": "keycloak-26.4.7"
+  },
+  {
+   "check": "postgres",
+   "group": "usage and cost",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/open_adapters.py",
+   "kind": "cost_sink",
+   "name": "postgres"
+  },
+  {
+   "check": "files-evidence",
+   "group": "database",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/open_adapters.py",
+   "kind": "evidence_store",
+   "name": "files"
+  },
+  {
+   "check": "keys",
+   "group": "authentication",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/open_edition.py",
+   "kind": "key_store",
+   "name": "files"
+  },
+  {
+   "check": "ollama",
+   "group": "model routing",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/open_edition.py",
+   "kind": "model_provider",
+   "name": "ollama"
+  },
+  {
+   "check": "gemini",
+   "group": "model routing",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/open_edition.py",
+   "kind": "model_provider",
+   "name": "gemini"
+  },
+  {
+   "check": "rules",
+   "group": "guardrails",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/open_edition.py",
+   "kind": "guardrail",
+   "name": "rules"
+  },
+  {
+   "check": "presidio",
+   "group": "guardrails",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/open_edition.py",
+   "kind": "guardrail",
+   "name": "presidio"
+  },
+  {
+   "check": "classifier",
+   "group": "guardrails",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/open_edition.py",
+   "kind": "guardrail",
+   "name": "classifier"
+  },
+  {
+   "check": "s3",
+   "group": "database",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/open_edition.py",
+   "kind": "evidence_store",
+   "name": "s3"
+  },
+  {
+   "check": "vllm-doctor",
+   "group": "model routing",
+   "edition": "open",
+   "mode": "live",
+   "result": "fail",
+   "test": "live/checks/vllm.py",
+   "kind": "model_provider",
+   "name": "vllm",
+   "against": "vllm-0.34.0-cpu"
+  },
+  {
+   "check": "vllm-answer",
+   "group": "model routing",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/vllm.py",
+   "kind": "model_provider",
+   "name": "vllm",
+   "against": "vllm-0.34.0-cpu"
+  },
+  {
+   "check": "vllm-stream",
+   "group": "model routing",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/vllm.py",
+   "kind": "model_provider",
+   "name": "vllm",
+   "against": "vllm-0.34.0-cpu"
+  },
+  {
+   "check": "vllm-card",
+   "group": "guardrails",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/vllm.py",
+   "kind": "model_provider",
+   "name": "vllm",
+   "against": "vllm-0.34.0-cpu"
+  },
+  {
+   "check": "vllm-reasoning",
+   "group": "model routing",
+   "edition": "open",
+   "mode": "live",
+   "result": "fail",
+   "test": "live/checks/vllm.py",
+   "kind": "model_provider",
+   "name": "vllm",
+   "against": "vllm-0.34.0-cpu"
+  },
+  {
+   "check": "vllm-record",
+   "group": "usage and cost",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/vllm.py",
+   "kind": "model_provider",
+   "name": "vllm",
+   "against": "vllm-0.34.0-cpu"
+  },
+  {
+   "check": "vllm-doctor",
+   "group": "model routing",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/vllm.py",
+   "kind": "model_provider",
+   "name": "vllm",
+   "against": "vllm-0.34.0-cpu"
+  },
+  {
+   "check": "vllm-answer",
+   "group": "model routing",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/vllm.py",
+   "kind": "model_provider",
+   "name": "vllm",
+   "against": "vllm-0.34.0-cpu"
+  },
+  {
+   "check": "vllm-stream",
+   "group": "model routing",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/vllm.py",
+   "kind": "model_provider",
+   "name": "vllm",
+   "against": "vllm-0.34.0-cpu"
+  },
+  {
+   "check": "vllm-card",
+   "group": "guardrails",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/vllm.py",
+   "kind": "model_provider",
+   "name": "vllm",
+   "against": "vllm-0.34.0-cpu"
+  },
+  {
+   "check": "vllm-reasoning",
+   "group": "model routing",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/vllm.py",
+   "kind": "model_provider",
+   "name": "vllm",
+   "against": "vllm-0.34.0-cpu"
+  },
+  {
+   "check": "vllm-record",
+   "group": "usage and cost",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/vllm.py",
+   "kind": "model_provider",
+   "name": "vllm",
+   "against": "vllm-0.34.0-cpu"
+  },
+  {
+   "check": "s3",
+   "group": "database",
+   "edition": "open",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/open_edition.py",
+   "kind": "evidence_store",
+   "name": "s3"
+  }
+ ]
+}
