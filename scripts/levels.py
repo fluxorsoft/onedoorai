@@ -8,7 +8,7 @@
 The level is never typed by hand: it follows from the records, and `check` fails when a file says more than its records
 show. Records are added only from a live run's results, by `record`:
 
-  python3 scripts/levels.py check [--release 1.1.7]
+  python3 scripts/levels.py check [--release 1.1.8rc1]
   python3 scripts/levels.py record --results live-results.json
   python3 scripts/levels.py table      README.md's adapter table, between its markers, from the level files
 
@@ -83,9 +83,17 @@ def level(records, release):
 def check(release=None, root=ROOT):
     """Every built-in adapter has its file, and each file's level follows from its records: for `release` when given (the
     publish workflow passes the tag, so nothing is Certified for a release without its own live pass), else for the
-    newest release in its records."""
+    package's own version (src/onedoorai/__init__.py), so the plain check and the release check agree (1.1.7: a patch
+    release that live-tests some adapters only), else for the newest release in its records."""
     problems = []
     release = str(release).lstrip("v") if release else release  # the publish workflow passes the tag, v1.1.6
+    named = release  # MUST_BE_CERTIFIED is checked only for a release named on the command line (the publish step)
+    if not release:
+        init = root / "src" / "onedoorai" / "__init__.py"
+        if init.exists():
+            import re as _re
+            m = _re.search(r'^__version__ = "([^"]+)"', init.read_text(encoding="utf-8"), _re.M)
+            release = m.group(1) if m else None
     found = {(p.parent.parent.name, p.parent.name) for p in files(root)}
     sys.path.insert(0, str(root / "src"))
     from onedoorai.core.adapters import BUILT_IN
@@ -102,7 +110,7 @@ def check(release=None, root=ROOT):
         if v.get("level") != want:
             problems.append(f"{p.relative_to(root).as_posix()}: says '{v.get('level')}', its records show '{want}' for {for_release}")
         adapter = (p.parent.parent.name, p.parent.name)
-        if release and adapter in MUST_BE_CERTIFIED and version(release) >= MUST_BE_CERTIFIED[adapter] and want != "certified":
+        if named and adapter in MUST_BE_CERTIFIED and version(release) >= MUST_BE_CERTIFIED[adapter] and want != "certified":
             problems.append(f"{p.relative_to(root).as_posix()}: release {release} relies on {'/'.join(adapter)}, which has no live pass for it")
     readme = root / "README.md"
     if readme.exists():

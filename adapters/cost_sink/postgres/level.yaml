@@ -1,5 +1,5 @@
 # cost_sink/postgres: written by scripts/levels.py from live results; never by hand
-level: certified
+level: tested
 records:
   - {"release": "1.1.4", "date": "2026-12-01", "result": "pass", "test": "live/test_open_adapters.py", "region": "europe-west2", "run": "live acceptance of 1.1.4, open edition, 1 December 2026: reference VM (Compose, gateway COST_SINK=postgres under postgres.sql roles, the gate with --store files), live/test_open_adapters.py"}
   - {"release": "1.1.5", "date": "2026-12-02", "result": "pass", "test": "live/test_open_adapters.py", "region": "europe-west1", "run": "live check of the postgres cost sink and the files evidence store for 1.1.5, 2 December 2026: build VM, the local Compose stack with the 1.1.5 gateway image (COST_SINK=postgres under postgres.sql roles, three real calls through the door), live/test_open_adapters.py in the gateway image"}

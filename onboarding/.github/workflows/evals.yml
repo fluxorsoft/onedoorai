@@ -41,8 +41,8 @@ jobs:
       pull-requests: write
       issues: write
       id-token: write
-    uses: fluxorsoft/onedoorai/.github/workflows/gate.yml@v1.1.7
+    uses: fluxorsoft/onedoorai/.github/workflows/gate.yml@1.1.8-rc1
     with:
-      version: v1.1.7
+      version: 1.1.8-rc1
       aliases: ${{ inputs.aliases || '' }}
     secrets: inherit

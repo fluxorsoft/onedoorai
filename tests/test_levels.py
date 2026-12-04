@@ -22,6 +22,8 @@ class LevelsTest(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp())
         shutil.copytree(ROOT / "adapters", self.root / "adapters")
         shutil.copytree(ROOT / "src", self.root / "src")
+        init = self.root / "src" / "onedoorai" / "__init__.py"  # no package version: checks follow the records
+        init.write_text("".join(l for l in init.read_text(encoding="utf-8").splitlines(True) if not l.startswith("__version__")), encoding="utf-8")
         for p in levels.files(self.root):  # a fresh copy: no live records yet, whatever this repository has recorded
             levels.write(p, {"level": "community", "records": []})
 
@@ -34,6 +36,15 @@ class LevelsTest(unittest.TestCase):
 
     def test_the_files_here_are_consistent(self):
         self.assertEqual(levels.check(root=ROOT), [])
+
+    def test_the_plain_check_reads_the_package_version(self):
+        # 1.1.7: without --release, levels are checked for the package's own version, as the publish workflow checks them
+        levels.record(self.results(), root=self.root)                       # a pass for 1.1.3: Certified
+        init = self.root / "src" / "onedoorai" / "__init__.py"
+        init.write_text(init.read_text(encoding="utf-8") + '__version__ = "1.1.4"' + chr(10), encoding="utf-8")
+        self.assertTrue(any("says 'certified', its records show 'tested' for 1.1.4" in p for p in levels.check(root=self.root)))
+        self.assertEqual([p for p in levels.check(root=self.root) if "model-armor" in p],
+                         [p for p in levels.check(release="v1.1.4", root=self.root) if "model-armor" in p])
 
     def test_a_live_pass_certifies_that_release_only(self):
         levels.record(self.results(), root=self.root)

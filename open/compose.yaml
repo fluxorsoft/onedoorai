@@ -72,7 +72,7 @@ services:
   # the admin service: the runner's way to LiteLLM's admin API (teams, keys, budgets); no guardrail, no inference
   door-admin:
     <<: *door
-    image: ghcr.io/fluxorsoft/onedoorai/door:1.1.7
+    image: ghcr.io/fluxorsoft/onedoorai/door:1.1.8-rc1
     environment:
       <<: *door-env
       GATEWAY_ROLE: admin
@@ -82,7 +82,7 @@ services:
   # the door: one of three, chosen by COMPOSE_PROFILES (.env)
   door:                                     # standard: the rule check and Presidio; prompt injection not checked
     <<: *door
-    image: ghcr.io/fluxorsoft/onedoorai/door:1.1.7
+    image: ghcr.io/fluxorsoft/onedoorai/door:1.1.8-rc1
     profiles: [standard]
     depends_on:
       postgres: {condition: service_healthy}
@@ -92,7 +92,7 @@ services:
       DOOR_CLASSIFIER: "off"
   door-classifier:                          # classifier: the same plus Qwen3Guard-Gen-0.6B on the CPU (seconds a call)
     <<: *door
-    image: ghcr.io/fluxorsoft/onedoorai/door-classifier:1.1.7
+    image: ghcr.io/fluxorsoft/onedoorai/door-classifier:1.1.8-rc1
     profiles: [classifier]
     depends_on:
       postgres: {condition: service_healthy}
@@ -105,7 +105,7 @@ services:
       door: {aliases: [door]}
   door-gpu:                                 # gpu: the classifier on an NVIDIA GPU (docs/OPEN-EDITION.md); not tested live
     <<: *door
-    image: ghcr.io/fluxorsoft/onedoorai/door-gpu:1.1.7
+    image: ghcr.io/fluxorsoft/onedoorai/door-gpu:1.1.8-rc1
     profiles: [gpu]
     depends_on:
       postgres: {condition: service_healthy}
@@ -125,7 +125,7 @@ services:
   # the same image and guardrail as the standard door; the master key is refused as a caller's key (403)
   door-developer:
     <<: *door
-    image: ghcr.io/fluxorsoft/onedoorai/door:1.1.7
+    image: ghcr.io/fluxorsoft/onedoorai/door:1.1.8-rc1
     profiles: [developer]
     depends_on:
       postgres: {condition: service_healthy}
@@ -147,7 +147,7 @@ services:
 
   # the jobs (never started by `up`): docker compose run --rm runner <keys | budgets | audit | gate | retest> ...
   runner:
-    image: ghcr.io/fluxorsoft/onedoorai/runner-open:1.1.7
+    image: ghcr.io/fluxorsoft/onedoorai/runner-open:1.1.8-rc1
     profiles: [jobs]
     entrypoint: ["python", "-m", "onedoorai"]
     environment:
@@ -179,7 +179,7 @@ services:
   # reachable from it. It reads only the members folder, read-only, and writes only its audit objects (an S3 identity
   # that may put under audit/keydesk- only). Put your TLS proxy in front of 127.0.0.1:4004.
   keydesk:
-    image: ghcr.io/fluxorsoft/onedoorai/door:1.1.7
+    image: ghcr.io/fluxorsoft/onedoorai/door:1.1.8-rc1
     profiles: [keydesk]
     environment:
       GATEWAY_ROLE: keydesk
@@ -207,7 +207,7 @@ services:
 
   # the read-only dashboard (profile dashboard), behind OIDC sign-in: oauth2-proxy on 127.0.0.1:4002 is the only way in
   dashboard:
-    image: ghcr.io/fluxorsoft/onedoorai/dashboard:1.1.7
+    image: ghcr.io/fluxorsoft/onedoorai/dashboard:1.1.8-rc1
     profiles: [dashboard]
     environment:
       DASHBOARD_AUTH: proxy

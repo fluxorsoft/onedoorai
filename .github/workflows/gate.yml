@@ -29,7 +29,7 @@ on:
       version:
         type: string
         required: true
-        description: "The gateway release, for example v1.1.7"
+        description: "The gateway release, for example 1.1.8-rc1"
       gateway_repository:
         type: string
         default: fluxorsoft/onedoorai
