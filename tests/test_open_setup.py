@@ -29,7 +29,8 @@ class SetupScript(unittest.TestCase):
     def test_two_identities_the_dashboard_reads_and_lists_only(self):
         self.run_setup()
         ids = {i["name"]: i for i in json.loads(self.read("seaweedfs-s3.json"))["identities"]}
-        self.assertEqual(set(ids), {"evidence", "dashboard"})
+        self.assertEqual(set(ids), {"evidence", "dashboard", "keydesk"})  # 1.1.6: the key desk may only write its events
+        self.assertEqual(ids["keydesk"]["actions"], ["Write:evidence/evidence/audit/keydesk-*"])
         self.assertEqual(ids["evidence"]["actions"], ["Read", "Write", "List", "Admin"])
         self.assertEqual(ids["dashboard"]["actions"], ["Read", "List"])
         self.assertEqual(ids["evidence"]["credentials"], [{"accessKey": self.read("evidence-access-key"),
