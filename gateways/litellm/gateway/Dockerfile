@@ -7,9 +7,7 @@
 ARG LITELLM_IMAGE
 FROM ${LITELLM_IMAGE} AS open
 USER root
-# 1.1.7: LiteLLM 1.112 also ships the enterprise folder inside its package (site-packages/litellm/enterprise, under the
-# BerriAI Enterprise licence); nothing outside that folder imports it, so it is removed too.
-RUN rm -rf /app/enterprise /app/.venv/lib/python3.*/site-packages/litellm_enterprise* /app/.venv/lib/python3.*/site-packages/litellm/enterprise /opt/liteadmin /app/docker \
+RUN rm -rf /app/enterprise /app/.venv/lib/python3.*/site-packages/litellm_enterprise* /opt/liteadmin /app/docker \
     && test -z "$(find / -xdev -iname '*litellm_enterprise*' -not -path '/proc/*' 2>/dev/null)"
 COPY gateways/litellm/gateway/config.yaml gateways/litellm/gateway/guard.py gateways/litellm/gateway/armor.py gateways/litellm/gateway/usage.py gateways/litellm/gateway/capture.py /etc/litellm/
 COPY src/onedoorai /opt/onedoorai/onedoorai

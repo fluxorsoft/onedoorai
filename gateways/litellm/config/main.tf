@@ -3,7 +3,7 @@
 terraform {
   required_version = ">= 1.11"
   required_providers {
-    litellm = { source = "BerriAI/litellm", version = "~> 1.112.0" } # the version of the proxy
+    litellm = { source = "BerriAI/litellm", version = "~> 1.110.0" } # the version of the proxy
     google  = { source = "hashicorp/google", version = "~> 7.46" }
     random  = { source = "hashicorp/random", version = "~> 3.7" }
   }

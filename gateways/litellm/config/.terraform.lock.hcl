@@ -2,22 +2,22 @@
 # Manual edits may be lost in future updates.
 
 provider "registry.terraform.io/berriai/litellm" {
-  version     = "1.112.1"
-  constraints = "~> 1.112.0"
+  version     = "1.110.3"
+  constraints = "~> 1.110.0"
   hashes = [
-    "h1:4m8wDaqfAPX0wdcoGuCRiVC1zaD59o/+4WfeRtTxX2A=",
-    "h1:dB1FQN6NhFBqgSR1DJO4u9GdcqwwWavjm27K6AjSuVU=",
-    "h1:q/0590zPgmatrkVW3fuCnQxqvSwWuWCDPRk90CL5fdo=",
-    "zh:0b665bf0c50f06b3f0386d05dca436906ba0564ff168a129e902af67fe08fdf2",
-    "zh:0e253d03844ac16571f056c66fee2f3f680bdc9c695239796046a9a159ce954d",
-    "zh:223a1328303df9469083b7142df1d7d4307da0f238e30317bdf95d8c861887d0",
-    "zh:4255ec290d84c1b0c81d18cfa8bee834654ebc99eafa3088059e33d7a1285cfc",
-    "zh:6bcfdfef77fb3b6a80ee8d3597cc89857ff30669e5f63ff49ff3929cb986926a",
-    "zh:6e357ffe3515530f75390fc5bb6cabba6f53f54737888e331e8599c025b5495a",
-    "zh:86cc19eabdc9ffed27abaa773ff71cb479a2005bfa31476d3c0c2a1bb819a626",
-    "zh:9a9c412dd565552ce84eae523b8f990a7ac5665b5b4019aa3ddde71e449faad7",
-    "zh:b0ef30701aa5d5b038cbc1495d0c339604b64610851afbb84fb256ec5ad3b706",
-    "zh:b312422fa91eff6829b6d5a36c7485f6c9992684571453e41ec7482fff0c12e8",
+    "h1:StZRySWS8JkXuKDggIEwNs3hHW/bBmAv7Kmntt9ZtZI=",
+    "h1:e9vu5EQo4bWhpd5FTBTzROhcsZ/hr/rbhTuKbT/xgFo=",
+    "h1:y5iu5N2G067y6iyf2TobOEsDvhlcnkrjctosmf+msjU=",
+    "zh:09a97df85d1019cf31e981bda0979d22c6d110ac4b397f5cf6bf81ff85b8bb6d",
+    "zh:0d9e0e0c1d0649917cb97be2a7ba24b608df8ac9eb504c993b26ce7c9a51769d",
+    "zh:0e3eee95e9a423bfcf3f132ac2ccc84e2ac0d630b90010d62fc771ae09ab4880",
+    "zh:1e623b2a5ebab005b00ae5ffb2fe172c3a24248d34a6dd41972efa9d48de6d33",
+    "zh:2bb97b8280311f550f07f20d088589c9ca7ab6cc3797fd39586b8535492c94df",
+    "zh:34e445f4037cf7974d1d9afb842fb6247e7901f90889efc24b553b321c57148f",
+    "zh:426ccd5937aadeb10802f9efac9c85ffc5dc19526c5eb51dd0839d87f5bbf9db",
+    "zh:65545e148684366683e092742d6e8e7248ab3d1fea48c73c7505859e5cc8c04a",
+    "zh:6e88a0fd3d36ec7faab70c7d144bb047063ba40ff672dc603744d9ac4888b99e",
+    "zh:c19d9fd9e04becf23a188006374fba3ea26d4ffbaecd8a1734875665eb8d7d00",
     "zh:f809ab383cca0a5f83072981c64208cbd7fa67e986a86ee02dd2c82333221e32",
   ]
 }
