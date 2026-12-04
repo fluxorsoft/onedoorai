@@ -1,6 +1,6 @@
 """The open edition's guardrail bridge (onedoorai.litellm.guardrail.DoorGuardrail) inside LiteLLM's guardrail hooks, with
 pretend layers: what each layer reads, refusals that name the layer, fail closed, and streamed answers held until checked.
-Needs LiteLLM (the gateway's version, 1.110.3); skipped without it."""
+Needs LiteLLM (the gateway's version, 1.112.1); skipped without it."""
 import asyncio
 import json
 import os

@@ -1,5 +1,5 @@
 """The open edition's model providers (since 1.1.5): gemini (the Gemini API) and ollama. Rows, checks and prices without
-LiteLLM; and, where LiteLLM is installed (the gateway's own version, 1.110.3), the rows called through LiteLLM's router
+LiteLLM; and, where LiteLLM is installed (the gateway's own version, 1.112.1), the rows called through LiteLLM's router
 against a pretend Gemini API and a pretend Ollama on 127.0.0.1, so the rows are known to work, keys by reference."""
 import json
 import os

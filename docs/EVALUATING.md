@@ -3,7 +3,7 @@
 [Inspect](https://inspect.aisi.org.uk/) can run its evaluations through the gateway's apps' door, with a team's key, the
 same way an app calls it: the calls are checked by the request filter and the guardrail, counted against the key's budget
 and limits, and written to the usage record. This page gives the commands that work with OneDoorAI 1.1.6 and Inspect's
-built-in `litellm-proxy` provider (tested with `inspect_ai` 0.3.292). Inspect is a project of the UK AI Security
+built-in `litellm-proxy` provider (tested with `inspect_ai` 0.3.292 to 0.3.294). Inspect is a project of the UK AI Security
 Institute; OneDoorAI is not affiliated with it.
 
 - [The base address ends in /v1](#the-base-address-ends-in-v1)
@@ -131,9 +131,9 @@ INSPECT_REQUIRED_HOOKS=onedoorai/onedoorai_correlation \
   model calls: extra rows are retries (`ok: false`) and earlier attempts of a retried sample.
 - `INSPECT_REQUIRED_HOOKS` makes Inspect refuse to start a run without the plug-in, so no run is untagged by mistake.
   `ONEDOORAI_INSPECT_TAG=off` turns the plug-in off for a run.
-- It uses Inspect's public hooks only, and is tested with `inspect_ai` 0.3.292; the extra allows 0.3.292 up to, not
+- It uses Inspect's public hooks only, and is tested with `inspect_ai` 0.3.292, 0.3.293 and 0.3.294; the extra allows 0.3.292 up to, not
   including, 0.3.300. The upper bound moves one Inspect release at a time, and only after the plug-in's tests pass on
-  that release. The runner and dashboard images install exactly the tested release (`INSPECT_VERSION`, 0.3.292), and
+  that release. The runner and dashboard images install exactly the newest tested release (`INSPECT_VERSION`, 0.3.294), and
   their pin moves the same way.
 
 ## Prices from the catalogue, without MODEL_INFO_ON

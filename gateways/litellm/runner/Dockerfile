@@ -11,7 +11,7 @@ FROM hashicorp/terraform:1.16.5 AS terraform
 FROM ${BASE}
 ARG GATE=off
 ARG GATE_PACKAGES=""
-ARG INSPECT_VERSION=0.3.292
+ARG INSPECT_VERSION=0.3.294
 COPY --from=terraform /bin/terraform /bin/terraform
 COPY core/settings /repo/core/settings
 COPY gateways/litellm/config /repo/gateways/litellm/config

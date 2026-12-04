@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /
 COPY pyproject.toml LICENSE /build/
 COPY src/onedoorai /build/src/onedoorai
 # the versions the dashboard is tested with (the extras allow a range)
-RUN pip install --no-cache-dir -q "/build[dashboard,gcp,postgres]" inspect_ai==0.3.292 fastapi==0.165.0 uvicorn==0.55.0 \
+RUN pip install --no-cache-dir -q "/build[dashboard,gcp,postgres]" inspect_ai==0.3.294 fastapi==0.165.0 uvicorn==0.55.0 \
       jinja2==3.1.6 pyyaml==6.0.2 google-auth==2.40.3 cryptography==50.0.2 "psycopg[binary]==3.3.9" \
     && rm -rf /build && useradd -m -u 65532 dashboard && mkdir -p /srv/cache && chown dashboard /srv/cache
 COPY adapters /srv/adapters

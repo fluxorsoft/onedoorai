@@ -1,4 +1,4 @@
-"""The sample's correlation id on every model call, with public Inspect APIs only (tested with inspect_ai 0.3.292).
+"""The sample's correlation id on every model call, with public Inspect APIs only (tested with inspect_ai 0.3.292 to 0.3.294).
 
 1. on_sample_attempt_start runs inside the sample's own task, after Inspect has made the sample's Store current. For this
    hook, sample_id is the uuid the logged EvalSample carries (the same on every retry of the sample). The id

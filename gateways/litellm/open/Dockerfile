@@ -30,7 +30,7 @@ RUN uv pip freeze > /tmp/litellm-held.txt \
     && /app/.venv/bin/python -c "import spacy; spacy.load('en_core_web_sm')" \
     && uv pip freeze > /tmp/door-packages.txt \
     && /app/.venv/bin/python -c "import litellm.proxy.proxy_server" \
-    && test "$(uv pip show litellm | sed -n 's/^Version: //p')" = 1.110.3
+    && test "$(uv pip show litellm | sed -n 's/^Version: //p')" = 1.112.1
 COPY gateways/litellm/gateway/guard.py gateways/litellm/gateway/usage.py gateways/litellm/gateway/capture.py gateways/litellm/open/doorguard.py /etc/litellm/
 COPY src/onedoorai /opt/onedoorai/onedoorai
 
@@ -47,7 +47,7 @@ RUN grep -viE '^(tokenizers|huggingface-hub)==' /tmp/litellm-held.txt > /tmp/cla
     && uv pip install --constraint /tmp/classifier-held.txt transformers==4.57.6 tokenizers==0.22.2 huggingface-hub==0.36.2 \
     && /app/.venv/bin/python -c "import transformers, tokenizers, huggingface_hub; assert (transformers.__version__, tokenizers.__version__, huggingface_hub.__version__) == ('4.57.6', '0.22.2', '0.36.2')" \
     && /app/.venv/bin/python -c "import litellm.proxy.proxy_server" \
-    && test "$(uv pip show litellm | sed -n 's/^Version: //p')" = 1.110.3 \
+    && test "$(uv pip show litellm | sed -n 's/^Version: //p')" = 1.112.1 \
     && /app/.venv/bin/python -c "from huggingface_hub import snapshot_download as d; d('Qwen/Qwen3Guard-Gen-0.6B', revision='fada3b2f655b89601929198343c94cd2f64d93cc', local_dir='/models/qwen3guard-gen-0.6b')" \
     && rm -rf /models/qwen3guard-gen-0.6b/.cache && chmod -R a+rX /models \
     && test -f /models/qwen3guard-gen-0.6b/LICENSE
@@ -62,7 +62,7 @@ RUN grep -viE '^(tokenizers|huggingface-hub)==' /tmp/litellm-held.txt > /tmp/cla
     && uv pip install --constraint /tmp/classifier-held.txt transformers==4.57.6 tokenizers==0.22.2 huggingface-hub==0.36.2 \
     && /app/.venv/bin/python -c "import transformers, tokenizers, huggingface_hub; assert (transformers.__version__, tokenizers.__version__, huggingface_hub.__version__) == ('4.57.6', '0.22.2', '0.36.2')" \
     && /app/.venv/bin/python -c "import litellm.proxy.proxy_server" \
-    && test "$(uv pip show litellm | sed -n 's/^Version: //p')" = 1.110.3 \
+    && test "$(uv pip show litellm | sed -n 's/^Version: //p')" = 1.112.1 \
     && /app/.venv/bin/python -c "from huggingface_hub import snapshot_download as d; d('Qwen/Qwen3Guard-Gen-0.6B', revision='fada3b2f655b89601929198343c94cd2f64d93cc', local_dir='/models/qwen3guard-gen-0.6b')" \
     && rm -rf /models/qwen3guard-gen-0.6b/.cache && chmod -R a+rX /models
 
