@@ -3,7 +3,7 @@
 #   gateway http://127.0.0.1:4001       what apps call, behind the request filter
 name: llm-gateway-local
 x-litellm: &litellm
-  image: ghcr.io/fluxorsoft/onedoorai/gateway:1.1.6
+  image: ghcr.io/fluxorsoft/onedoorai/gateway:1.1.7
   depends_on:
     db:
       condition: service_healthy
@@ -43,7 +43,7 @@ services:
   # mounted read-only; usage records from PostgreSQL when COST_SINK=postgres and COST_SINK_DSN are set.
   dashboard:
     profiles: [dashboard]
-    image: ghcr.io/fluxorsoft/onedoorai/dashboard:1.1.6
+    image: ghcr.io/fluxorsoft/onedoorai/dashboard:1.1.7
     environment:
       DASHBOARD_AUTH: proxy
       DASHBOARD_PROXY_FROM: 172.31.250.10
