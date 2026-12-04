@@ -3,6 +3,8 @@
 schema: 3
 key_maker: litellm
 adapters:
+  model_provider: ollama        # the default a row without `provider` gets; each model below names its own. Say it on
+  identity: oidc                # the open edition, or the dashboard shows the Google Cloud defaults (vertex, google)
   guardrail: rules              # the open guardrail: rules, Presidio and (when switched on) the classifier
   cost_sink: postgres
   evidence_store: s3            # SeaweedFS in the Compose file, or Cloudflare R2; files for a folder

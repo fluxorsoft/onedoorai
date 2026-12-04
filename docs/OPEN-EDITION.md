@@ -43,6 +43,16 @@ Models: Gemini through the Gemini API, and local models through Ollama.
 Exactly one door for apps runs (the developers' door can run beside it). Choose it, and the other profiles, with `COMPOSE_PROFILES` in `open/.env`
 (`standard,ollama` by default).
 
+To switch doors (for example `standard` to `classifier`), remove the running door before you start the new one: both
+listen on 4001, and `docker compose up -d` does not stop a service whose profile you took out, so the new door cannot
+bind its port.
+
+```bash
+docker compose stop door door-classifier door-gpu && docker compose rm -f door door-classifier door-gpu
+sudo sed -i 's/^COMPOSE_PROFILES=standard/COMPOSE_PROFILES=classifier/' .env      # or edit .env
+docker compose up -d
+```
+
 How settings become the door's config, with the same rules as the Google Cloud edition (`core/settings`):
 
 - `clouds/vm` is a Terraform root that only writes files: `generated/door/config.yaml` (the models and the guardrail),
@@ -73,6 +83,7 @@ How settings become the door's config, with the same rules as the Google Cloud e
 ## Set it up
 
 ```bash
+sudo mkdir -p /opt/onedoorai /opt/settings-repo && sudo chown "$USER": /opt/onedoorai /opt/settings-repo
 git clone https://github.com/fluxorsoft/onedoorai /opt/onedoorai && cd /opt/onedoorai/open
 sudo ./setup.sh                                   # .env, secrets/ and keys/ with random values, never printed
 # the Gemini API key into the key store: docs/KEY-STORE.md#the-platforms-own-keys
@@ -81,6 +92,13 @@ terraform -chdir=../clouds/vm init && terraform -chdir=../clouds/vm apply -var s
 docker compose up -d                              # PostgreSQL, SeaweedFS, the admin service, the door, Ollama
 docker compose exec ollama ollama pull qwen3:0.6b && docker compose exec ollama ollama cp qwen3:0.6b qwen3-0.6b
 ```
+
+The first line makes the two folders yours: cloned with `sudo`, they would be root's, and git refuses to work in a
+repository another user owns ("dubious ownership"). Clone your settings repository into `/opt/settings-repo` the same way.
+
+**The door starts only when every key the catalogue names is stored.** A hosted-model row (Gemini) with no key in the
+key store keeps the door and the admin service restarting; that is on purpose (a door never starts half-configured).
+Store the key, or take the row out, and they start.
 
 Then:
 
@@ -108,13 +126,17 @@ docker compose run --rm runner keys --teams /srv/generated/runner/teams.json --w
 The teams are made or updated in LiteLLM with their models, monthly budget and limits. The same fields are set by
 Terraform on Google Cloud. A team that is not in the settings is reported, never deleted. Keys are made, kept, rotated
 and deleted as the settings say, and their values written only to the files key store ([KEY-STORE](KEY-STORE.md)).
-After a settings change: `terraform -chdir=clouds/vm apply`, then restart the doors so they read the new config
-(`docker compose up -d` alone does not: the config is a mounted file, and Compose only recreates a container whose own
-settings changed), then the key step:
+After a settings change: stop the doors, `terraform -chdir=clouds/vm apply`, start them, then the key step. The doors
+read the config only at start (`docker compose up -d` alone does not restart them: the config is a mounted file, and
+Compose only recreates a container whose own settings changed). Stop them first because the apply replaces the
+generated files (delete, then write): a door restarting in that moment finds the file missing. Since 1.1.7 such a door
+stops with "bind source path does not exist" and starts on its next restart; before 1.1.7 Docker put an empty directory
+where the file was, and the apply then failed.
 
 ```bash
-docker compose restart door-admin door        # and door-classifier, door-gpu or door-developer, whichever you run
-docker compose restart keydesk                # if you run the key desk: it reads its members at start
+docker compose stop door-admin door door-classifier door-gpu door-developer keydesk     # whichever you run
+terraform -chdir=../clouds/vm apply -var settings_dir=/opt/settings-repo/settings
+docker compose up -d                          # the doors (and the key desk, which reads its members at start)
 ```
 
 ## The jobs
@@ -128,6 +150,9 @@ Every job is one `docker compose run --rm runner <job>`:
 | Admin record | `audit` | daily: what LiteLLM is set to, write-once in the evidence store (`evidence/audit/` in the bucket), chained day to day |
 | Eval gate | `gate --aliases candidates` (or `--base <ref>`) | when the settings change: evidence in the store, summaries with `--summaries` |
 | Retirement re-test | `retest plan --settings /srv/repo/<settings>` | when a model is retiring |
+
+With a judge on the machine's processor, run the gate with `--max-connections 1` and short judge instructions
+([EVALUATING](EVALUATING.md#a-judge-on-a-cpu)).
 
 `open/systemd/` has an example timer that runs the daily jobs:
 
@@ -148,6 +173,10 @@ Their lines go to the journal (`journalctl -u onedoorai-jobs`): alert on `"level
 
 The example uses `qwen3-0.6b` (Qwen3 0.6B, Apache-2.0), a small model that runs on a CPU. Failover works as on Google
 Cloud: a team model's `fallback` is another of its models (the example's `support-chat` falls back to its local model).
+
+A key keeps the list of models its team had when the key was made. When you give a team a new model, or a fallback, set
+`keys_follow_team: true` in the catalogue (off by default) so the key step adds it to the team's existing keys, or rotate
+the keys: otherwise the old keys get 403 on the new model and a fallback to it fails ([OPERATIONS](OPERATIONS.md)).
 
 ## The GPU profile
 
@@ -228,9 +257,12 @@ HTTP_PROXY=http://proxy.corp.example.com:3128
 
 ## Upgrades and backups
 
-- **Upgrades.** Pull the new release's images (in `open/compose.yaml`, OneDoorAI's own images are pinned by version
-  tag and the third-party images by digest), apply `clouds/vm` again, then
+- **Upgrades.** Back up first (below). Pull the new release's images (in `open/compose.yaml`, OneDoorAI's own images are
+  pinned by version tag and the third-party images by digest), stop the doors, apply `clouds/vm` again, then
   `docker compose up -d` (the new image tags recreate the doors, so they read the new config) and the key step. LiteLLM's database schema is migrated by the admin service on start.
+- **When PostgreSQL is down** the doors keep answering (a database never fails a call), but the usage records of those
+  calls are not written and are not retried when it returns: the door logs `llm cost sink failed` and keeps the record's
+  line in its own log. Plan database restarts for a quiet moment.
 - **Back up**:
   - the PostgreSQL volume (`pg_dump` the `litellm` and `usage` databases);
   - `open/.env`, `open/secrets/` and `open/keys/`;

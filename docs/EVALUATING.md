@@ -20,6 +20,7 @@ Institute; OneDoorAI is not affiliated with it.
 - [End to end: from candidate to approval, re-test and scorecard](#end-to-end-from-candidate-to-approval-re-test-and-scorecard)
 - [Refusals in an evaluation](#refusals-in-an-evaluation)
 - [Free tiers: the candidate and the judge share limits](#free-tiers-the-candidate-and-the-judge-share-limits)
+- [A judge on a CPU](#a-judge-on-a-cpu)
 - [Model Armor notes](#model-armor-notes)
 
 ## The base address ends in /v1
@@ -393,6 +394,20 @@ On a free tier (the Gemini API free tier, for example) the per-minute limit belo
 under test and the judge are the same provider model, they share it, and many calls come back 429 (each one is in the
 usage record, `ok: false`, `error_code: "429"`). Give the judge a different model, or use a paid key, and keep
 `--max-connections` low (4, say). Free tiers may also let the provider use what is sent: evaluate with synthetic data only.
+
+## A judge on a CPU
+
+On the open edition the judge can be a small local model on the machine's processor (Ollama, a vLLM CPU image). It is
+slow, and the defaults are set for hosted models:
+
+- **One connection.** The gate sends 4 samples at once by default (`--max-connections`, or `GATE_MAX_CONNECTIONS`). A CPU
+  judge answers one at a time, so the others wait, time out (408) and the router then refuses with 429: the run stalls.
+  Run the gate with `--max-connections 1`.
+- **Short judge instructions.** A model that reasons at length before it grades (Qwen3, for example) can spend thousands
+  of tokens on each sample. Give the scorer short instructions, `model_graded_fact(instructions=JUDGE)`, that end with the
+  model's switch for no reasoning where it has one (`/no_think` for Qwen3).
+- **Expect minutes a sample.** Measured on 8 CPU cores with a 1.7B candidate and a 1.7B judge: about 20 minutes for a
+  five-sample suite. Use a hosted judge, or a GPU, for anything bigger.
 
 ## Model Armor notes
 
