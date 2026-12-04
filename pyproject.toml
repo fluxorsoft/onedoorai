@@ -24,7 +24,8 @@ litellm = ["litellm>=1.108.15"]
 # the plug-in's tests pass on that release
 inspect = ["inspect_ai>=0.3.292,<0.3.300"]
 # the read-only dashboard (onedoorai dashboard): the web app, and Inspect's log reader at the same range as [inspect]
-dashboard = ["inspect_ai>=0.3.292,<0.3.300", "fastapi>=0.119,<1", "uvicorn>=0.30,<1", "jinja2>=3.1.6,<4", "pyyaml>=6.0.2,<7"]
+# opentelemetry-api 1.46.0 (2026-12-04) changed get_logger, which FastAPI 0.165's telemetry calls: every request 500
+dashboard = ["inspect_ai>=0.3.292,<0.3.300", "fastapi>=0.119,<1", "opentelemetry-api<1.46", "uvicorn>=0.30,<1", "jinja2>=3.1.6,<4", "pyyaml>=6.0.2,<7"]
 # the PostgreSQL cost sink
 postgres = ["psycopg[binary]>=3.2,<4"]
 # the Google Cloud adapters' extra needs: the identity adapter (IAP and Google ID tokens)
