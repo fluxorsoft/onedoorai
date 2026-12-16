@@ -27,5 +27,20 @@ class ModelInfoMovedTest(unittest.TestCase):
             self.assertIs(model_info_moved(body), body)
 
 
+
+class AwsAdminTest(unittest.TestCase):
+    """The AWS edition (ADMIN_IDENTITY=none): no identity token is asked for, so nothing calls Google's metadata server or
+    the gcloud CLI; the admin service there answers only the runner's network."""
+
+    def test_no_identity_is_added(self):
+        from onedoorai import admin
+
+        os.environ["ADMIN_IDENTITY"] = "none"
+        try:
+            self.assertIsNone(admin.identity())
+        finally:
+            del os.environ["ADMIN_IDENTITY"]
+
+
 if __name__ == "__main__":
     unittest.main()

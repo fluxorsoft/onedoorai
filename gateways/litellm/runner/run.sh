@@ -13,8 +13,8 @@ gate_fail() {
   exit 1
 }
 if [ "${MODE:-plan}" = gate ]; then
-  # the eval gate (eval_gate): no admin service and no Terraform; the eval keys are read from Secret Manager by this job's
-  # own identity. PYTHONPATH is emptied so the installed package is used: Inspect names the plug-in's hook after it.
+  # the eval gate (eval_gate): no admin service and no Terraform; the eval keys are read from the key store (GATE_KEYS:
+  # Secret Manager on Google Cloud, aws-secrets-manager on AWS) by this job's own identity. PYTHONPATH is emptied so the installed package is used: Inspect names the plug-in's hook after it.
   PYTHONPATH= python -c "import inspect_ai, onedoorai.gate" 2>/dev/null || gate_fail error "this runner image has no eval gate (build it with GATE=on)"
   if [ -n "${LLM_CA_PEM:-}" ]; then # a private certificate authority for the door
     cat /etc/ssl/certs/ca-certificates.crt > /tmp/ca.pem && printf '%s\n' "$LLM_CA_PEM" >> /tmp/ca.pem && export SSL_CERT_FILE=/tmp/ca.pem
@@ -43,8 +43,17 @@ for i in $(seq 1 60); do
   [ "$i" = 60 ] && fail "the admin service did not answer"
   sleep 3
 done
-terraform init -input=false -no-color -backend-config="bucket=${STATE_BUCKET}" -backend-config="prefix=config" > /tmp/init.log 2>&1 \
-  || { cat /tmp/init.log; fail "terraform init"; }
+if [ "${STATE_BACKEND:-gcs}" = s3 ]; then
+  # the AWS edition: the state in S3, locked with S3's own lock file (no DynamoDB); the module's backend "gcs" is
+  # replaced by this override, written into the working copy for this run only
+  printf 'terraform {\n  backend "s3" {}\n}\n' > backend_override.tf
+  terraform init -input=false -no-color -backend-config="bucket=${STATE_BUCKET}" -backend-config="key=config/terraform.tfstate" \
+    -backend-config="region=${AWS_REGION}" -backend-config="use_lockfile=true" -backend-config="encrypt=true" > /tmp/init.log 2>&1 \
+    || { cat /tmp/init.log; fail "terraform init"; }
+else
+  terraform init -input=false -no-color -backend-config="bucket=${STATE_BUCKET}" -backend-config="prefix=config" > /tmp/init.log 2>&1 \
+    || { cat /tmp/init.log; fail "terraform init"; }
+fi
 keys() {
   terraform output -json keys > /tmp/wanted.json || fail "terraform output"
   python -m onedoorai keys --wanted /tmp/wanted.json "$@"
