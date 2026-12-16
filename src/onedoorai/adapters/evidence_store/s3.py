@@ -20,77 +20,22 @@ them, so every stored file went through the one write-once path.
 Settings: `bucket` (EVIDENCE_BUCKET), `endpoint` (EVIDENCE_S3_ENDPOINT, for example http://seaweedfs:8333 or
 https://<account>.r2.cloudflarestorage.com), `region` (EVIDENCE_S3_REGION, default us-east-1; R2 uses auto), `prefix`.
 Credentials are never settings: AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY from the environment, or the files named by
-EVIDENCE_S3_ACCESS_KEY_FILE and EVIDENCE_S3_SECRET_KEY_FILE. Addresses are path-style (<endpoint>/<bucket>/<key>).
+EVIDENCE_S3_ACCESS_KEY_FILE and EVIDENCE_S3_SECRET_KEY_FILE; with neither (the AWS edition), the ECS task role's own
+short-lived credentials, with their session token (adapters/_aws.py). Addresses are path-style (<endpoint>/<bucket>/<key>);
+on AWS the endpoint defaults to https://s3.<region>.amazonaws.com when EVIDENCE_S3_ENDPOINT is not set and the task role
+is in use.
 """
 import datetime
 import hashlib
-import hmac
 import os
 import tempfile
-import urllib.error
 import urllib.parse
-import urllib.request
 import xml.etree.ElementTree as ET
 
 from ...core.adapters import AdapterError, EvidenceExists, EvidenceRef
-
-EMPTY = hashlib.sha256(b"").hexdigest()
-
-
-# ---- AWS Signature Version 4 ---------------------------------------------------------------------------------------------
-def _quote(value, safe="-_.~"):
-    return urllib.parse.quote(value, safe=safe)
-
-
-def canonical_query(query):
-    """The query string as SigV4 signs it: each name and value encoded, sorted by name then value."""
-    pairs = urllib.parse.parse_qsl(query, keep_blank_values=True)
-    return "&".join(f"{_quote(k)}={_quote(v)}" for k, v in sorted(pairs))
-
-
-def canonical_request(method, path, query, headers, payload_hash):
-    """(canonical request, signed header names). Path segments are encoded once, as S3 wants (no double encoding)."""
-    names = sorted(h.lower() for h in headers)
-    values = {h.lower(): " ".join(str(v).strip().split()) for h, v in headers.items()}
-    canon = "\n".join([method, _quote(urllib.parse.unquote(path) or "/", safe="-_.~/"), canonical_query(query),
-                       "".join(f"{n}:{values[n]}\n" for n in names), ";".join(names), payload_hash])
-    return canon, ";".join(names)
-
-
-def signing_key(secret_key, date, region, service):
-    key = ("AWS4" + secret_key).encode()
-    for part in (date, region, service, "aws4_request"):
-        key = hmac.new(key, part.encode(), hashlib.sha256).digest()
-    return key
-
-
-def authorization(method, url, headers, payload_hash, access_key, secret_key, region, service="s3"):
-    """The Authorization header for a request whose headers already hold host and x-amz-date (and, for S3,
-    x-amz-content-sha256). Every header given is signed."""
-    u = urllib.parse.urlsplit(url)
-    amz_date = next(v for k, v in headers.items() if k.lower() == "x-amz-date")
-    scope = f"{amz_date[:8]}/{region}/{service}/aws4_request"
-    canon, signed = canonical_request(method, u.path, u.query, headers, payload_hash)
-    to_sign = "\n".join(["AWS4-HMAC-SHA256", amz_date, scope, hashlib.sha256(canon.encode()).hexdigest()])
-    signature = hmac.new(signing_key(secret_key, amz_date[:8], region, service), to_sign.encode(), hashlib.sha256).hexdigest()
-    return f"AWS4-HMAC-SHA256 Credential={access_key}/{scope}, SignedHeaders={signed}, Signature={signature}"
-
-
-# ---- HTTP ---------------------------------------------------------------------------------------------------------------
-class HttpError(Exception):
-    def __init__(self, code, body=b""):
-        super().__init__(f"HTTP {code}")
-        self.code, self.body = code, body
-
-
-def request(method, url, body=None, headers=None, timeout=60):
-    """(status, bytes). Raises HttpError for a status of 400 or more."""
-    r = urllib.request.Request(url, data=body, headers=dict(headers or {}), method=method)
-    try:
-        with urllib.request.urlopen(r, timeout=timeout) as a:
-            return a.status, a.read()
-    except urllib.error.HTTPError as e:
-        raise HttpError(e.code, e.read()) from None
+# the request signing and HTTP moved to adapters/_aws.py in the AWS edition; the names stay here (tests/test_s3.py)
+from .._aws import (EMPTY, CredentialSource, HttpError, _quote, authorization, canonical_query, canonical_request,  # noqa: F401
+                    request, signing_key)
 
 
 def _secret(env, file_env, environ):
@@ -111,16 +56,21 @@ class S3:
         self.bucket = bucket or env.get("EVIDENCE_BUCKET")
         if not self.bucket:
             raise ValueError("the evidence bucket is needed (EVIDENCE_BUCKET)")
-        self.endpoint = (endpoint or env.get("EVIDENCE_S3_ENDPOINT") or "").rstrip("/")
+        self.region = region or env.get("EVIDENCE_S3_REGION") or env.get("AWS_REGION") or "us-east-1"
+        on_aws = bool(env.get("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI") or env.get("AWS_CONTAINER_CREDENTIALS_FULL_URI"))
+        default = f"https://s3.{self.region}.amazonaws.com" if on_aws else ""
+        self.endpoint = (endpoint or env.get("EVIDENCE_S3_ENDPOINT") or default).rstrip("/")
         if not self.endpoint.startswith(("http://", "https://")):
             raise ValueError("the S3 endpoint is needed, as http(s)://host[:port] (EVIDENCE_S3_ENDPOINT)")
-        self.region = region or env.get("EVIDENCE_S3_REGION") or "us-east-1"
         self.prefix = prefix.strip("/")
         self._access = _secret("AWS_ACCESS_KEY_ID", "EVIDENCE_S3_ACCESS_KEY_FILE", env)
         self._secret_key = _secret("AWS_SECRET_ACCESS_KEY", "EVIDENCE_S3_SECRET_KEY_FILE", env)
+        self._role = None
         if not (self._access and self._secret_key):
-            raise ValueError("the S3 credentials are needed (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or "
-                             "EVIDENCE_S3_ACCESS_KEY_FILE and EVIDENCE_S3_SECRET_KEY_FILE)")
+            if not (env.get("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI") or env.get("AWS_CONTAINER_CREDENTIALS_FULL_URI")):
+                raise ValueError("the S3 credentials are needed (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or "
+                                 "EVIDENCE_S3_ACCESS_KEY_FILE and EVIDENCE_S3_SECRET_KEY_FILE, or an ECS task role)")
+            self._role = CredentialSource(environ=env, http=http)  # the AWS edition: the task role, refreshed
         self._http = http or request
         self._clock = clock or (lambda: datetime.datetime.now(datetime.timezone.utc))
         self.staging = staging or tempfile.mkdtemp(prefix="onedoorai-evidence-")
@@ -136,7 +86,13 @@ class S3:
         digest = hashlib.sha256(payload).hexdigest() if payload else EMPTY
         headers = {"host": urllib.parse.urlsplit(url).netloc, "x-amz-date": self._clock().strftime("%Y%m%dT%H%M%SZ"),
                    "x-amz-content-sha256": digest, **(extra or {})}
-        headers["Authorization"] = authorization(method, url, headers, digest, self._access, self._secret_key, self.region)
+        access, secret_key = self._access, self._secret_key
+        if self._role is not None:  # the task role's credentials, with their session token
+            c = self._role.get()
+            access, secret_key = c.access_key, c.secret_key
+            if c.token:
+                headers["x-amz-security-token"] = c.token
+        headers["Authorization"] = authorization(method, url, headers, digest, access, secret_key, self.region)
         return self._http(method, url, body if method == "PUT" else None, headers)
 
     # ---- names --------------------------------------------------------------------------------------------------------
