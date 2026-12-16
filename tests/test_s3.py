@@ -1,5 +1,6 @@
 """The s3 evidence store (since 1.1.5): our SigV4 signing on AWS's published examples, and write-once against a pretend
 S3 server (conditional PUT, listing in pages, reads). No network beyond 127.0.0.1."""
+import base64
 import hashlib
 import json
 import sys
@@ -73,6 +74,9 @@ class PretendS3(BaseHTTPRequestHandler):
     """Path-style S3 as far as the adapter uses it: PUT with If-None-Match: * (atomic under a lock: 412 when the key
     exists), GET object, ListObjectsV2 in pages of PAGE keys. Every request's signature is checked with the secret."""
     objects, lock, seen, PAGE, IGNORE_CONDITION = {}, threading.Lock(), [], 2, False
+    # an Object Lock bucket, as AWS S3 has it (live test on AWS, 2026-12-16): a PUT without Content-MD5 or an
+    # x-amz-checksum- header is refused (400 InvalidRequest), and a Content-MD5 that is not the body's too (BadDigest)
+    OBJECT_LOCK = True
     SECRET = "pretend-secret"
 
     def _check_signature(self, body):
@@ -97,6 +101,12 @@ class PretendS3(BaseHTTPRequestHandler):
         PretendS3.seen.append(("PUT", self.path, dict(self.headers)))
         if not self._check_signature(body):
             return self._answer(403, b"<Error><Code>SignatureDoesNotMatch</Code></Error>")
+        md5 = self.headers.get("Content-MD5")
+        if PretendS3.OBJECT_LOCK and not md5 and not any(h.lower().startswith("x-amz-checksum-") for h in self.headers):
+            return self._answer(400, b"<Error><Code>InvalidRequest</Code><Message>Content-MD5 OR x-amz-checksum- HTTP "
+                                     b"header is required for Put Object requests with Object Lock parameters</Message></Error>")
+        if md5 and md5 != base64.b64encode(hashlib.md5(body).digest()).decode():
+            return self._answer(400, b"<Error><Code>BadDigest</Code></Error>")
         key = urllib.parse.unquote(self.path.split("?", 1)[0])
         with PretendS3.lock:
             if self.headers.get("If-None-Match") == "*" and key in PretendS3.objects and not PretendS3.IGNORE_CONDITION:
@@ -149,6 +159,13 @@ class S3StoreTest(unittest.TestCase):
         PretendS3.IGNORE_CONDITION = False
         self.env = {"AWS_ACCESS_KEY_ID": "pretend-access", "AWS_SECRET_ACCESS_KEY": PretendS3.SECRET}
         self.store = core.load("evidence_store", "s3", bucket="evidence-bucket", endpoint=self.endpoint, environ=self.env)
+
+    def test_every_put_carries_the_bodys_md5_for_an_object_lock_bucket(self):
+        self.store.put("m", "r1", {"evidence.json": "{}", "a.eval": b"\x00\x01"})
+        puts = [h for method, _, h in PretendS3.seen if method == "PUT"]
+        self.assertEqual(len(puts), 2)
+        self.assertTrue(all("content-md5" in {k.lower() for k in h} for h in puts))  # urllib sends "Content-md5"
+        self.assertIs(self.store.write_once_check(), True)  # the probe's PUTs too
 
     def test_it_meets_the_interface(self):
         self.assertIsInstance(self.store, core.EvidenceStore)

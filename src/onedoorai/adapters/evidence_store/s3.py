@@ -25,6 +25,7 @@ short-lived credentials, with their session token (adapters/_aws.py). Addresses 
 on AWS the endpoint defaults to https://s3.<region>.amazonaws.com when EVIDENCE_S3_ENDPOINT is not set and the task role
 is in use.
 """
+import base64
 import datetime
 import hashlib
 import os
@@ -86,6 +87,9 @@ class S3:
         digest = hashlib.sha256(payload).hexdigest() if payload else EMPTY
         headers = {"host": urllib.parse.urlsplit(url).netloc, "x-amz-date": self._clock().strftime("%Y%m%dT%H%M%SZ"),
                    "x-amz-content-sha256": digest, **(extra or {})}
+        if method == "PUT":  # AWS S3 refuses a PUT to an Object Lock bucket without a checksum header (400 InvalidRequest);
+            # Content-MD5 is the one every S3-compatible store accepts (live test on AWS, 2026-12-16)
+            headers["Content-MD5"] = base64.b64encode(hashlib.md5(payload, usedforsecurity=False).digest()).decode()
         access, secret_key = self._access, self._secret_key
         if self._role is not None:  # the task role's credentials, with their session token
             c = self._role.get()
