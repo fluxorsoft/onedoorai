@@ -2,8 +2,10 @@
 # exchanged for the platform's deploy role (clouds/aws/platform, github_repository): no stored keys. The job runs in
 # the `gateway` environment, the only one the role accepts; protect it with reviewers.
 #
-# Repository variables: AWS_DEPLOY_ROLE (the role's ARN), AWS_REGION (eu-north-1), ONEDOORAI_NAME (onedoorai),
-# SETTINGS_DIR (the settings folder), PLATFORM_TFVARS (optional: a tfvars file in the repository).
+# In the `gateway` environment: the secret AWS_DEPLOY_ROLE (the role's ARN; a secret, so the logs never show it), and
+# the variables AWS_REGION (eu-north-1), ONEDOORAI_NAME (onedoorai), SETTINGS_DIR (the settings folder) and
+# PLATFORM_TFVARS (optional: a tfvars file in the repository). The account number is masked in the logs (image
+# addresses and Terraform's output hold it). A variable AWS_DEPLOY_ROLE is still read when there is no secret.
 name: deploy-aws
 
 on:
@@ -40,9 +42,10 @@ jobs:
           terraform_wrapper: false
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE || vars.AWS_DEPLOY_ROLE }}
           aws-region: ${{ vars.AWS_REGION || 'eu-north-1' }}
           role-session-name: onedoorai-deploy-${{ github.run_id }}
+          mask-aws-account-id: true
       - name: Deploy (${{ inputs.what }})
         env:
           NAME: ${{ vars.ONEDOORAI_NAME || 'onedoorai' }}

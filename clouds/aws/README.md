@@ -61,6 +61,21 @@ Settings that change the platform: `platform.tfvars` (`PLATFORM_TFVARS`), for ex
 `bedrock_guardrail`, `eval_gate`, `evidence_retention_days`, `app_cidrs`, `alarm_email`, `github_repository`,
 `deletion_protection`.
 
+### Deploying from GitHub (no stored keys)
+
+1. Once per account, as an administrator (the build role cannot make it): GitHub's OIDC provider.
+
+       aws iam create-open-id-connect-provider --url https://token.actions.githubusercontent.com \
+         --client-id-list sts.amazonaws.com
+
+2. `github_repository = "<owner>/<repository>"` in `platform.tfvars`, then one `deploy.sh platform` from a laptop: it
+   makes the role `<name>-deploy`, which only that repository's `gateway` environment may take.
+3. In the repository: an environment named `gateway` (with required reviewers, and only the branches that deploy),
+   the secret `AWS_DEPLOY_ROLE` (the role's ARN, output `deploy_role`) and the variables `SETTINGS_DIR`,
+   `PLATFORM_TFVARS`, `AWS_REGION`.
+4. Run `deploy-aws`. The logs mask the account number. Tear down from a laptop: a destroy run by the deploy role
+   would delete that role partway through.
+
 ## Tear down
 
 `clouds/aws/scripts/deploy.sh destroy` (with `deletion_protection = false` applied first). Then check that nothing is
