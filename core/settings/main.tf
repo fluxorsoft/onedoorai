@@ -24,10 +24,13 @@ locals {
   # plan unchanged. A value this version cannot serve yet is refused here, with the reason, rather than half-applied.
   schema   = try(local.catalogue.schema, 1)
   readable = 3 # the newest settings schema this version reads
-  clouds   = ["gcp", "vm"]
+  clouds   = ["aws", "gcp", "vm"]
   # a team on the open edition's VM (cloud: vm, since 1.1.5) has no Google Cloud project or service account: its project,
   # when not given, is its own name (the folder of its keys in the files key store)
   vm_optional = ["project", "app_service_account"]
+  # the AWS edition (cloud: aws): no Google Cloud project or service account either; its project, when not given, is its
+  # own name (the place of its keys in the key store: <prefix>/<project>/<secret>)
+  projectless = ["aws", "vm"]
   providers   = local.installed_adapters.model_provider
 
   # adapters (schema 3): the ones installed in this release, by kind; the same names as the entry points in pyproject.toml
@@ -112,8 +115,8 @@ locals {
   keys_follow_team = try(local.catalogue.keys_follow_team, false)
 
   # a file with a missing field is reported once, and left out of the other checks
-  whole = { for t, v in local.teams : t => merge(v, try(v.cloud, "gcp") == "vm" && !can(v.project) ? { project = t } : {})
-  if alltrue([for f in local.required : contains(keys(v), f) || (try(v.cloud, "gcp") == "vm" && contains(local.vm_optional, f))]) }
+  whole = { for t, v in local.teams : t => merge(v, contains(local.projectless, try(v.cloud, "gcp")) && !can(v.project) ? { project = t } : {})
+  if alltrue([for f in local.required : contains(keys(v), f) || (contains(local.projectless, try(v.cloud, "gcp")) && contains(local.vm_optional, f))]) }
 
   models = merge([for t, v in local.whole : { for a, m in v.models : "${t}/${a}" => {
     team        = t
@@ -381,13 +384,15 @@ locals {
     local.schema > local.readable ? ["catalogue: settings schema ${local.schema} needs a newer gateway; this version reads up to ${local.readable}"] : [],
     [for t, v in local.whole : "${t}: cloud '${try(v.cloud, "gcp")}' is not available (available: ${join(", ", local.clouds)})" if !contains(local.clouds, try(v.cloud, "gcp"))],
     [for m, c in local.catalogue.models : "catalogue: model '${m}' has provider '${try(c.provider, "vertex")}', not available (available: ${join(", ", local.providers)})" if !contains(local.providers, try(c.provider, "vertex"))],
-    [for t, v in local.teams : "${t}: missing ${join(", ", setsubtract(setsubtract(local.required, keys(v)), try(v.cloud, "gcp") == "vm" ? local.vm_optional : []))}${!can(v.cloud) && length(setsubtract(setsubtract(local.required, keys(v)), local.vm_optional)) == 0 ? " (a team on the open edition's machine says cloud: vm and needs neither)" : ""}" if !contains(keys(local.whole), t)],
+    [for t, v in local.teams : "${t}: missing ${join(", ", setsubtract(setsubtract(local.required, keys(v)), contains(local.projectless, try(v.cloud, "gcp")) ? local.vm_optional : []))}${!can(v.cloud) && length(setsubtract(setsubtract(local.required, keys(v)), local.vm_optional)) == 0 ? " (a team on the open edition's machine says cloud: vm and needs neither)" : ""}" if !contains(keys(local.whole), t)],
     [for t in keys(local.teams) : "${t}: a team name is 2 to 20 lower-case letters, digits and hyphens" if !can(regex("^[a-z][a-z0-9-]{1,19}$", t))],
     [for t, v in local.whole : "${t}: residency '${v.residency}' is not in the catalogue" if !contains(keys(local.catalogue.residency), v.residency)],
     [for t, v in local.whole : "${t}: residency '${v.residency}' needs the team in approved_teams" if !contains(try(local.catalogue.residency[v.residency].approved_teams, [t]), t)],
     [for k, m in local.models : "${k}: model '${m.model}' is not in the catalogue" if !contains(keys(local.catalogue.models), m.model)],
     [for k, m in local.models : "${k}: model '${m.model}' is past its review date" if contains(keys(local.catalogue.models), m.model) && try(timecmp(plantimestamp(), "${local.catalogue.models[m.model].review_by}T00:00:00Z") > 0, true)],
     [for k, m in local.models : "${k}: no location" if length(m.locations) == 0],
+    # the AWS edition: a Bedrock model runs only for a team on AWS (cloud: aws), where the door's task role may call it
+    [for k, m in local.models : "${k}: model '${m.model}' is a Bedrock model, served only to a team with cloud: aws" if try(local.provider_of[m.model].provider, "") == "bedrock" && try(local.whole[m.team].cloud, "gcp") != "aws"],
     flatten([for k, m in local.models : [for l in m.locations : "${k}: model '${m.model}' is not offered in '${l}'" if !contains(try(local.catalogue.models[m.model].locations, [l]), l)]]),
     flatten([for k, m in local.models : [for l in m.locations : "${k}: location '${l}' is outside residency '${m.residency}'" if !contains(try(local.catalogue.residency[m.residency].locations, [l]), l)]]),
     [for k, m in local.models : "${k}: fallback '${m.fallback}' is not another model of the team" if m.fallback != null && (m.fallback == m.alias || !contains(keys(local.models), "${m.team}/${coalesce(m.fallback, "-")}"))],
