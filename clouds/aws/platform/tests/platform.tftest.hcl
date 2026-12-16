@@ -48,6 +48,7 @@ variables {
     runner = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/runner@sha256:2222222222222222222222222222222222222222222222222222222222222222"
   }
   deletion_protection = false
+  certificate_wait    = "0s"
 }
 
 run "the_defaults" {

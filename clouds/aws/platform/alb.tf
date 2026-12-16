@@ -53,11 +53,25 @@ resource "tls_locally_signed_cert" "door" {
   allowed_uses          = ["digital_signature", "server_auth"]
 }
 
+variable "certificate_wait" {
+  type        = string
+  default     = "60s"
+  description = "How long a new certificate waits before ACM sees it. ACM refuses a certificate whose start is later than its own clock (\"valid in the future\"), and the certificate starts at the clock of the machine running Terraform: a clock a few seconds fast fails the import. \"0s\" where clocks are known to be right."
+}
+
+# only when the door's certificate is made or replaced
+resource "time_sleep" "certificate" {
+  count           = var.certificate_arn == null ? 1 : 0
+  create_duration = var.certificate_wait
+  triggers        = { certificate = sha256(tls_locally_signed_cert.door[0].cert_pem) }
+}
+
 resource "aws_acm_certificate" "door" {
   count             = var.certificate_arn == null ? 1 : 0
   private_key       = tls_private_key.door[0].private_key_pem
   certificate_body  = tls_locally_signed_cert.door[0].cert_pem
   certificate_chain = tls_self_signed_cert.ca[0].cert_pem
+  depends_on        = [time_sleep.certificate]
   lifecycle {
     create_before_destroy = true
   }
