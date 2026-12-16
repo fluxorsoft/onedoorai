@@ -37,7 +37,7 @@ resource "tls_private_key" "door" {
 resource "tls_cert_request" "door" {
   count           = var.certificate_arn == null ? 1 : 0
   private_key_pem = tls_private_key.door[0].private_key_pem
-  dns_names       = ["door.${var.domain}", "dashboard.${var.domain}"]
+  dns_names       = ["door.${var.domain}", "dashboard.${var.domain}", "keydesk.${var.domain}", "dev.${var.domain}"]
   subject {
     common_name = "door.${var.domain}"
   }

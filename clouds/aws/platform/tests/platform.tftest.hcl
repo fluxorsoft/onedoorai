@@ -479,3 +479,56 @@ run "aws_agents_need_their_issuer" {
   }
   expect_failures = [terraform_data.agents_need_an_issuer]
 }
+
+run "people_get_their_own_key_at_the_key_desk_and_nothing_else" {
+  command = apply
+  variables {
+    settings_dir = "../../../core/settings/testdata/aws-people"
+    eval_gate    = true
+  }
+  assert {
+    condition = (
+      toset(flatten([for st in data.aws_iam_policy_document.keydesk[0].statement : st.resources if st.sid == "MembersOwnKeys"])) == toset([
+        "arn:aws:secretsmanager:eu-north-1:123456789012:secret:onedoorai/support/llm-key-dev-two-??????",
+      "arn:aws:secretsmanager:eu-north-1:123456789012:secret:onedoorai/support/llm-key-ann-lee-??????"])
+      && flatten([for st in data.aws_iam_policy_document.keydesk[0].statement : st.resources if st.sid == "AuditObjects"]) == ["arn:aws:s3:::onedoorai-evidence-123456789012/evidence/audit/keydesk-*"]
+      && toset(flatten([for st in data.aws_iam_policy_document.keydesk[0].statement : st.actions])) == toset(["secretsmanager:GetSecretValue", "s3:PutObject"])
+    )
+    error_message = "the desk reads the members' own keys and writes its audit objects, nothing else"
+  }
+  assert {
+    condition = (
+      !strcontains(aws_ecs_task_definition.keydesk[0].container_definitions, "MASTER_KEY") && !strcontains(aws_ecs_task_definition.keydesk[0].container_definitions, "DATABASE_URL")
+      && [for e in jsondecode(aws_ecs_task_definition.keydesk[0].container_definitions)[0].environment : e.value if e.name == "GATEWAY_ROLE"] == ["keydesk"]
+      && one(one(aws_lb_listener_rule.keydesk[0].condition).host_header).values == toset(["keydesk.onedoorai.internal"])
+      && length(aws_nat_gateway.this) == 1 && length(aws_route_table.private.route) == 0
+    )
+    error_message = "no master key or database; keydesk.<domain>; HTTPS out from the egress subnets only"
+  }
+}
+
+run "the_key_desk_keeps_its_audit_in_the_evidence_bucket" {
+  command = plan
+  variables {
+    settings_dir = "../../../core/settings/testdata/aws-people"
+  }
+  expect_failures = [aws_ecs_task_definition.keydesk]
+}
+
+run "the_developers_door_beside_the_apps_door" {
+  command = apply
+  variables {
+    developer_door = {}
+  }
+  assert {
+    condition = (
+      [for e in jsondecode(aws_ecs_task_definition.developer[0].container_definitions)[0].environment : e.value if e.name == "GATEWAY_ROLE"] == ["developer"]
+      && [for e in jsondecode(aws_ecs_task_definition.developer[0].container_definitions)[0].environment : e.value if e.name == "GATEWAY_DOOR"] == ["developers"]
+      && [for e in jsondecode(aws_ecs_task_definition.door.container_definitions)[0].environment : e.value if e.name == "GATEWAY_ROLE"] == ["gateway"]
+      && one(one(aws_lb_listener_rule.developer[0].condition).host_header).values == toset(["dev.onedoorai.internal"])
+      && contains(tls_cert_request.door[0].dns_names, "dev.onedoorai.internal")
+      && length(aws_nat_gateway.this) == 0
+    )
+    error_message = "the same door as a developers' door at dev.<domain>; no route out"
+  }
+}

@@ -253,19 +253,24 @@ resource "aws_ecs_task_definition" "door" {
     command                = local.door_config
     portMappings           = [{ containerPort = 8080, protocol = "tcp" }]
     readonlyRootFilesystem = false
-    environment = concat(local.common_env, [
-      { name = "GATEWAY_ROLE", value = "gateway" },
-      { name = "DOOR_GUARDRAILS", value = var.guardrails },
-      { name = "COST_SINK", value = "postgres" },
-      ], local.door_switches, local.guardrail_on ? [
-      { name = "BEDROCK_GUARDRAIL_ID", value = local.default_guardrail.id },
-      { name = "BEDROCK_GUARDRAIL_VERSION", value = local.default_guardrail.version },
-      ] : [], length(local.team_guardrails) > 0 ? [
-      { name = "BEDROCK_GUARDRAILS", value = jsonencode(local.team_guardrails) },
-    ] : [])
-    secrets          = concat(local.litellm_secrets, [{ name = "COST_SINK_DSN", valueFrom = local.secret_arn["usage-writer-dsn"] }])
-    logConfiguration = local.door_logging
+    environment            = concat([{ name = "GATEWAY_ROLE", value = "gateway" }], local.door_env)
+    secrets                = local.door_secrets
+    logConfiguration       = local.door_logging
   }]))
+}
+
+locals {
+  # both doors' settings (the apps' door here, the developers' door in developer.tf), beyond their role
+  door_env = concat(local.common_env, [
+    { name = "DOOR_GUARDRAILS", value = var.guardrails },
+    { name = "COST_SINK", value = "postgres" },
+    ], local.door_switches, local.guardrail_on ? [
+    { name = "BEDROCK_GUARDRAIL_ID", value = local.default_guardrail.id },
+    { name = "BEDROCK_GUARDRAIL_VERSION", value = local.default_guardrail.version },
+    ] : [], length(local.team_guardrails) > 0 ? [
+    { name = "BEDROCK_GUARDRAILS", value = jsonencode(local.team_guardrails) },
+  ] : [])
+  door_secrets = concat(local.litellm_secrets, [{ name = "COST_SINK_DSN", valueFrom = local.secret_arn["usage-writer-dsn"] }])
 }
 
 resource "aws_ecs_task_definition" "admin" {

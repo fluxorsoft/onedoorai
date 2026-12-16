@@ -143,8 +143,14 @@ tasks() {
   run_task "$NAME-migrate"
   run_task "$NAME-runner" dbinit
   run_task "$NAME-runner" apply
-  aws ecs update-service --region "$REGION" --cluster "$NAME" --service "$NAME-door" --force-new-deployment >/dev/null
-  aws ecs wait services-stable --region "$REGION" --cluster "$NAME" --services "$NAME-door"
+  # the door, and the developers' door when there is one (both read the keys the apply just made)
+  local doors="$NAME-door" s
+  aws ecs describe-services --region "$REGION" --cluster "$NAME" --services "$NAME-developer" \
+    --query 'services[?status==`ACTIVE`].serviceName' --output text | grep -q developer && doors="$doors $NAME-developer"
+  for s in $doors; do
+    aws ecs update-service --region "$REGION" --cluster "$NAME" --service "$s" --force-new-deployment >/dev/null
+  done
+  aws ecs wait services-stable --region "$REGION" --cluster "$NAME" --services $doors
   say "\"step\": \"door\", \"stable\": true"
 }
 

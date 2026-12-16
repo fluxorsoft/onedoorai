@@ -4,7 +4,7 @@
 # The door, admin, runner, database and Redis stay in the private subnets: their route table has no route out.
 locals {
   outbound_on  = var.price_check || local.jwks_on # jobs that reach the internet: the price check, the issuers' keys
-  egress_on    = local.dash_on || local.outbound_on
+  egress_on    = local.dash_on || local.desk_on || local.outbound_on
   egress_cidrs = { for i, z in var.availability_zones : z => cidrsubnet(var.vpc_cidr, 4, 2 + i) }
   public_cidrs = { for i, z in var.availability_zones : z => cidrsubnet(var.vpc_cidr, 8, 64 + i) }
 }

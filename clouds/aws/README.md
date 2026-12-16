@@ -50,6 +50,17 @@ identity_unavailable when nothing is published; alarms on a failed or stale refr
 an IAM Identity Center OIDC app, or any OIDC provider. Google service-account agents are for Google Cloud only.
 Cost: the job runs about a minute an hour (Fargate, about US$1 a month) and uses the egress subnets' NAT gateway.
 
+### People: the key desk and the developers' door
+
+As on Google Cloud. **The key desk** (on when the settings put members on it, `keydesk: true`): one small service at
+`keydesk.<domain>` where a person signs in with their company identity (an issuer with a `keydesk_audience`) and gets
+their own key, nothing else. It reads only `<name>/<team>/llm-key-<handle>` of members on the desk, writes a write-once
+audit object for every retrieval and refusal in the evidence bucket (so it needs `eval_gate`), holds no master key or
+database address, and runs in the egress subnets to fetch its issuers' keys. **The developers' door**
+(`developer_door = {}`): the door again, as `GATEWAY_ROLE=developer`, at `dev.<domain>`, for coding tools (Codex CLI,
+Gemini CLI) with a person's own key; usage records say door `developers`. Cost: the key desk about US$9 a month
+(0.25 vCPU, 0.5 GB, always on); the developers' door the same as a door copy (about US$36 a month at 1 vCPU, 2 GB).
+
 ### Keeping the words (capture)
 
 As on Google Cloud, a team may keep the questions and answers of its calls when the catalogue approves it
