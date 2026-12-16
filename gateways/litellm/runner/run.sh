@@ -31,6 +31,13 @@ if [ "${MODE:-plan}" = jwks ]; then
   python -m onedoorai jwks || fail "the issuers' keys were not published (see the jwks lines)"
   exit 0
 fi
+if [ "${MODE:-plan}" = pricecheck ]; then
+  # the usage records against the bill: no admin service and no Terraform (on AWS it runs in the egress subnets, whose
+  # security group the admin service does not accept: found live)
+  if [ "${TF_VAR_cloud:-}" = aws ]; then python -m onedoorai pricecheck --cloud aws || fail "the price check"
+  else python -m onedoorai pricecheck --usage "$USAGE_DATASET" --billing "$BILLING_EXPORT" || fail "the price check"; fi
+  exit 0
+fi
 if [ "${MODE:-plan}" = dbcopy ]; then
   # the AWS edition's failback (clouds/aws/scripts/db_failback.sh): both databases (LiteLLM's and the usage records')
   # from the promoted copy (DBCOPY_FROM, its address) into the first region's database (DBCOPY_TO), with the same user
@@ -89,9 +96,6 @@ case "${MODE:-plan}" in
            terraform apply -input=false -no-color -auto-approve; } || fail "terraform apply"
     keys --apply || fail "the key step"
     ;;
-  pricecheck)
-    if [ "${TF_VAR_cloud:-}" = aws ]; then python -m onedoorai pricecheck --cloud aws || fail "the price check"
-    else python -m onedoorai pricecheck --usage "$USAGE_DATASET" --billing "$BILLING_EXPORT" || fail "the price check"; fi ;;
   audit) python -m onedoorai audit || fail "the admin record" ;;
   budgets) python -m onedoorai budgets || fail "the budget levels" ;;
   probe) keys --probe || fail "the upgrade is refused: this LiteLLM no longer accepts the keys' way of making values" ;;
