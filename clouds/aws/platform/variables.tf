@@ -131,7 +131,7 @@ variable "bedrock_guardrail" {
     version = string
   })
   default     = null
-  description = "The Bedrock guardrail the door asks when guardrails names bedrock-guardrails (a published version, never DRAFT)"
+  description = "Your own Bedrock guardrail for the door, when guardrails names bedrock-guardrails (a published version, never DRAFT). Null: the platform makes one (MEDIUM filters, prompt attacks, sensitive numbers blocked), as Google Cloud makes its Model Armor template"
   validation {
     condition     = var.bedrock_guardrail == null || upper(try(var.bedrock_guardrail.version, "")) != "DRAFT"
     error_message = "a published guardrail version, not DRAFT"

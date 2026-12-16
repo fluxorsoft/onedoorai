@@ -99,11 +99,14 @@ data "aws_iam_policy_document" "door" {
     )
   }
   dynamic "statement" {
-    for_each = local.guardrail_on && var.bedrock_guardrail != null ? [1] : []
+    for_each = local.guardrail_on ? [1] : []
     content {
-      sid       = "Guardrail"
-      actions   = ["bedrock:ApplyGuardrail"]
-      resources = ["arn:${local.arn}:bedrock:${var.region}:${local.account}:guardrail/${var.bedrock_guardrail.id}"]
+      sid     = "Guardrail"
+      actions = ["bedrock:ApplyGuardrail"]
+      resources = distinct(concat(
+        ["arn:${local.arn}:bedrock:${var.region}:${local.account}:guardrail/${local.default_guardrail.id}"],
+        [for k, g in aws_bedrock_guardrail.this : g.guardrail_arn],
+      ))
     }
   }
 }
@@ -230,9 +233,11 @@ resource "aws_ecs_task_definition" "door" {
       { name = "GATEWAY_ROLE", value = "gateway" },
       { name = "DOOR_GUARDRAILS", value = var.guardrails },
       { name = "COST_SINK", value = "postgres" },
-      ], local.door_switches, local.guardrail_on && var.bedrock_guardrail != null ? [
-      { name = "BEDROCK_GUARDRAIL_ID", value = var.bedrock_guardrail.id },
-      { name = "BEDROCK_GUARDRAIL_VERSION", value = var.bedrock_guardrail.version },
+      ], local.door_switches, local.guardrail_on ? [
+      { name = "BEDROCK_GUARDRAIL_ID", value = local.default_guardrail.id },
+      { name = "BEDROCK_GUARDRAIL_VERSION", value = local.default_guardrail.version },
+      ] : [], length(local.team_guardrails) > 0 ? [
+      { name = "BEDROCK_GUARDRAILS", value = jsonencode(local.team_guardrails) },
     ] : [])
     secrets          = concat(local.litellm_secrets, [{ name = "COST_SINK_DSN", valueFrom = local.secret_arn["usage-writer-dsn"] }])
     logConfiguration = local.logging["door"]

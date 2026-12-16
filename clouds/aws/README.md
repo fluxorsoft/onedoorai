@@ -25,6 +25,13 @@ call it (`app_cidrs`); what an app needs is the door's address, its CA (`door_ca
 
 ### Bedrock Guardrails
 
+Since this branch the platform makes its guardrails itself, as the Google Cloud edition makes its Model Armor templates:
+a default one (when `guardrails` names `bedrock-guardrails` and no `bedrock_guardrail` of your own is given: medium
+filters, prompt attacks on input, financial and government numbers and credentials blocked) and one per catalogue
+`safety` rule set a team uses (the team's `safety:`), each published as version 1. Levels map from Model Armor's:
+`LOW_AND_ABOVE` is Bedrock's HIGH, `MEDIUM_AND_ABOVE` MEDIUM, `HIGH` LOW. `bedrock_guardrail = { id, version }` still
+uses your own as the default.
+
 Off by default. Make the guardrail yourself (console or CLI), publish a version, and set `guardrails =
 "rules,bedrock-guardrails"` and `bedrock_guardrail = { id = "<id>", version = "<n>" }`. The guards run in the order
 listed and the first refusal wins, so a prompt the rules know is refused before Bedrock is asked. Any intervention

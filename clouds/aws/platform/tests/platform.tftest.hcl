@@ -35,6 +35,12 @@ mock_provider "aws" {
   mock_resource "aws_ecs_cluster" {
     defaults = { arn = "arn:aws:ecs:eu-north-1:123456789012:cluster/onedoorai" }
   }
+  mock_resource "aws_bedrock_guardrail" {
+    defaults = { guardrail_arn = "arn:aws:bedrock:eu-north-1:123456789012:guardrail/gr0mock", guardrail_id = "gr0mock" }
+  }
+  mock_resource "aws_bedrock_guardrail_version" {
+    defaults = { version = "1" }
+  }
   mock_resource "aws_lb_listener" {
     defaults = { arn = "arn:aws:elasticloadbalancing:eu-north-1:123456789012:listener/app/onedoorai/1/2" }
   }
@@ -323,5 +329,25 @@ run "the_price_check_runs_weekly_in_the_egress_subnets" {
   assert {
     condition     = length(aws_route_table.private.route) == 0 && length(aws_cloudwatch_metric_alarm.price_drift) == 1
     error_message = "the private route table keeps no route; a drift alarm"
+  }
+}
+
+run "the_platform_makes_its_bedrock_guardrails_as_google_cloud_makes_model_armor_templates" {
+  command = apply
+  variables {
+    settings_dir = "../../../core/settings/testdata/aws-safety"
+    guardrails   = "rules,bedrock-guardrails"
+  }
+  assert {
+    condition     = toset(keys(aws_bedrock_guardrail.this)) == toset(["onedoorai", "onedoorai-strict"])
+    error_message = "a default guardrail and one per rule set a team uses"
+  }
+  assert {
+    condition     = one([for f in aws_bedrock_guardrail.this["onedoorai-strict"].content_policy_config[0].filters_config : f.input_strength if f.type == "PROMPT_ATTACK"]) == "HIGH" && one([for f in aws_bedrock_guardrail.this["onedoorai"].content_policy_config[0].filters_config : f.input_strength if f.type == "VIOLENCE"]) == "MEDIUM"
+    error_message = "LOW_AND_ABOVE is Bedrock's HIGH; the default is MEDIUM"
+  }
+  assert {
+    condition     = contains(keys(jsondecode([for e in jsondecode(aws_ecs_task_definition.door.container_definitions)[0].environment : e.value if e.name == "BEDROCK_GUARDRAILS"][0])), "support")
+    error_message = "the support team's guardrail reaches the door"
   }
 }
