@@ -47,7 +47,7 @@ vars() {
   # no fresh build in this run: the images the platform runs now (its output), for a platform-only apply or a destroy
   [ -s "$IMAGES" ] || $TF output -json images > "$IMAGES" || { echo "no images: run deploy.sh images first" >&2; exit 1; }
   printf -- '-var=name=%s -var=region=%s -var=state_bucket=%s -var=settings_dir=%s -var=images=%s' \
-    "$NAME" "$REGION" "$STATE" "$PWD/$SETTINGS_DIR" "$(tr -d '\n ' < "$IMAGES")"
+    "$NAME" "$REGION" "$STATE" "../../../$SETTINGS_DIR" "$(tr -d '\n ' < "$IMAGES")"
   [ -n "${PLATFORM_TFVARS:-}" ] && printf ' -var-file=%s' "$PLATFORM_TFVARS"
   return 0
 }
