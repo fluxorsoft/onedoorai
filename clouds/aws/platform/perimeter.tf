@@ -26,7 +26,8 @@ data "aws_iam_policy_document" "perimeter" {
       }
     }
   }
-  # ECR keeps image layers in an AWS-owned bucket
+  # ECR keeps image layers in an AWS-owned bucket, and the layer link ECR hands out is signed by an AWS account,
+  # not ours: a principal condition here refuses every image pull (found live). Read-only, one AWS bucket.
   dynamic "statement" {
     for_each = each.key == "s3" ? [1] : []
     content {
@@ -36,11 +37,6 @@ data "aws_iam_policy_document" "perimeter" {
       principals {
         type        = "AWS"
         identifiers = ["*"]
-      }
-      condition {
-        test     = "StringEquals"
-        variable = "aws:PrincipalAccount"
-        values   = [local.account]
       }
     }
   }
