@@ -227,6 +227,17 @@ resource "aws_vpc_security_group_egress_rule" "to_second_db" {
   to_port           = 5432
 }
 
+# the first region's jobs call door.<domain> (the eval gate, the scorecard, the retirement re-test): after a failover it
+# is the second region's load balancer (found live: the runner could reach the copy's database but not the door)
+resource "aws_vpc_security_group_egress_rule" "runner_to_second_door" {
+  count             = local.two ? 1 : 0
+  security_group_id = aws_security_group.this["runner"].id
+  cidr_ipv4         = local.cidr2
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+
 # the first region's database answers the second region's door
 resource "aws_vpc_security_group_ingress_rule" "db_from_second" {
   count             = local.two ? 1 : 0
@@ -604,10 +615,13 @@ resource "aws_route53_health_check" "door" {
     primary = { alarm = aws_cloudwatch_metric_alarm.healthy_primary[0].alarm_name, region = var.region }
     second  = { alarm = aws_cloudwatch_metric_alarm.healthy_second[0].alarm_name, region = local.r2 }
   } : {}
-  type                            = "CLOUDWATCH_METRIC"
-  cloudwatch_alarm_name           = each.value.alarm
-  cloudwatch_alarm_region         = each.value.region
-  insufficient_data_health_status = "LastKnownStatus"
+  type                    = "CLOUDWATCH_METRIC"
+  cloudwatch_alarm_name   = each.value.alarm
+  cloudwatch_alarm_region = each.value.region
+  # Route 53 reads the alarm's metric, not its state, and a door with no copy left publishes no data at all: "no data"
+  # must be unhealthy, or a door that is gone stays "healthy" for ever (found live). A rare gap in AWS's own metrics
+  # then sends calls to the other door for a minute, which is harmless.
+  insufficient_data_health_status = "Unhealthy"
   tags                            = { Name = "${var.name}-door-${each.key}" }
 }
 

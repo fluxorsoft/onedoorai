@@ -611,6 +611,7 @@ run "a_second_region_beside_the_first_fails_over_in_dns" {
       aws_route53_record.door.failover_routing_policy[0].type == "PRIMARY" && aws_route53_record.door_second[0].failover_routing_policy[0].type == "SECONDARY"
       && aws_route53_record.door.health_check_id == aws_route53_health_check.door["primary"].id
       && aws_route53_health_check.door["primary"].type == "CLOUDWATCH_METRIC"
+      && aws_route53_health_check.door["primary"].insufficient_data_health_status == "Unhealthy"
       && aws_cloudwatch_metric_alarm.healthy_primary[0].metric_name == "HealthyHostCount"
     )
     error_message = "door.<domain>: the first region while it has a healthy copy, else the second"
