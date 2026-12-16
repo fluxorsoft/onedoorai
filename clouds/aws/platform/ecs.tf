@@ -353,6 +353,8 @@ resource "aws_ecs_task_definition" "runner" {
       ] : [], var.audit_record ? [
       { name = "AUDIT_STORE", value = "s3" },
       { name = "AUDIT_BUCKET", value = aws_s3_bucket.records["audit"].bucket },
+      ] : [], var.price_check ? [
+      { name = "PRICE_CHECK_ABOVE", value = tostring(var.price_check_above) },
       ] : [], local.agents_on ? [
       { name = "AGENTS_SECRET", value = local.agents_secret }, # the key step writes the agents' map here
     ] : [])

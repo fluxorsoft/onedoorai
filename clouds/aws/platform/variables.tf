@@ -257,6 +257,16 @@ variable "price_check" {
   description = "Mondays: the door's own cost against Amazon Bedrock's bill in Cost Explorer for the last full week; an alarm when they differ by more than 10%. Runs in the egress subnets (one NAT gateway)."
 }
 
+variable "price_check_above" {
+  type        = number
+  default     = 10
+  description = "The price check's alarm: the door's cost and Bedrock's bill differ by more than this many per cent (above on Google Cloud)"
+  validation {
+    condition     = var.price_check_above > 0
+    error_message = "price_check_above is a percentage above 0"
+  }
+}
+
 variable "deletion_protection" {
   type    = bool
   default = true

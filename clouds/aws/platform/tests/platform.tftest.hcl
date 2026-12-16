@@ -372,7 +372,12 @@ run "no_switches_no_gateway_settings" {
 run "the_price_check_runs_weekly_in_the_egress_subnets" {
   command = apply
   variables {
-    price_check = true
+    price_check       = true
+    price_check_above = 5
+  }
+  assert {
+    condition     = [for e in jsondecode(aws_ecs_task_definition.runner.container_definitions)[0].environment : e.value if e.name == "PRICE_CHECK_ABOVE"] == ["5"]
+    error_message = "the runner is told the alarm's level"
   }
   assert {
     condition     = aws_scheduler_schedule.runner["pricecheck"].schedule_expression == "cron(0 7 ? * MON *)" && length(aws_nat_gateway.this) == 1 && length(aws_ecs_service.dashboard) == 0
