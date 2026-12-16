@@ -99,6 +99,16 @@ first), VPC endpoints, internal load balancer, Redis and door tasks, and:
   Measured live: **about four minutes** from the last copy going to every call answered by the second region (3 min
   50 s of refused calls under steady load), and no failed call on the way back. Google Cloud's load balancer is
   quicker (1 call of 379). Apps' own security groups need 443 to both regions' door load balancers.
+
+  *Why about four minutes, and the faster option not taken.* Route 53 cannot reach private addresses, so its health
+  check reads the CloudWatch metric behind the alarm (the load balancer's healthy door copies), not the alarm's state.
+  When the last copy goes, the load balancer stops publishing that metric altogether; Route 53 waits until it has had
+  no data for its whole look-back window (about three to four minutes) before it calls the first region unhealthy, and
+  apps then follow within the record's 60-second TTL. A faster design exists: an alias record with "evaluate target
+  health" on the load balancer, where Route 53 reads the target groups itself (probably under a minute). It was not
+  chosen because Route 53 then judges the whole load balancer: if any of its other services (admin, key desk,
+  developers' door) has no healthy copy, the door would move to the second region too, though the door itself is
+  well. A deliberate trade: a slower failover that only ever moves for the door.
 - **One database, a copy in the second region** (`db_replica`, on by default with a second region). Every task reaches
   the database as `db.<domain>`. When the first region is lost, `scripts/db_failover.sh` promotes the copy, points
   `db.<domain>` at it and restarts the doors in both regions; `scripts/db_failback.sh` later copies both databases back
