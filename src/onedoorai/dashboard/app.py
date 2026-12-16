@@ -11,6 +11,7 @@ Inspect's own `bundle_log_dir` in the dashboard's cache folder (the store is onl
 header check; it is behind the same sign-in as the pages. A bundle carries Inspect's own content security policy.
 """
 import json
+import math
 import mimetypes
 import shutil
 import sys
@@ -118,7 +119,8 @@ def create_app(data, auth, *, title="OneDoorAI dashboard", gbp_per_usd=None, vie
         return HTMLResponse(html)
 
     def api(value):
-        return JSONResponse(json.loads(json.dumps(value, default=str)))
+        # NaN and infinity are not JSON: an eval's stderr over one sample is NaN (live test 3 on AWS: /api/runs was a 500)
+        return JSONResponse(_finite(json.loads(json.dumps(value, default=str))))
 
     # ---- pages ------------------------------------------------------------------------------------------------------------
     @app.get("/healthz")
@@ -278,6 +280,17 @@ def create_app(data, auth, *, title="OneDoorAI dashboard", gbp_per_usd=None, vie
         return api(data.adapters())
 
     return app
+
+
+def _finite(value):
+    """The value with every NaN or infinite float as None (null), as JSON allows."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_finite(v) for v in value]
+    return value
 
 
 GRADES = {"C": "correct", "I": "incorrect", "P": "partial", "N": "no answer"}  # Inspect's letter scores
