@@ -8,6 +8,23 @@ locals {
   record_buckets = [for k, _ in local.records : "${var.name}-${k}-${local.account}"]
 }
 
+variable "existing_records" {
+  type        = set(string)
+  default     = []
+  description = "Records' buckets still there from an earlier platform (their objects outlive a destroy): taken back into the state, so this apply puts their guards on again. deploy.sh finds them; evidence or audit."
+  validation {
+    condition     = alltrue([for k in var.existing_records : contains(["evidence", "audit"], k)])
+    error_message = "existing_records holds evidence and audit only."
+  }
+}
+
+# a bucket that is already in the state is not imported again (Terraform skips it)
+import {
+  for_each = { for k in var.existing_records : k => k if contains(keys(local.records), k) }
+  to       = aws_s3_bucket.records[each.key]
+  id       = "${var.name}-${each.key}-${local.account}"
+}
+
 resource "aws_s3_bucket" "records" {
   for_each            = local.records
   bucket              = "${var.name}-${each.key}-${local.account}"

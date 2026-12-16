@@ -52,10 +52,21 @@ vars() {
   return 0
 }
 
+# The records' buckets outlive a destroy (their objects are locked for evidence_retention_days). Those still there are
+# named to the platform (existing_records), whose import blocks take them back into the state, so the apply puts their
+# guards on again (not a "bucket already exists" error).
+existing_records() {
+  local k found=""
+  for k in evidence audit; do
+    aws s3api head-bucket --bucket "$NAME-$k-$ACCOUNT" >/dev/null 2>&1 && found="$found${found:+,}\"$k\""
+  done
+  printf '[%s]' "$found"
+}
+
 platform() {
   init
   # shellcheck disable=SC2046
-  $TF apply -input=false -no-color -auto-approve $(vars)
+  $TF apply -input=false -no-color -auto-approve $(vars) "-var=existing_records=$(existing_records)"
   say "\"step\": \"platform\""
 }
 
@@ -88,6 +99,16 @@ tasks() {
 
 destroy() {
   init
+  # The records' buckets and their guards (policy, public access block, encryption, versioning, Object Lock) leave the
+  # state first, so the destroy does not take the guards off and then fail on a bucket whose objects are still locked.
+  # They stay as they are until their retention ends; then empty and delete them by hand (README, Tear down).
+  local kept
+  kept=$($TF state list 2>/dev/null | grep -E '^aws_s3_bucket[a-z_]*\.records\[' || true)
+  if [ -n "$kept" ]; then
+    # shellcheck disable=SC2086
+    $TF state rm $kept >/dev/null
+    say "\"step\": \"records\", \"kept\": \"$(echo $kept | grep -oE 'aws_s3_bucket\.records\[[^]]*\]' | tr -d '"' | tr '\n' ' ')\""
+  fi
   # shellcheck disable=SC2046
   $TF destroy -input=false -no-color -auto-approve $(vars)
   say "\"step\": \"destroy\""

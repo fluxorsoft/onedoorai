@@ -174,3 +174,14 @@ run "images_not_pinned_by_digest_are_refused" {
   }
   expect_failures = [var.images]
 }
+
+# The import of a records bucket left by a destroy (existing_records) is not tested here: terraform test 1.16.5 panics
+# on an import block under a mock provider. It was proven with a real plan in a live test (README, Tear down).
+
+run "existing_records_names_the_records_buckets_only" {
+  command = plan
+  variables {
+    existing_records = ["state"]
+  }
+  expect_failures = [var.existing_records]
+}

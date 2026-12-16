@@ -64,8 +64,17 @@ Settings that change the platform: `platform.tfvars` (`PLATFORM_TFVARS`), for ex
 ## Tear down
 
 `clouds/aws/scripts/deploy.sh destroy` (with `deletion_protection = false` applied first). Then check that nothing is
-left: no ECS cluster, load balancer, database, Redis, endpoints or secrets named `<name>`; the records' buckets wait for
-their retention; the state bucket and image repositories (bootstrap) are deleted by hand when the account is done.
+left: no ECS cluster, load balancer, database, Redis, endpoints or secrets named `<name>`. The state bucket and image
+repositories (bootstrap) are deleted by hand when the account is done.
+
+The records' buckets (`<name>-evidence-<account>`, `<name>-audit-<account>`) are not destroyed: their objects are locked
+for `evidence_retention_days`. `destroy` takes them out of Terraform's state first, so they keep their policy, public
+access block, encryption and Object Lock. A later `deploy.sh platform` takes a bucket that is still there back into the
+state. When the retention has ended, delete every object version, then the bucket:
+
+    aws s3api list-object-versions --bucket <bucket> --query '{Objects: Versions[].{Key: Key, VersionId: VersionId}}' \
+      --output json > /tmp/versions.json && aws s3api delete-objects --bucket <bucket> --delete file:///tmp/versions.json
+    aws s3api delete-bucket --bucket <bucket>
 
 ## Tests
 
