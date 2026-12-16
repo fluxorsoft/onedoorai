@@ -110,17 +110,20 @@ resource "litellm_model" "this" {
   base_model      = each.value.provider == "vllm" ? local.vllm[each.value.model].served : each.value.provider == "bedrock" ? "converse/${each.value.model}" : each.value.model
   vertex_project  = contains(["vllm", "bedrock"], each.value.provider) ? null : each.value.project
   vertex_location = contains(["vllm", "bedrock"], each.value.provider) ? null : each.value.location
+  # the provider's own field: it reads the region back here, so a region in additional_litellm_params would differ on
+  # every plan (live test 1: the drift check failed right after an apply)
+  aws_region_name = each.value.provider == "bedrock" ? each.value.location : null
   model_api_base  = each.value.provider == "vllm" ? "${local.vllm[each.value.model].endpoint}/v1" : null
   mode            = "chat"
   # a vllm row (1.1.6, D6): its price per token, its key by reference (os.environ/, never the value), and its model_info
   # (licence, location, cost_basis), which the admin step moves out of litellm_params (onedoorai.admin)
   additional_litellm_params = each.value.provider == "bedrock" ? merge({
-    order           = tostring(each.value.order)
-    timeout         = tostring(each.value.timeout)
-    stream_timeout  = tostring(each.value.timeout)
-    aws_region_name = each.value.location
-    # the row's region and price, for the usage record and evaluators (moved into model_info by onedoorai.admin)
-    onedoorai_model_info = jsonencode(merge({ location = each.value.location, base_model = "bedrock/${each.value.model}" },
+    order          = tostring(each.value.order)
+    timeout        = tostring(each.value.timeout)
+    stream_timeout = tostring(each.value.timeout)
+    # the row's region and price, for the usage record and evaluators (moved into model_info by onedoorai.admin); not
+    # base_model, which the provider keeps in model_info itself and reads back (a second one differed on every plan)
+    onedoorai_model_info = jsonencode(merge({ location = each.value.location },
     local.bedrock[each.value.model].input == null ? {} : { input_cost_per_token = local.bedrock[each.value.model].input, output_cost_per_token = local.bedrock[each.value.model].output }))
     }, local.bedrock[each.value.model].input == null ? {} : {
     input_cost_per_token  = format("%.12g", local.bedrock[each.value.model].input)

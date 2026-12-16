@@ -15,12 +15,14 @@ run "bedrock_rows_in_their_region_with_no_key" {
     condition = (litellm_model.this["support/chat/eu-north-1"].custom_llm_provider == "bedrock" &&
       litellm_model.this["support/chat/eu-north-1"].base_model == "converse/eu.amazon.nova-micro-v1:0" &&
       litellm_model.this["support/chat/eu-north-1"].vertex_project == null &&
-    litellm_model.this["support/chat/eu-north-1"].additional_litellm_params.aws_region_name == "eu-north-1")
+      litellm_model.this["support/chat/eu-north-1"].aws_region_name == "eu-north-1" &&
+    !contains(keys(litellm_model.this["support/chat/eu-north-1"].additional_litellm_params), "aws_region_name"))
     error_message = "the bedrock row"
   }
   assert {
     condition = (litellm_model.this["support/chat/eu-north-1"].additional_litellm_params.input_cost_per_token == "4.6e-08" &&
       jsondecode(litellm_model.this["support/chat/eu-north-1"].additional_litellm_params.onedoorai_model_info).location == "eu-north-1" &&
+      !can(jsondecode(litellm_model.this["support/chat/eu-north-1"].additional_litellm_params.onedoorai_model_info).base_model) &&
     !contains(keys(litellm_model.this["support/chat/eu-north-1"].additional_litellm_params), "api_key"))
     error_message = litellm_model.this["support/chat/eu-north-1"].additional_litellm_params.onedoorai_model_info
   }
