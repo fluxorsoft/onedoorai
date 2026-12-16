@@ -306,3 +306,22 @@ run "no_switches_no_gateway_settings" {
     error_message = "unset switches change nothing"
   }
 }
+
+run "the_price_check_runs_weekly_in_the_egress_subnets" {
+  command = apply
+  variables {
+    price_check = true
+  }
+  assert {
+    condition     = aws_scheduler_schedule.runner["pricecheck"].schedule_expression == "cron(0 7 ? * MON *)" && length(aws_nat_gateway.this) == 1 && length(aws_ecs_service.dashboard) == 0
+    error_message = "Mondays, with the NAT gateway and without the dashboard"
+  }
+  assert {
+    condition     = aws_scheduler_schedule.runner["pricecheck"].target[0].ecs_parameters[0].network_configuration[0].subnets == toset([for s in aws_subnet.egress : s.id]) && aws_scheduler_schedule.runner["drift"].target[0].ecs_parameters[0].network_configuration[0].subnets == toset([for s in aws_subnet.private : s.id])
+    error_message = "only the price check runs in the egress subnets; the drift check stays private"
+  }
+  assert {
+    condition     = length(aws_route_table.private.route) == 0 && length(aws_cloudwatch_metric_alarm.price_drift) == 1
+    error_message = "the private route table keeps no route; a drift alarm"
+  }
+}

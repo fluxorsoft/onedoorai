@@ -82,3 +82,31 @@ resource "aws_cloudwatch_metric_alarm" "budget" {
   treat_missing_data  = "notBreaching"
   alarm_actions       = [aws_sns_topic.alarms.arn]
 }
+
+# the price check's drift: a line with level drift in the runner's log
+resource "aws_cloudwatch_log_metric_filter" "price_drift" {
+  count          = var.price_check ? 1 : 0
+  name           = "${var.name}-price-drift"
+  log_group_name = aws_cloudwatch_log_group.this["runner"].name
+  pattern        = "{ $.message = \"llm price check\" && $.level = \"drift\" }"
+  metric_transformation {
+    name      = "PriceDrift"
+    namespace = "OneDoorAI"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "price_drift" {
+  count               = var.price_check ? 1 : 0
+  alarm_name          = "${var.name}-price-drift"
+  alarm_description   = "The door's own cost differs from Amazon Bedrock's bill by more than the price check allows"
+  namespace           = "OneDoorAI"
+  metric_name         = "PriceDrift"
+  statistic           = "Sum"
+  period              = 86400
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+}

@@ -141,6 +141,14 @@ data "aws_iam_policy_document" "runner" {
     resources = ["arn:${local.arn}:secretsmanager:${var.region}:${local.account}:secret:${var.name}/platform/*"]
   }
   dynamic "statement" {
+    for_each = var.price_check ? [1] : []
+    content {
+      sid       = "PriceCheck" # the account's Bedrock cost, read-only
+      actions   = ["ce:GetCostAndUsage"]
+      resources = ["*"]
+    }
+  }
+  dynamic "statement" {
     for_each = length(local.record_buckets) > 0 ? [1] : []
     content {
       sid       = "Records"

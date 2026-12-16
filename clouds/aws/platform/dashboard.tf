@@ -35,79 +35,7 @@ variable "dashboard" {
 locals {
   dash_on      = var.dashboard != null
   dash_domain  = "dashboard.${var.domain}" # on the door's certificate too
-  egress_cidrs = { for i, z in var.availability_zones : z => cidrsubnet(var.vpc_cidr, 4, 2 + i) }
-  public_cidrs = { for i, z in var.availability_zones : z => cidrsubnet(var.vpc_cidr, 8, 64 + i) }
   dash_secrets = local.dash_on ? ["dashboard-client-secret", "dashboard-cookie-secret"] : []
-}
-
-# ---- the way out, for the sign-in proxy only ----------------------------------------------------------------------------
-resource "aws_internet_gateway" "this" {
-  count  = local.dash_on ? 1 : 0
-  vpc_id = aws_vpc.this.id
-  tags   = { Name = var.name }
-}
-
-resource "aws_subnet" "public" {
-  for_each          = local.dash_on ? local.public_cidrs : {}
-  vpc_id            = aws_vpc.this.id
-  availability_zone = each.key
-  cidr_block        = each.value
-  tags              = { Name = "${var.name}-public-${each.key}" }
-}
-
-resource "aws_route_table" "public" {
-  count  = local.dash_on ? 1 : 0
-  vpc_id = aws_vpc.this.id
-  route {
-    cidr_block = "0.0.0.0/0"
-    gateway_id = aws_internet_gateway.this[0].id
-  }
-  tags = { Name = "${var.name}-public" }
-}
-
-resource "aws_route_table_association" "public" {
-  for_each       = aws_subnet.public
-  subnet_id      = each.value.id
-  route_table_id = aws_route_table.public[0].id
-}
-
-resource "aws_eip" "nat" {
-  count  = local.dash_on ? 1 : 0
-  domain = "vpc"
-  tags   = { Name = "${var.name}-nat" }
-}
-
-# one NAT gateway, in the first zone: the sign-in proxy only needs the provider, and a second one doubles the cost
-resource "aws_nat_gateway" "this" {
-  count         = local.dash_on ? 1 : 0
-  allocation_id = aws_eip.nat[0].id
-  subnet_id     = aws_subnet.public[var.availability_zones[0]].id
-  tags          = { Name = var.name }
-  depends_on    = [aws_internet_gateway.this]
-}
-
-resource "aws_subnet" "egress" {
-  for_each          = local.dash_on ? local.egress_cidrs : {}
-  vpc_id            = aws_vpc.this.id
-  availability_zone = each.key
-  cidr_block        = each.value
-  tags              = { Name = "${var.name}-egress-${each.key}" }
-}
-
-resource "aws_route_table" "egress" {
-  count  = local.dash_on ? 1 : 0
-  vpc_id = aws_vpc.this.id
-  route {
-    cidr_block     = "0.0.0.0/0"
-    nat_gateway_id = aws_nat_gateway.this[0].id
-  }
-  tags = { Name = "${var.name}-egress" }
-}
-
-resource "aws_route_table_association" "egress" {
-  for_each       = aws_subnet.egress
-  subnet_id      = each.value.id
-  route_table_id = aws_route_table.egress[0].id
 }
 
 # ---- who may talk to whom -----------------------------------------------------------------------------------------------

@@ -71,7 +71,9 @@ case "${MODE:-plan}" in
            terraform apply -input=false -no-color -auto-approve; } || fail "terraform apply"
     keys --apply || fail "the key step"
     ;;
-  pricecheck) python -m onedoorai pricecheck --usage "$USAGE_DATASET" --billing "$BILLING_EXPORT" || fail "the price check" ;;
+  pricecheck)
+    if [ "${TF_VAR_cloud:-}" = aws ]; then python -m onedoorai pricecheck --cloud aws || fail "the price check"
+    else python -m onedoorai pricecheck --usage "$USAGE_DATASET" --billing "$BILLING_EXPORT" || fail "the price check"; fi ;;
   audit) python -m onedoorai audit || fail "the admin record" ;;
   budgets) python -m onedoorai budgets || fail "the budget levels" ;;
   probe) keys --probe || fail "the upgrade is refused: this LiteLLM no longer accepts the keys' way of making values" ;;

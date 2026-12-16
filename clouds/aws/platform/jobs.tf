@@ -1,11 +1,13 @@
 # The runner on a schedule (EventBridge Scheduler runs the task with MODE overridden): the drift check (plan: fails when
 # LiteLLM or the keys differ from the settings), the budget levels (a log line per team; the budget alarm is built on
-# them) and the daily admin record. The deploy workflow runs the runner itself for apply, dbinit and the eval gate.
+# them), the daily admin record and, with price_check, the weekly price check. The deploy workflow runs the runner itself for apply, dbinit and the eval gate.
 locals {
   schedules = merge(
     var.drift_check ? { drift = { mode = "plan", at = "cron(0 6 * * ? *)" } } : {},
     var.budget_alerts ? { budgets = { mode = "budgets", at = "cron(15 * * * ? *)" } } : {},
     var.audit_record ? { audit = { mode = "audit", at = "cron(30 5 * * ? *)" } } : {},
+    # Mondays, after Cost Explorer has the last full week; in the egress subnets (Cost Explorer has no VPC endpoint)
+    var.price_check ? { pricecheck = { mode = "pricecheck", at = "cron(0 7 ? * MON *)", outbound = true } } : {},
   )
 }
 
@@ -71,8 +73,8 @@ resource "aws_scheduler_schedule" "runner" {
       task_definition_arn = aws_ecs_task_definition.runner.arn
       launch_type         = "FARGATE"
       network_configuration {
-        subnets          = [for s in aws_subnet.private : s.id]
-        security_groups  = [aws_security_group.this["runner"].id]
+        subnets          = try(each.value.outbound, false) ? [for s in aws_subnet.egress : s.id] : [for s in aws_subnet.private : s.id]
+        security_groups  = try(each.value.outbound, false) ? [aws_security_group.outbound[0].id] : [aws_security_group.this["runner"].id]
         assign_public_ip = false
       }
     }

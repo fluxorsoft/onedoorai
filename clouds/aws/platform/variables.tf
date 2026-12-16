@@ -225,6 +225,12 @@ variable "check_tool_traffic" {
   description = "Run the door's guardrails on tool-server (MCP) traffic too, as on Google Cloud"
 }
 
+variable "price_check" {
+  type        = bool
+  default     = false
+  description = "Mondays: the door's own cost against Amazon Bedrock's bill in Cost Explorer for the last full week; an alarm when they differ by more than 10%. Runs in the egress subnets (one NAT gateway)."
+}
+
 variable "deletion_protection" {
   type    = bool
   default = true
