@@ -178,6 +178,25 @@ locals {
     options   = { "awslogs-group" = g, "awslogs-region" = var.region, "awslogs-stream-prefix" = k }
   } }
   door_config = ["--config", "/etc/litellm/config-aws.yaml", "--port", "8080", "--num_workers", "1"]
+
+  # the platform's switches for LiteLLM's own config, laid over it when the door starts (onedoorai.litellm.guard), as
+  # on Google Cloud: unset switches change nothing
+  general_settings = merge(
+    var.spend_log_days == null ? {} : { maximum_spend_logs_retention_period = "${var.spend_log_days}d" },
+    length(module.settings.tool_servers) > 0 ? { require_key_mcp_access_defined = true } : {},
+    var.db_pool_per_task == null ? {} : { database_connection_pool_limit = var.db_pool_per_task },
+  )
+  gateway_settings = merge(
+    length(local.general_settings) == 0 ? {} : { general_settings = local.general_settings },
+    # tool servers: listed here; a key gets none unless granted (the key step grants each agent its own)
+    length(module.settings.tool_servers) > 0 ? { mcp_servers = module.settings.tool_servers } : {},
+  )
+  # what the door (and, later, the developers' door) is given beyond common_env
+  door_switches = concat(
+    length(local.gateway_settings) == 0 ? [] : [{ name = "GATEWAY_SETTINGS", value = jsonencode(local.gateway_settings) }],
+    length(module.settings.tool_servers) > 0 ? concat([{ name = "MCP_ON", value = "1" }], var.check_tool_traffic ? [{ name = "CHECK_TOOL_TRAFFIC", value = "1" }] : []) : [],
+    length(module.settings.team_provider_tools) > 0 ? [{ name = "PROVIDER_TOOLS", value = jsonencode(module.settings.team_provider_tools) }] : [],
+  )
 }
 
 resource "aws_ecs_task_definition" "door" {
@@ -203,7 +222,7 @@ resource "aws_ecs_task_definition" "door" {
       { name = "GATEWAY_ROLE", value = "gateway" },
       { name = "DOOR_GUARDRAILS", value = var.guardrails },
       { name = "COST_SINK", value = "postgres" },
-      ], local.guardrail_on && var.bedrock_guardrail != null ? [
+      ], local.door_switches, local.guardrail_on && var.bedrock_guardrail != null ? [
       { name = "BEDROCK_GUARDRAIL_ID", value = var.bedrock_guardrail.id },
       { name = "BEDROCK_GUARDRAIL_VERSION", value = var.bedrock_guardrail.version },
     ] : [])

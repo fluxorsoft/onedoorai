@@ -286,3 +286,23 @@ run "the_dashboard_needs_its_images" {
   }
   expect_failures = [aws_ecs_task_definition.dashboard]
 }
+
+run "litellm_switches_reach_the_door" {
+  command = apply
+  variables {
+    spend_log_days   = 30
+    db_pool_per_task = 10
+  }
+  assert {
+    condition     = jsondecode([for e in jsondecode(aws_ecs_task_definition.door.container_definitions)[0].environment : e.value if e.name == "GATEWAY_SETTINGS"][0]).general_settings == { maximum_spend_logs_retention_period = "30d", database_connection_pool_limit = 10 }
+    error_message = "spend_log_days and db_pool_per_task reach LiteLLM's general_settings"
+  }
+}
+
+run "no_switches_no_gateway_settings" {
+  command = apply
+  assert {
+    condition     = length([for e in jsondecode(aws_ecs_task_definition.door.container_definitions)[0].environment : e if e.name == "GATEWAY_SETTINGS"]) == 0
+    error_message = "unset switches change nothing"
+  }
+}

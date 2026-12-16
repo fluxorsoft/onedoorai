@@ -199,6 +199,32 @@ variable "github_subject_prefix" {
   }
 }
 
+variable "spend_log_days" {
+  type        = number
+  default     = null
+  description = "Delete LiteLLM's spend rows older than this many days (the usage records keep everything). Null keeps them all"
+  validation {
+    condition     = var.spend_log_days == null || try(var.spend_log_days >= 1, false)
+    error_message = "spend_log_days is 1 or more, or null."
+  }
+}
+
+variable "db_pool_per_task" {
+  type        = number
+  default     = null
+  description = "LiteLLM's database connections per door task (database_connection_pool_limit); null: LiteLLM's default"
+  validation {
+    condition     = var.db_pool_per_task == null || try(var.db_pool_per_task >= 1, false)
+    error_message = "db_pool_per_task is 1 or more, or null."
+  }
+}
+
+variable "check_tool_traffic" {
+  type        = bool
+  default     = false
+  description = "Run the door's guardrails on tool-server (MCP) traffic too, as on Google Cloud"
+}
+
 variable "deletion_protection" {
   type    = bool
   default = true
