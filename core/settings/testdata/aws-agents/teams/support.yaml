@@ -1,0 +1,12 @@
+cloud: aws
+owner: support-leads@example.com
+residency: eu
+models:
+  chat: {model: eu.amazon.nova-micro-v1:0, locations: [eu-north-1]}
+  backup: {model: eu.amazon.nova-lite-v1:0, locations: [eu-north-1]}
+budget_monthly_usd: 10
+limits: {rpm: 60, tpm: 100000}
+keys: [1]
+key_days: 30
+agents:
+  - {name: triage-bot, identity: {issuer: acme, subject: 6a1f0c2e-1111-4d2b-9c0a-000000000002}, models: [chat], daily_usd: 2, rpm: 20}

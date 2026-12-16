@@ -39,6 +39,17 @@ refuses the call, even where Bedrock would only mask the text: the door never pa
 masks (ANONYMIZE) sensitive information in model answers only, so a question holding, say, an email address passes;
 put a type on BLOCK to refuse it in questions as well.
 
+### Agents by OIDC
+
+As on Google Cloud, an agent can sign in with its own identity instead of a copied key: list it in its team's file
+(`agents: [{name, identity: {issuer, subject}, ...}]`), its issuer in the catalogue's `identity_issuers` with a
+`door_audience`, and set `agent_issuers = ["<issuer name>"]`. The key step writes the agents' map to
+`<name>/agents/map`; an hourly job (the runner in the egress subnets) publishes each issuer's keys to
+`<name>/jwks/<issuer>`, and the door verifies tokens against those only (no internet route at the door; 503
+identity_unavailable when nothing is published; alarms on a failed or stale refresh). The issuer can be Amazon Cognito,
+an IAM Identity Center OIDC app, or any OIDC provider. Google service-account agents are for Google Cloud only.
+Cost: the job runs about a minute an hour (Fargate, about US$1 a month) and uses the egress subnets' NAT gateway.
+
 ### Keeping the words (capture)
 
 As on Google Cloud, a team may keep the questions and answers of its calls when the catalogue approves it

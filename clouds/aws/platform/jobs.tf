@@ -8,6 +8,8 @@ locals {
     var.audit_record ? { audit = { mode = "audit", at = "cron(30 5 * * ? *)" } } : {},
     # Mondays, after Cost Explorer has the last full week; in the egress subnets (Cost Explorer has no VPC endpoint)
     var.price_check ? { pricecheck = { mode = "pricecheck", at = "cron(0 7 ? * MON *)", outbound = true } } : {},
+    # agents by OIDC: the issuers' keys, hourly, for the door (which has no internet route); as Google Cloud's <name>-jwks
+    local.jwks_on ? { jwks = { mode = "jwks", at = "cron(5 * * * ? *)", outbound = true, env = local.jwks_job_env } } : {},
   )
 }
 
@@ -67,7 +69,8 @@ resource "aws_scheduler_schedule" "runner" {
     arn      = aws_ecs_cluster.this.arn
     role_arn = aws_iam_role.scheduler[0].arn
     input = jsonencode({
-      containerOverrides = [{ name = "runner", environment = [{ name = "MODE", value = each.value.mode }] }]
+      containerOverrides = [{ name = "runner", environment = concat([{ name = "MODE", value = each.value.mode }],
+      [for k, v in try(each.value.env, {}) : { name = k, value = v }]) }]
     })
     ecs_parameters {
       task_definition_arn = aws_ecs_task_definition.runner.arn

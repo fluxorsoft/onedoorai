@@ -446,3 +446,36 @@ run "the_words_need_their_router_image" {
   }
   expect_failures = [aws_s3_bucket.words]
 }
+
+run "agents_sign_in_by_oidc_against_keys_published_hourly" {
+  command = apply
+  variables {
+    settings_dir  = "../../../core/settings/testdata/aws-agents"
+    agent_issuers = ["acme"]
+  }
+  assert {
+    condition = (
+      contains([for e in jsondecode(aws_ecs_task_definition.door.container_definitions)[0].environment : e.name], "AGENTS_SECRET")
+      && [for e in jsondecode(aws_ecs_task_definition.door.container_definitions)[0].environment : e.value if e.name == "AGENT_JWKS_PREFIX"] == ["jwks/"]
+      && jsondecode([for e in jsondecode(aws_ecs_task_definition.door.container_definitions)[0].environment : e.value if e.name == "AGENT_ISSUERS"][0])[0].name == "acme"
+      && [for e in jsondecode(aws_ecs_task_definition.runner.container_definitions)[0].environment : e.value if e.name == "AGENTS_SECRET"] == ["agents/map"]
+    )
+    error_message = "the door reads the agents' map and the published keys; the key step writes the map"
+  }
+  assert {
+    condition     = aws_scheduler_schedule.runner["jwks"].schedule_expression == "cron(5 * * * ? *)" && length(aws_nat_gateway.this) == 1 && length(aws_security_group.outbound) == 1 && length(aws_route_table.private.route) == 0
+    error_message = "hourly, from the egress subnets; the door's subnets keep no route out"
+  }
+  assert {
+    condition     = toset(flatten([for st in data.aws_iam_policy_document.door_agents[0].statement : st.resources])) == toset(["arn:aws:secretsmanager:eu-north-1:123456789012:secret:onedoorai/agents/*", "arn:aws:secretsmanager:eu-north-1:123456789012:secret:onedoorai/jwks/*"]) && length(aws_cloudwatch_metric_alarm.jwks_stale) == 1
+    error_message = "the door reads the map and the keys only; a stale-keys alarm"
+  }
+}
+
+run "aws_agents_need_their_issuer" {
+  command = plan
+  variables {
+    settings_dir = "../../../core/settings/testdata/aws-agents"
+  }
+  expect_failures = [terraform_data.agents_need_an_issuer]
+}

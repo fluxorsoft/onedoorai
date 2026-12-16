@@ -3,7 +3,8 @@
 #   the dashboard's sign-in proxy (your identity provider), the price check (Cost Explorer has no VPC endpoint).
 # The door, admin, runner, database and Redis stay in the private subnets: their route table has no route out.
 locals {
-  egress_on    = local.dash_on || var.price_check
+  outbound_on  = var.price_check || local.jwks_on # jobs that reach the internet: the price check, the issuers' keys
+  egress_on    = local.dash_on || local.outbound_on
   egress_cidrs = { for i, z in var.availability_zones : z => cidrsubnet(var.vpc_cidr, 4, 2 + i) }
   public_cidrs = { for i, z in var.availability_zones : z => cidrsubnet(var.vpc_cidr, 8, 64 + i) }
 }
@@ -77,23 +78,23 @@ resource "aws_route_table_association" "egress" {
   route_table_id = aws_route_table.egress[0].id
 }
 
-# jobs that run in the egress subnets (the price check): inside the VPC, and HTTPS out
+# jobs that run in the egress subnets (the price check, the issuers' keys): inside the VPC, and HTTPS out
 resource "aws_security_group" "outbound" {
-  count       = var.price_check ? 1 : 0
+  count       = local.outbound_on ? 1 : 0
   name        = "${var.name}-outbound"
   description = "OneDoorAI jobs that reach the internet (HTTPS only)"
   vpc_id      = aws_vpc.this.id
 }
 
 resource "aws_vpc_security_group_egress_rule" "outbound_inside" {
-  count             = var.price_check ? 1 : 0
+  count             = local.outbound_on ? 1 : 0
   security_group_id = aws_security_group.outbound[0].id
   cidr_ipv4         = var.vpc_cidr
   ip_protocol       = "-1"
 }
 
 resource "aws_vpc_security_group_egress_rule" "outbound_https" {
-  count             = var.price_check ? 1 : 0
+  count             = local.outbound_on ? 1 : 0
   security_group_id = aws_security_group.outbound[0].id
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "tcp"
@@ -103,7 +104,7 @@ resource "aws_vpc_security_group_egress_rule" "outbound_https" {
 
 # the price check reads the usage records (the read-only user)
 resource "aws_vpc_security_group_ingress_rule" "db_from_outbound" {
-  count                        = var.price_check ? 1 : 0
+  count                        = local.outbound_on ? 1 : 0
   security_group_id            = aws_security_group.this["db"].id
   referenced_security_group_id = aws_security_group.outbound[0].id
   ip_protocol                  = "tcp"

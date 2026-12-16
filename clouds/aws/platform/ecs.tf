@@ -211,6 +211,7 @@ locals {
     length(module.settings.tool_servers) > 0 ? concat([{ name = "MCP_ON", value = "1" }], var.check_tool_traffic ? [{ name = "CHECK_TOOL_TRAFFIC", value = "1" }] : []) : [],
     length(module.settings.team_provider_tools) > 0 ? [{ name = "PROVIDER_TOOLS", value = jsonencode(module.settings.team_provider_tools) }] : [],
     local.capture_on ? [{ name = "CAPTURE_TEAMS", value = jsonencode(sort(keys(module.settings.capture))) }] : [],
+    local.door_agents,
   )
   # with capture, the door's lines go through its log router (words.tf), which keeps the words out of CloudWatch Logs
   door_logging = local.capture_on ? { logDriver = "awsfirelens", options = {} } : local.logging["door"]
@@ -347,6 +348,8 @@ resource "aws_ecs_task_definition" "runner" {
       ] : [], var.audit_record ? [
       { name = "AUDIT_STORE", value = "s3" },
       { name = "AUDIT_BUCKET", value = aws_s3_bucket.records["audit"].bucket },
+      ] : [], local.agents_on ? [
+      { name = "AGENTS_SECRET", value = local.agents_secret }, # the key step writes the agents' map here
     ] : [])
     secrets = [
       { name = "TF_VAR_master_key", valueFrom = local.secret_arn["master-key"] },
