@@ -517,6 +517,14 @@ output "vllm_models" {
   } if try(c.provider, "") == "vllm" && length(local.errors) == 0 }
 }
 
+# the AWS edition: each Bedrock model's price per token from the catalogue (null: LiteLLM's own price list)
+output "bedrock_models" {
+  value = { for m, c in local.catalogue.models : m => {
+    input  = can(c.price.input) ? tonumber(format("%.12g", c.price.input / 1000000)) : null
+    output = can(c.price.output) ? tonumber(format("%.12g", c.price.output / 1000000)) : null
+  } if try(c.provider, "") == "bedrock" && length(local.errors) == 0 }
+}
+
 output "team_safety" { value = { for t, v in local.whole : t => v.safety if try(v.safety, null) != null } }
 
 # LiteLLM will stop accepting key values chosen by the caller; until a deployment switches, every plan says so.
