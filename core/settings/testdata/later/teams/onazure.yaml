@@ -1,6 +1,6 @@
 owner: a@example.com
-project: some-account
-cloud: aws
+project: some-subscription
+cloud: azure
 residency: eu
 models: {chat: {model: good, locations: [eu]}}
 budget_monthly_usd: 10

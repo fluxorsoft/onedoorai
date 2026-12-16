@@ -11,6 +11,8 @@
 Also installed (since 1.1.4), for the open edition: cost_sink `postgres` (onedoorai[postgres]) and evidence_store `files`.
 Since 1.1.5: key_store `files`; evidence_store `s3`; model_provider `gemini` and `ollama`; guardrail `rules`, `presidio`
 and `classifier` (the open guardrail, run together by the door's bridge, onedoorai.litellm.guardrail).
+The AWS edition: model_provider `bedrock`, key_store `aws-secrets-manager`, guardrail `bedrock-guardrails` (off by
+default; asked through the same bridge); evidence_store `s3` and cost_sink `postgres` serve it as they are.
 
 Another package adds an adapter by naming its class under one of these groups in its own pyproject.toml; the core never
 names a package. The settings choose one adapter per kind (catalogue `adapters:`, schema 3; each kind defaults to the
@@ -186,11 +188,13 @@ BUILT_IN = {
     "model_provider": {"vertex": "onedoorai.adapters.model_provider.vertex:Vertex",
                        "gemini": "onedoorai.adapters.model_provider.gemini:Gemini",
                        "ollama": "onedoorai.adapters.model_provider.ollama:Ollama",
-                       "vllm": "onedoorai.adapters.model_provider.vllm:Vllm"},
+                       "vllm": "onedoorai.adapters.model_provider.vllm:Vllm",
+                       "bedrock": "onedoorai.adapters.model_provider.bedrock:Bedrock"},
     "guardrail": {"model-armor": "onedoorai.adapters.guardrail.model_armor:ModelArmor",
                   "rules": "onedoorai.adapters.guardrail.rules:Rules",
                   "presidio": "onedoorai.adapters.guardrail.presidio:Presidio",
-                  "classifier": "onedoorai.adapters.guardrail.classifier:Classifier"},
+                  "classifier": "onedoorai.adapters.guardrail.classifier:Classifier",
+                  "bedrock-guardrails": "onedoorai.adapters.guardrail.bedrock_guardrails:BedrockGuardrails"},
     "identity": {"google": "onedoorai.adapters.identity.google:GoogleIdentity",
                  "oidc": "onedoorai.adapters.identity.oidc:OidcIdentity"},
     "cost_sink": {"bigquery": "onedoorai.adapters.cost_sink.bigquery:BigQuery",
@@ -199,7 +203,8 @@ BUILT_IN = {
                        "files": "onedoorai.adapters.evidence_store.files:Files",
                        "s3": "onedoorai.adapters.evidence_store.s3:S3"},
     "key_store": {"secret-manager": "onedoorai.adapters.key_store.secret_manager:SecretManager",
-                  "files": "onedoorai.adapters.key_store.files:Files"},
+                  "files": "onedoorai.adapters.key_store.files:Files",
+                  "aws-secrets-manager": "onedoorai.adapters.key_store.aws_secrets_manager:AwsSecretsManager"},
 }
 
 

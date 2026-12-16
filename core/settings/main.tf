@@ -33,12 +33,12 @@ locals {
   # adapters (schema 3): the ones installed in this release, by kind; the same names as the entry points in pyproject.toml
   # (tests/test_adapters.py keeps the two lists equal). A kind not named in the catalogue gets the Google Cloud adapter.
   installed_adapters = {
-    model_provider = ["gemini", "ollama", "vertex", "vllm"]
-    guardrail      = ["classifier", "model-armor", "presidio", "rules"]
+    model_provider = ["bedrock", "gemini", "ollama", "vertex", "vllm"]
+    guardrail      = ["bedrock-guardrails", "classifier", "model-armor", "presidio", "rules"]
     identity       = ["google", "oidc"]
     cost_sink      = ["bigquery", "postgres"]
     evidence_store = ["files", "gcs", "s3"]
-    key_store      = ["files", "secret-manager"]
+    key_store      = ["aws-secrets-manager", "files", "secret-manager"]
   }
   default_adapters = { model_provider = "vertex", guardrail = "model-armor", identity = "google", cost_sink = "bigquery", evidence_store = "gcs", key_store = "secret-manager" }
   adapters_given   = try(local.catalogue.adapters, {})

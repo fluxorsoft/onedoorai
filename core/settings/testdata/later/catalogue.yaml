@@ -2,7 +2,7 @@
 schema: 4
 models:
   good: {locations: [eu], review_by: "2099-01-01"}
-  elsewhere: {locations: [eu], review_by: "2099-01-01", provider: bedrock}
+  elsewhere: {locations: [eu], review_by: "2099-01-01", provider: azure-openai}
 residency:
   eu: {locations: [eu]}
 limits: {max_monthly_usd: 100, max_key_days: 90}

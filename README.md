@@ -65,10 +65,12 @@ Community: documented and unit-tested against the provider's published behaviour
 <!-- adapter-levels:start -->
 | Kind | Adapter | Level | Last live pass |
 |---|---|---|---|
+| model_provider | `bedrock` | Community | none |
 | model_provider | `gemini` | Certified | 1.1.7 (2026-12-04) |
 | model_provider | `ollama` | Certified | 1.1.7 (2026-12-04) |
 | model_provider | `vertex` | Tested | 1.1.6 (2026-12-03) |
 | model_provider | `vllm` | Certified | 1.1.7 (2026-12-04, against vllm-0.34.0-cpu) |
+| guardrail | `bedrock-guardrails` | Community | none |
 | guardrail | `classifier` | Certified | 1.1.7 (2026-12-04) |
 | guardrail | `model-armor` | Tested | 1.1.6 (2026-12-03) |
 | guardrail | `presidio` | Certified | 1.1.7 (2026-12-04) |
@@ -80,6 +82,7 @@ Community: documented and unit-tested against the provider's published behaviour
 | evidence_store | `files` | Certified | 1.1.7 (2026-12-04) |
 | evidence_store | `gcs` | Tested | 1.1.6 (2026-12-03) |
 | evidence_store | `s3` | Certified | 1.1.7 (2026-12-04) |
+| key_store | `aws-secrets-manager` | Community | none |
 | key_store | `files` | Certified | 1.1.7 (2026-12-04) |
 | key_store | `secret-manager` | Community | none |
 <!-- adapter-levels:end -->

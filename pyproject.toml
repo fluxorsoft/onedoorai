@@ -51,12 +51,14 @@ vertex = "onedoorai.adapters.model_provider.vertex:Vertex"
 gemini = "onedoorai.adapters.model_provider.gemini:Gemini"
 ollama = "onedoorai.adapters.model_provider.ollama:Ollama"
 vllm = "onedoorai.adapters.model_provider.vllm:Vllm"
+bedrock = "onedoorai.adapters.model_provider.bedrock:Bedrock"
 
 [project.entry-points."onedoorai.guardrail"]
 model-armor = "onedoorai.adapters.guardrail.model_armor:ModelArmor"
 rules = "onedoorai.adapters.guardrail.rules:Rules"
 presidio = "onedoorai.adapters.guardrail.presidio:Presidio"
 classifier = "onedoorai.adapters.guardrail.classifier:Classifier"
+bedrock-guardrails = "onedoorai.adapters.guardrail.bedrock_guardrails:BedrockGuardrails"
 
 [project.entry-points."onedoorai.identity"]
 google = "onedoorai.adapters.identity.google:GoogleIdentity"
@@ -74,6 +76,7 @@ s3 = "onedoorai.adapters.evidence_store.s3:S3"
 [project.entry-points."onedoorai.key_store"]
 secret-manager = "onedoorai.adapters.key_store.secret_manager:SecretManager"
 files = "onedoorai.adapters.key_store.files:Files"
+aws-secrets-manager = "onedoorai.adapters.key_store.aws_secrets_manager:AwsSecretsManager"
 
 [project.scripts]
 onedoorai = "onedoorai.cli:main"
