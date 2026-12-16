@@ -26,6 +26,25 @@ data "aws_iam_policy_document" "perimeter" {
       }
     }
   }
+  # Reading this account's own public objects needs no identity (an OIDC issuer's keys published from this account's
+  # S3, fetched by the jwks job: found live). Reads only, this account's buckets only: nothing can leave through it.
+  dynamic "statement" {
+    for_each = each.key == "s3" ? [1] : []
+    content {
+      sid       = "OwnPublicReads"
+      actions   = ["s3:GetObject"]
+      resources = ["*"]
+      principals {
+        type        = "*"
+        identifiers = ["*"]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "aws:ResourceAccount"
+        values   = [local.account]
+      }
+    }
+  }
   # ECR keeps image layers in an AWS-owned bucket, and the layer link ECR hands out is signed by an AWS account,
   # not ours: a principal condition here refuses every image pull (found live). Read-only, one AWS bucket.
   dynamic "statement" {
