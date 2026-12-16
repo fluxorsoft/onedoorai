@@ -54,6 +54,18 @@ class CostSourceTest(unittest.TestCase):
                       "cost_basis": basis, "location": "on-prem-eu"}, response_cost=0.0005, prompt_tokens=600, completion_tokens=400)
         self.assertEqual((r["cost_source"], r["cost_basis"], r["location"], r["cost_usd"]), ("derived", basis, "on-prem-eu", 0.0005))
 
+    def test_a_bedrock_row_names_its_region_and_its_cloud(self):
+        os.environ["GATEWAY_CLOUD"] = "aws"
+        try:
+            r = self.rec({"base_model": "bedrock/eu.amazon.nova-micro-v1:0", "location": "eu-north-1",
+                          "input_cost_per_token": 4.6e-08, "output_cost_per_token": 1.84e-07})
+            self.assertEqual((r["cloud"], r["location"], r["project"], r["cost_source"]), ("aws", "eu-north-1", None, "configured"))
+            # no model_info location: the region of the address Bedrock was called at
+            r = self.rec({}, api_base="https://bedrock-runtime.eu-north-1.amazonaws.com/model/eu.amazon.nova-micro-v1:0/converse")
+            self.assertEqual(r["location"], "eu-north-1")
+        finally:
+            del os.environ["GATEWAY_CLOUD"]
+
     def test_the_model_info_from_the_calls_metadata_counts_too(self):
         r = usage.record({"standard_logging_object": {"id": "c", "metadata": {}},
                           "litellm_params": {"metadata": {"model_info": {"input_cost_per_token": 0}}}}, True)
