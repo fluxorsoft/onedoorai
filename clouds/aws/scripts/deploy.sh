@@ -97,7 +97,7 @@ case "$WHAT" in
   images) images ;;
   platform) platform ;;
   tasks) tasks ;;
-  all) images && platform && tasks ;;
+  all) images; platform; tasks ;; # one after another, not a && chain: bash ignores set -e inside a function called in one
   destroy) destroy ;;
   *) echo "usage: deploy.sh images|platform|tasks|all|destroy" >&2; exit 2 ;;
 esac
