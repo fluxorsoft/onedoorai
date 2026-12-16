@@ -31,6 +31,12 @@ if [ "${MODE:-plan}" = jwks ]; then
   python -m onedoorai jwks || fail "the issuers' keys were not published (see the jwks lines)"
   exit 0
 fi
+if [ "${MODE:-plan}" = dbinit ]; then
+  # the AWS edition: the usage records' database on RDS (its table, and the writer and reader roles), from inside the
+  # VPC; safe to run again. No admin service, no Terraform.
+  python -m onedoorai.adapters.cost_sink.postgres init || fail "the usage database was not made (see the usage database line)"
+  exit 0
+fi
 cat > /tmp/terraformrc <<EOF
 provider_installation {
   filesystem_mirror { path = "/providers" }
@@ -80,5 +86,5 @@ case "${MODE:-plan}" in
     [ "$code" = 2 ] && fail "the keys differ from the settings"
     [ "$code" = 0 ] || fail "the key step"
     ;;
-  *) fail "MODE is plan, apply, audit, budgets, pricecheck, probe, gate, jwks or destroy" ;;
+  *) fail "MODE is plan, apply, audit, budgets, pricecheck, probe, gate, jwks, dbinit or destroy" ;;
 esac

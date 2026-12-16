@@ -615,6 +615,36 @@ class PostgresTest(unittest.TestCase):
 
 
 @unittest.skipUnless(os.environ.get("ONEDOORAI_TEST_PG"), "ONEDOORAI_TEST_PG (a PostgreSQL to test against) is not set")
+class UsageDatabaseInitTest(unittest.TestCase):
+    """The AWS edition's dbinit (runner MODE=dbinit) against a real PostgreSQL: the database, the table and the two
+    roles; run twice it changes nothing but the passwords; the writer may only INSERT, the reader only SELECT."""
+
+    def test_made_once_kept_on_a_second_run_and_each_role_does_only_its_job(self):
+        import psycopg
+
+        from onedoorai.adapters.cost_sink.postgres import _with_database, init_database
+
+        admin = os.environ["ONEDOORAI_TEST_PG"]
+        base = admin.split("://", 1)[1].split("@", 1)[1].rsplit("/", 1)[0]
+        writer = f"postgresql://usage_writer:w-pass-1@{base}/usage_init_test"
+        reader = f"postgresql://usage_reader:r-pass-1@{base}/usage_init_test"
+        first = init_database(admin, writer, reader, database="usage_init_test")
+        second = init_database(admin, writer, reader, database="usage_init_test")
+        self.assertEqual([r["action"] for r in second["roles"]], ["password set", "password set"])
+        self.assertEqual(first["database"], "usage_init_test")
+        with psycopg.connect(writer, autocommit=True) as w:
+            w.execute("INSERT INTO llm_usage (team, ok, record) VALUES ('t', true, '{}')")
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                w.execute("SELECT * FROM llm_usage")
+        with psycopg.connect(reader, autocommit=True) as r:
+            self.assertGreaterEqual(r.execute("SELECT count(*) FROM llm_usage").fetchone()[0], 1)
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                r.execute("INSERT INTO llm_usage (team, ok, record) VALUES ('t', true, '{}')")
+        with psycopg.connect(_with_database(admin, "postgres"), autocommit=True) as c:
+            c.execute("DROP DATABASE IF EXISTS usage_init_test WITH (FORCE)")
+
+
+@unittest.skipUnless(os.environ.get("ONEDOORAI_TEST_PG"), "ONEDOORAI_TEST_PG (a PostgreSQL to test against) is not set")
 class RealPostgresTest(unittest.TestCase):
     """Against a real PostgreSQL (CI: a postgres:16 service container): the table, writes, the reader, the task index."""
 

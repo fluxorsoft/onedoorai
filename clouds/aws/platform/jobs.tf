@@ -1,0 +1,83 @@
+# The runner on a schedule (EventBridge Scheduler runs the task with MODE overridden): the drift check (plan: fails when
+# LiteLLM or the keys differ from the settings), the budget levels (a log line per team; the budget alarm is built on
+# them) and the daily admin record. The deploy workflow runs the runner itself for apply, dbinit and the eval gate.
+locals {
+  schedules = merge(
+    var.drift_check ? { drift = { mode = "plan", at = "cron(0 6 * * ? *)" } } : {},
+    var.budget_alerts ? { budgets = { mode = "budgets", at = "cron(15 * * * ? *)" } } : {},
+    var.audit_record ? { audit = { mode = "audit", at = "cron(30 5 * * ? *)" } } : {},
+  )
+}
+
+data "aws_iam_policy_document" "scheduler_trust" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["scheduler.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account]
+    }
+  }
+}
+
+resource "aws_iam_role" "scheduler" {
+  count              = length(local.schedules) > 0 ? 1 : 0
+  name               = "${var.name}-scheduler"
+  assume_role_policy = data.aws_iam_policy_document.scheduler_trust.json
+}
+
+data "aws_iam_policy_document" "scheduler" {
+  statement {
+    actions   = ["ecs:RunTask"]
+    resources = ["${trimsuffix(aws_ecs_task_definition.runner.arn, ":${aws_ecs_task_definition.runner.revision}")}:*"]
+    condition {
+      test     = "ArnEquals"
+      variable = "ecs:cluster"
+      values   = [aws_ecs_cluster.this.arn]
+    }
+  }
+  statement {
+    actions   = ["iam:PassRole"]
+    resources = [aws_iam_role.execution.arn, aws_iam_role.task["runner"].arn]
+  }
+}
+
+resource "aws_iam_role_policy" "scheduler" {
+  count  = length(local.schedules) > 0 ? 1 : 0
+  name   = "run-the-runner"
+  role   = aws_iam_role.scheduler[0].id
+  policy = data.aws_iam_policy_document.scheduler.json
+}
+
+resource "aws_scheduler_schedule" "runner" {
+  for_each                     = local.schedules
+  name                         = "${var.name}-${each.key}"
+  schedule_expression          = each.value.at
+  schedule_expression_timezone = "UTC"
+  flexible_time_window {
+    mode = "OFF"
+  }
+  target {
+    arn      = aws_ecs_cluster.this.arn
+    role_arn = aws_iam_role.scheduler[0].arn
+    input = jsonencode({
+      containerOverrides = [{ name = "runner", environment = [{ name = "MODE", value = each.value.mode }] }]
+    })
+    ecs_parameters {
+      task_definition_arn = aws_ecs_task_definition.runner.arn
+      launch_type         = "FARGATE"
+      network_configuration {
+        subnets          = [for s in aws_subnet.private : s.id]
+        security_groups  = [aws_security_group.this["runner"].id]
+        assign_public_ip = false
+      }
+    }
+    retry_policy {
+      maximum_retry_attempts = 1
+    }
+  }
+}

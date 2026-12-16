@@ -1,0 +1,193 @@
+# The AWS edition, step 1: the platform. Everything here is AWS; LiteLLM's own settings are in gateways/litellm/config
+# (cloud = "aws"), applied by the runner task. One region, two availability zones, private subnets only (no internet
+# gateway, no NAT): AWS services are reached through VPC endpoints. Every name starts with var.name ("onedoorai"), so a
+# deploy role fenced to onedoorai-* can make it.
+terraform {
+  required_version = ">= 1.11"
+  required_providers {
+    aws    = { source = "hashicorp/aws", version = "~> 6.0" }
+    random = { source = "hashicorp/random", version = "~> 3.7" }
+    tls    = { source = "hashicorp/tls", version = "~> 4.1" }
+  }
+  backend "s3" {}
+}
+
+provider "aws" {
+  region = var.region
+  default_tags {
+    tags = { project = var.name, "onedoorai:edition" = "aws" }
+  }
+}
+
+variable "name" {
+  type        = string
+  default     = "onedoorai"
+  description = "The prefix of every name (roles, buckets, services). Lower case, letters, digits and hyphens."
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{2,20}$", var.name))
+    error_message = "name is 3 to 21 lower-case letters, digits and hyphens, starting with a letter"
+  }
+}
+
+variable "region" {
+  type        = string
+  default     = "eu-north-1"
+  description = "The region of the platform (the door, its database, Redis and the buckets)"
+}
+
+variable "availability_zones" {
+  type        = list(string)
+  default     = ["eu-north-1a", "eu-north-1b"]
+  description = "Two zones: the door runs in both, the database and Redis in the first (a standby with db_multi_az)"
+  validation {
+    condition     = length(var.availability_zones) == 2
+    error_message = "two availability zones"
+  }
+}
+
+variable "vpc_cidr" {
+  type    = string
+  default = "10.80.0.0/16"
+}
+
+variable "app_cidrs" {
+  type        = list(string)
+  default     = []
+  description = "The address ranges allowed to call the door (port 443), besides the platform's own VPC. Teams' apps reach the door through the customer's own networking (peering, Transit Gateway, PrivateLink): OneDoorAI owns the door, not the roads to it."
+}
+
+variable "domain" {
+  type        = string
+  default     = "onedoorai.internal"
+  description = "The private DNS zone: door.<domain> is the door's address"
+}
+
+variable "settings_dir" {
+  type    = string
+  default = "../../../settings/example"
+}
+
+variable "images" {
+  type = object({
+    door      = string # the door image (gateways/litellm/open/Dockerfile, target door), pinned by digest
+    runner    = string # the runner image built with AWS=on (and GATE=on for the eval gate), pinned by digest
+    dashboard = optional(string)
+  })
+  description = "Images in this account's ECR, each pinned by @sha256 digest"
+  validation {
+    condition     = alltrue([for k, v in var.images : v == null || can(regex("@sha256:[0-9a-f]{64}$", v))])
+    error_message = "images are pinned by digest (...@sha256:<64 hex>)"
+  }
+}
+
+variable "door_count" {
+  type        = number
+  default     = 2
+  description = "Door tasks, spread over the two zones"
+}
+
+variable "door_cpu" {
+  type    = number
+  default = 1024
+}
+
+variable "door_memory" {
+  type    = number
+  default = 3072
+}
+
+variable "db_instance_class" {
+  type    = string
+  default = "db.t4g.micro"
+}
+
+variable "db_multi_az" {
+  type    = bool
+  default = false
+}
+
+variable "db_password_round" {
+  type        = number
+  default     = 1
+  description = "Raise by one to set a new database password (written only to the database and its secret, never to state)"
+}
+
+variable "redis_node_type" {
+  type    = string
+  default = "cache.t4g.micro"
+}
+
+variable "guardrails" {
+  type        = string
+  default     = "rules,presidio"
+  description = "DOOR_GUARDRAILS: the door's guardrail layers. bedrock-guardrails (Amazon Bedrock Guardrails) is off unless named here, with bedrock_guardrail set."
+}
+
+variable "bedrock_guardrail" {
+  type = object({
+    id      = string
+    version = string
+  })
+  default     = null
+  description = "The Bedrock guardrail the door asks when guardrails names bedrock-guardrails (a published version, never DRAFT)"
+  validation {
+    condition     = var.bedrock_guardrail == null || upper(try(var.bedrock_guardrail.version, "")) != "DRAFT"
+    error_message = "a published guardrail version, not DRAFT"
+  }
+}
+
+variable "bedrock_regions" {
+  type        = list(string)
+  default     = ["eu-north-1", "eu-west-1", "eu-west-3", "eu-central-1", "eu-south-1", "eu-south-2"]
+  description = "The regions Bedrock may run a model in for this platform (an EU inference profile routes within the EU). The door's role may invoke models in these only."
+}
+
+variable "eval_gate" {
+  type        = bool
+  default     = false
+  description = "The eval gate: an evidence bucket (S3 Object Lock) and the gate's settings on the runner"
+}
+
+variable "evidence_retention_days" {
+  type        = number
+  default     = 365
+  description = "Object Lock retention of the evidence and the admin record (governance mode). Use 1 for a test platform."
+}
+
+variable "audit_record" {
+  type        = bool
+  default     = true
+  description = "The daily admin record (onedoorai audit) in a write-once bucket"
+}
+
+variable "drift_check" {
+  type    = bool
+  default = true
+}
+
+variable "budget_alerts" {
+  type    = bool
+  default = true
+}
+
+variable "log_days" {
+  type    = number
+  default = 30
+}
+
+variable "alarm_email" {
+  type        = string
+  default     = null
+  description = "Where CloudWatch alarms are sent (an SNS subscription); none: the alarms exist without a subscriber"
+}
+
+variable "github_repository" {
+  type        = string
+  default     = null
+  description = "owner/repo of the settings repository: a deploy role it may assume by GitHub's OIDC, from its 'gateway' environment only (no stored keys)"
+}
+
+variable "deletion_protection" {
+  type    = bool
+  default = true
+}
