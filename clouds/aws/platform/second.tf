@@ -313,7 +313,7 @@ resource "aws_db_instance" "replica" {
   provider                   = aws.second
   count                      = local.replica_on ? 1 : 0
   identifier                 = "${var.name}-copy"
-  replicate_source_db        = local.cross ? aws_db_instance.this.arn : aws_db_instance.this.identifier
+  replicate_source_db        = aws_db_instance.this.arn # an ARN whenever the copy has its own subnet group, even in one region (live test 4)
   instance_class             = var.db_instance_class
   storage_encrypted          = true
   kms_key_id                 = local.cross ? coalesce(local.kms2, try(data.aws_kms_alias.rds_second[0].target_key_arn, null)) : null

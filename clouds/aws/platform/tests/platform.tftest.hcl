@@ -611,7 +611,7 @@ run "a_second_region_beside_the_first_fails_over_in_dns" {
   assert {
     condition = (
       aws_route53_record.db[0].records == toset([aws_db_instance.this.address]) && aws_route53_record.db[0].ttl == 30
-      && aws_db_instance.replica[0].replicate_source_db == aws_db_instance.this.identifier
+      && aws_db_instance.replica[0].replicate_source_db == aws_db_instance.this.arn
       && length(aws_vpc_peering_connection_accepter.second) == 0 && aws_vpc_peering_connection.second[0].auto_accept
     )
     error_message = "the database by name (db.<domain>), its copy beside it, the networks peered in one region"
