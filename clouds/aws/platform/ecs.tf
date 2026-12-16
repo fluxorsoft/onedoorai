@@ -241,8 +241,8 @@ resource "aws_ecs_task_definition" "migrate" {
   family                   = "${var.name}-migrate"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 512
-  memory                   = 1024
+  cpu                      = 1024 # as the Google Cloud edition's migrate job: 1 GB was killed for memory (live test 1)
+  memory                   = 2048
   execution_role_arn       = aws_iam_role.execution.arn
   task_role_arn            = aws_iam_role.task["admin"].arn
   runtime_platform {
