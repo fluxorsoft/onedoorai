@@ -8,7 +8,8 @@
 #
 #   images     build the door and runner images, push them to ECR, write their digests to /tmp/<name>-images.json;
 #              with DASHBOARD=on also the dashboard (the settings and their Git history baked in) and the sign-in proxy
-#              (oauth2-proxy, copied from its pinned digest into this account's ECR)
+#              (oauth2-proxy, copied from its pinned digest into this account's ECR); with CAPTURE=on (a team keeps
+#              its words) also the door's log router (gateways/litellm/aws/words)
 #   platform   terraform apply of clouds/aws/platform (state in the bootstrap's bucket)
 #   tasks      migrate, dbinit, then the runner's apply (the config step and the key step), then a new door
 #   all        the three above
@@ -68,6 +69,11 @@ images() {
       --query 'imageDetails[0].imageDigest' --output text)
     extra=$(printf ', "dashboard": "%s", "signin": "%s"' \
       "$(docker inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/$NAME/dashboard:$tag")" "$REGISTRY/$NAME/signin@$signin")
+  fi
+  if [ "${CAPTURE:-off}" = on ]; then
+    docker build -q --platform linux/amd64 -t "$REGISTRY/$NAME/words:$tag" gateways/litellm/aws/words >/dev/null
+    docker push -q "$REGISTRY/$NAME/words:$tag" >/dev/null
+    extra="$extra$(printf ', "words": "%s"' "$(docker inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/$NAME/words:$tag")")"
   fi
   printf '{"door": "%s", "runner": "%s"%s}\n' "$door" "$runner" "$extra" > "$IMAGES"
   say "\"step\": \"images\", \"tag\": \"$tag\""

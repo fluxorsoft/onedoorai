@@ -451,3 +451,26 @@ run "a_bedrock_model_is_for_aws_teams_only" {
     error_message = join("\n", output.errors)
   }
 }
+
+run "an_aws_team_keeps_its_words_for_iam_readers" {
+  command = plan
+  variables {
+    dir = "./testdata/aws-capture"
+  }
+  assert {
+    condition     = length(output.errors) == 0 && output.capture["support"].days == 30 && output.capture["support"].readers == ["arn:aws:iam::123456789012:role/support-leads"]
+    error_message = jsonencode([output.errors, output.capture])
+  }
+}
+
+run "on_aws_a_capture_reader_is_an_iam_arn" {
+  command = plan
+  variables {
+    dir = "./testdata/aws-capture-broken"
+  }
+  expect_failures = [output.teams, output.deployments]
+  assert {
+    condition     = anytrue([for e in output.errors : strcontains(e, "support: on AWS a capture reader is an IAM role or user ARN")]) && !anytrue([for e in output.errors : strcontains(e, "user:, group: or serviceAccount:")])
+    error_message = join("\n", output.errors)
+  }
+}

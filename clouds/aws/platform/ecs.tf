@@ -201,6 +201,7 @@ locals {
   )
   gateway_settings = merge(
     length(local.general_settings) == 0 ? {} : { general_settings = local.general_settings },
+    local.capture_on ? { litellm_settings = { callbacks = ["usage.usage", "capture.capture"] } } : {},
     # tool servers: listed here; a key gets none unless granted (the key step grants each agent its own)
     length(module.settings.tool_servers) > 0 ? { mcp_servers = module.settings.tool_servers } : {},
   )
@@ -209,7 +210,27 @@ locals {
     length(local.gateway_settings) == 0 ? [] : [{ name = "GATEWAY_SETTINGS", value = jsonencode(local.gateway_settings) }],
     length(module.settings.tool_servers) > 0 ? concat([{ name = "MCP_ON", value = "1" }], var.check_tool_traffic ? [{ name = "CHECK_TOOL_TRAFFIC", value = "1" }] : []) : [],
     length(module.settings.team_provider_tools) > 0 ? [{ name = "PROVIDER_TOOLS", value = jsonencode(module.settings.team_provider_tools) }] : [],
+    local.capture_on ? [{ name = "CAPTURE_TEAMS", value = jsonencode(sort(keys(module.settings.capture))) }] : [],
   )
+  # with capture, the door's lines go through its log router (words.tf), which keeps the words out of CloudWatch Logs
+  door_logging = local.capture_on ? { logDriver = "awsfirelens", options = {} } : local.logging["door"]
+  words_router = local.capture_on ? [{
+    name              = "log-router"
+    image             = var.images.words
+    essential         = true
+    memoryReservation = 64
+    user              = "0"
+    firelensConfiguration = {
+      type    = "fluentbit"
+      options = { "config-file-type" = "file", "config-file-value" = "/fluent-bit/etc/words.conf", "enable-ecs-log-metadata" = "false" }
+    }
+    environment = [
+      { name = "WORDS_BUCKET", value = local.words_bucket },
+      { name = "LOG_GROUP", value = local.log["door"] },
+      { name = "AWS_REGION", value = var.region },
+    ]
+    logConfiguration = { logDriver = "awslogs", options = { "awslogs-group" = local.log["door"], "awslogs-region" = var.region, "awslogs-stream-prefix" = "router" } }
+  }] : []
 }
 
 resource "aws_ecs_task_definition" "door" {
@@ -224,7 +245,7 @@ resource "aws_ecs_task_definition" "door" {
     operating_system_family = "LINUX"
     cpu_architecture        = "X86_64"
   }
-  container_definitions = jsonencode([{
+  container_definitions = jsonencode(concat(local.words_router, [{
     name                   = "door"
     image                  = var.images.door
     essential              = true
@@ -242,8 +263,8 @@ resource "aws_ecs_task_definition" "door" {
       { name = "BEDROCK_GUARDRAILS", value = jsonencode(local.team_guardrails) },
     ] : [])
     secrets          = concat(local.litellm_secrets, [{ name = "COST_SINK_DSN", valueFrom = local.secret_arn["usage-writer-dsn"] }])
-    logConfiguration = local.logging["door"]
-  }])
+    logConfiguration = local.door_logging
+  }]))
 }
 
 resource "aws_ecs_task_definition" "admin" {

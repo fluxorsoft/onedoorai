@@ -1,0 +1,11 @@
+cloud: aws
+owner: support-leads@example.com
+residency: eu
+models:
+  chat: {model: eu.amazon.nova-micro-v1:0, locations: [eu-north-1]}
+  backup: {model: eu.amazon.nova-lite-v1:0, locations: [eu-north-1]}
+budget_monthly_usd: 10
+limits: {rpm: 60, tpm: 100000}
+keys: [1]
+key_days: 30
+capture: {days: 30, readers: ["group:support-leads@example.com"]}

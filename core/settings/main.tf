@@ -423,7 +423,9 @@ locals {
     flatten([for n, r in local.safety : [for k in keys(r) : "catalogue: safety '${n}' sets '${k}'; it can set injection, harmful and sensitive_data" if !contains(["injection", "harmful", "sensitive_data"], k)]]),
     [for t, v in local.whole : "${t}: keeping words needs the team in the catalogue's capture.approved_teams" if try(v.capture, null) != null && !contains(local.capture_ok, t)],
     [for t, v in local.whole : "${t}: capture.days must be 1 to ${local.capture_days}" if try(v.capture, null) != null && !try(v.capture.days >= 1 && v.capture.days <= local.capture_days, false)],
-    flatten([for t, v in local.whole : [for r in try(v.capture.readers, []) : "${t}: a capture reader is user:, group: or serviceAccount:, not '${r}'" if !can(regex("^(user|group|serviceAccount):", r))]]),
+    flatten([for t, v in local.whole : [for r in try(v.capture.readers, []) : "${t}: a capture reader is user:, group: or serviceAccount:, not '${r}'" if try(v.cloud, "gcp") != "aws" && !can(regex("^(user|group|serviceAccount):", r))]]),
+    # on AWS the words are in an S3 bucket: a reader is an IAM role or user
+    flatten([for t, v in local.whole : [for r in try(v.capture.readers, []) : "${t}: on AWS a capture reader is an IAM role or user ARN (arn:aws:iam::<account>:role/<name>), not '${r}'" if try(v.cloud, "gcp") == "aws" && !can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:(role|user)/.+$", r))]]),
     flatten([for t, gs in local.agents : [for g in gs : "${t}: an agent's name is 2 to 30 lower-case letters, digits and hyphens, not '${g.name}'" if !can(regex("^[a-z][a-z0-9-]{1,29}$", g.name))]]),
     flatten([for t, gs in local.agents : [for g in gs : "${t}: agent '${g.name}' needs its own service account as identity, not '${g.identity}'" if !can(g.oidc) && !can(regex("^[a-z0-9-]+@[a-z0-9-]+\\.iam\\.gserviceaccount\\.com$", g.identity))]]),
     flatten([for t, gs in local.agents : [for g in gs : "${t}: agent '${g.name}' names issuer '${g.oidc.issuer}', which is not in the catalogue's identity_issuers" if can(g.oidc) && !contains(keys(local.issuers), try(g.oidc.issuer, ""))]]),

@@ -39,6 +39,17 @@ refuses the call, even where Bedrock would only mask the text: the door never pa
 masks (ANONYMIZE) sensitive information in model answers only, so a question holding, say, an email address passes;
 put a type on BLOCK to refuse it in questions as well.
 
+### Keeping the words (capture)
+
+As on Google Cloud, a team may keep the questions and answers of its calls when the catalogue approves it
+(`capture.approved_teams`, `max_days`) and its file says `capture: {days: 30, readers: [...]}`. On AWS a reader is an
+IAM role or user ARN. The door writes one line per question and per answer for those teams only; a log router beside
+it (ECS FireLens, AWS for Fluent Bit pinned by digest, `gateways/litellm/aws/words`) takes those lines out of the
+door's log stream, so they never reach CloudWatch Logs, and puts them in the bucket `<name>-words-<account>`, one
+folder per team, deleted after the team's days and readable by its readers only (the door may write there, never
+read). Deploy with `CAPTURE=on` so deploy.sh builds the router. Cost: S3 storage and requests at list price (pennies
+for most teams); the router shares the door's task. Nothing is made when no team keeps its words.
+
 ### Your own keys and a data perimeter
 
 Both off by default, as `cmek_keys` and `vpc_sc` on Google Cloud.

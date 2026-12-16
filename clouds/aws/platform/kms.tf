@@ -6,7 +6,8 @@ locals {
     # ECS hands every task its secrets
     { execution = { role = aws_iam_role.execution.id, actions = ["kms:Decrypt"], via = ["secretsmanager"] } },
     # the door reads the agents' map and its secrets (later) through Secrets Manager
-    { door = { role = aws_iam_role.task["door"].id, actions = ["kms:Decrypt"], via = ["secretsmanager"] } },
+    # (and, with capture, its log router writes the words to S3)
+    { door = { role = aws_iam_role.task["door"].id, actions = local.capture_on ? ["kms:Decrypt", "kms:GenerateDataKey"] : ["kms:Decrypt"], via = local.capture_on ? ["secretsmanager", "s3"] : ["secretsmanager"] } },
     # the runner writes keys and records
     { runner = { role = aws_iam_role.task["runner"].id, actions = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey"], via = ["secretsmanager", "s3"] } },
     local.dash_on ? { dashboard = { role = aws_iam_role.dashboard[0].id, actions = ["kms:Decrypt"], via = ["s3"] } } : {},

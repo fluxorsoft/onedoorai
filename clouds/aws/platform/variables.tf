@@ -74,6 +74,7 @@ variable "images" {
     runner    = string           # the runner image built with AWS=on (and GATE=on for the eval gate), pinned by digest
     dashboard = optional(string) # the dashboard, built with the settings and their history (DASHBOARD=on)
     signin    = optional(string) # oauth2-proxy, copied into this account's ECR (DASHBOARD=on)
+    words     = optional(string) # the door's log router when a team keeps its words (gateways/litellm/aws/words, CAPTURE=on)
   })
   description = "Images in this account's ECR, each pinned by @sha256 digest"
   validation {

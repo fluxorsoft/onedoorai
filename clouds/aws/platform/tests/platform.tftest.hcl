@@ -394,3 +394,55 @@ run "the_data_perimeter_on_every_endpoint" {
     error_message = "six interface endpoints and the S3 gateway endpoint"
   }
 }
+
+run "no_team_keeps_its_words_and_nothing_is_made_for_it" {
+  command = apply
+  assert {
+    condition     = length(aws_s3_bucket.words) == 0 && length(jsondecode(aws_ecs_task_definition.door.container_definitions)) == 1 && jsondecode(aws_ecs_task_definition.door.container_definitions)[0].logConfiguration.logDriver == "awslogs" && !strcontains(aws_ecs_task_definition.door.container_definitions, "CAPTURE_TEAMS")
+    error_message = "no words bucket, no log router, the door logs as before"
+  }
+}
+
+run "a_team_keeps_its_words_in_its_own_folder_away_from_the_door_logs" {
+  command = apply
+  variables {
+    settings_dir = "../../../core/settings/testdata/aws-capture"
+    images = {
+      door   = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/door@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      runner = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/runner@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      words  = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/words@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+    }
+  }
+  assert {
+    condition     = aws_s3_bucket.words[0].bucket == "onedoorai-words-123456789012" && one([for r in aws_s3_bucket_lifecycle_configuration.words[0].rule : r.expiration[0].days if r.filter[0].prefix == "support/"]) == 30
+    error_message = "one bucket, the support folder deleted after its 30 days"
+  }
+  assert {
+    condition = (
+      [for c in jsondecode(aws_ecs_task_definition.door.container_definitions) : c.name] == ["log-router", "door"]
+      && jsondecode(aws_ecs_task_definition.door.container_definitions)[1].logConfiguration.logDriver == "awsfirelens"
+      && jsondecode(aws_ecs_task_definition.door.container_definitions)[0].firelensConfiguration.options["config-file-value"] == "/fluent-bit/etc/words.conf"
+    )
+    error_message = "the door's lines go through its log router"
+  }
+  assert {
+    condition     = jsondecode([for e in jsondecode(aws_ecs_task_definition.door.container_definitions)[1].environment : e.value if e.name == "CAPTURE_TEAMS"][0]) == ["support"] && strcontains([for e in jsondecode(aws_ecs_task_definition.door.container_definitions)[1].environment : e.value if e.name == "GATEWAY_SETTINGS"][0], "capture.capture")
+    error_message = "the door writes the support team's words, and only theirs"
+  }
+  assert {
+    condition = (
+      flatten([for st in data.aws_iam_policy_document.words[0].statement : [for p in st.principals : p.identifiers] if st.sid == "ReadSupport"]) == ["arn:aws:iam::123456789012:role/support-leads"]
+      && flatten([for st in data.aws_iam_policy_document.words[0].statement : st.resources if st.sid == "ReadSupport"]) == ["arn:aws:s3:::onedoorai-words-123456789012/support/*"]
+      && toset(flatten([for st in data.aws_iam_policy_document.words_router[0].statement : st.actions])) == toset(["s3:PutObject", "logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"])
+    )
+    error_message = "the named reader reads the team's folder; the door may write words, never read them"
+  }
+}
+
+run "the_words_need_their_router_image" {
+  command = plan
+  variables {
+    settings_dir = "../../../core/settings/testdata/aws-capture"
+  }
+  expect_failures = [aws_s3_bucket.words]
+}
