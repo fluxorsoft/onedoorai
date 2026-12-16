@@ -57,7 +57,9 @@ Tear it down the same day after a test. The records' buckets stay until their Ob
 
 1. Once per account: `clouds/aws/scripts/bootstrap.sh` (the state bucket, the image repositories).
 2. Settings: a folder like `settings/aws-example` (teams with `cloud: aws`, Bedrock models, the AWS adapters).
-3. `clouds/aws/scripts/deploy.sh all`: builds and pushes the door and runner images, applies `clouds/aws/platform`,
+3. `clouds/aws/scripts/deploy.sh all`: verifies LiteLLM's image signature (cosign, BerriAI's release workflow; it
+   refuses to build otherwise; `COSIGN` names another command, such as a container, where cosign is not installed),
+   builds and pushes the door and runner images, applies `clouds/aws/platform`,
    runs LiteLLM's migration, makes the usage database (`MODE=dbinit`), applies the settings and keys (`MODE=apply`),
    then rolls the door. Or run the `deploy-aws` workflow, which does the same with the deploy role.
 4. An app calls `https://door.<domain>/v1` with its team's key, read from its secret with its role.

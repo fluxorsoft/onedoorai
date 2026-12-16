@@ -25,13 +25,24 @@ ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 REGISTRY="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com"
 STATE="${NAME}-state-${ACCOUNT}"
 IMAGES=/tmp/${NAME}-images.json
-LITELLM_IMAGE=$(cat gateways/litellm/LITELLM_IMAGE)
+LITELLM_IMAGE=$(tr -d '\r\n' < gateways/litellm/LITELLM_IMAGE)
 # the open edition's sign-in proxy (local/compose.yaml): v7.7.1 by its multi-platform index digest
 SIGNIN_IMAGE=quay.io/oauth2-proxy/oauth2-proxy:v7.7.1@sha256:f6a4aa83a27e316114bf79664302b1ffb2cc8ce697fb479273af4feb3fb16fe3
 TF="${TERRAFORM:-terraform} -chdir=clouds/aws/platform" # TERRAFORM: another command (a container) where providers cannot run
+COSIGN=${COSIGN:-cosign} # another command (a container) where cosign is not installed
 say() { printf '{"message": "deploy", %s}\n' "$1"; }
 
+# LiteLLM's image is built from only when its signature is BerriAI's release workflow's (as scripts/images.sh does for
+# Google Cloud): on 21 October 2026 LiteLLM's latest and main-stable tags briefly carried malware.
+verify() {
+  $COSIGN verify "$LITELLM_IMAGE" \
+    --certificate-identity="https://github.com/BerriAI/project-releaser/.github/workflows/release.yml@refs/heads/main" \
+    --certificate-oidc-issuer="https://token.actions.githubusercontent.com" >/dev/null
+  say "\"step\": \"signature\", \"verified\": true"
+}
+
 images() {
+  verify
   aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
   tag=$(git rev-parse --short=12 HEAD)$( [ -z "$(git status --porcelain)" ] || echo "-dirty-$(date +%s)")
   docker build -q -f gateways/litellm/open/Dockerfile --target door --build-arg "LITELLM_IMAGE=$LITELLM_IMAGE" \
