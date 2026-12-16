@@ -55,10 +55,16 @@ def model_provider():
     ok = ok and [r.litellm_params["aws_region_name"] for r in rows] == locations
     for row in rows:
         params = dict(row.litellm_params)
-        r = litellm.completion(messages=[{"role": "user", "content": "Reply with the single word: ready"}], max_tokens=20, **params)
+        # through a router, as the door does: LiteLLM's own table is not the bill (its EU Nova prices are not the
+        # source region's list price), so the charge must come from the row's price, as at the door
+        router = litellm.Router(model_list=[{"model_name": row.model_name, "litellm_params": params,
+                                             "model_info": dict(row.model_info, id=f"live-{row.order}")}])
+        r = router.completion(model=row.model_name, max_tokens=20,
+                              messages=[{"role": "user", "content": "What is the capital of France? Answer in one word."}])
         u = r.usage
         expected = u.prompt_tokens * price[0] + u.completion_tokens * price[1]
-        charged = litellm.completion_cost(completion_response=r)
+        charged = (r._hidden_params or {}).get("response_cost")
+        charged = litellm.completion_cost(completion_response=r) if charged is None else charged
         close = abs(charged - expected) <= max(1e-9, 0.01 * expected)
         answer = (r.choices[0].message.content or "").strip()
         say(adapter="bedrock", row=row.order, litellm_model=params["model"], region=params["aws_region_name"],
