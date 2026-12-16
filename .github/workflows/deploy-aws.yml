@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "all (images, platform, tasks), images, platform, tasks, or destroy"
+        description: "all (images, platform, tasks), plan, images, platform, tasks, or destroy"
         default: all
         type: string
   workflow_call:
@@ -22,6 +22,13 @@ on:
       what:
         default: all
         type: string
+      version:
+        type: string
+        default: ""
+        description: "From a settings (onboarding) repository: the gateway release, for example v1.1.8; its settings/ folder is deployed, and PLATFORM_TFVARS is a path in that repository"
+      gateway_repository:
+        type: string
+        default: fluxorsoft/onedoorai
 
 permissions:
   contents: read
@@ -38,6 +45,15 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.version && inputs.gateway_repository || github.repository }}
+          ref: ${{ inputs.version || github.ref }}
+      - name: The organisation's settings
+        if: inputs.version
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: org
+          fetch-depth: 0 # the dashboard's history of the settings
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: 1.16.5
@@ -53,8 +69,9 @@ jobs:
         env:
           NAME: ${{ vars.ONEDOORAI_NAME || 'onedoorai' }}
           REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
-          SETTINGS_DIR: ${{ vars.SETTINGS_DIR || 'settings/aws-example' }}
-          PLATFORM_TFVARS: ${{ vars.PLATFORM_TFVARS }}
+          SETTINGS_DIR: ${{ inputs.version && 'org/settings' || vars.SETTINGS_DIR || 'settings/aws-example' }}
+          # a path from clouds/aws/platform: the onboarding repository's file is under ../../../org/
+          PLATFORM_TFVARS: ${{ inputs.version && vars.PLATFORM_TFVARS && format('../../../org/{0}', vars.PLATFORM_TFVARS) || vars.PLATFORM_TFVARS }}
           DASHBOARD: ${{ vars.DASHBOARD || 'off' }}
           CAPTURE: ${{ vars.CAPTURE || 'off' }}
           DASHBOARD_CLIENT_SECRET: ${{ secrets.DASHBOARD_CLIENT_SECRET }}

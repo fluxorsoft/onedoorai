@@ -41,5 +41,6 @@ jobs:
       # the trigger in the evidence and the .eval log: scheduled on Mondays, manual_revalidation when started by hand
       aliases: ${{ github.event_name == 'schedule' && 'all#scheduled' || 'all#manual_revalidation' }}
       tasks: onedoorai/scorecard
+      cloud: ${{ vars.ONEDOORAI_CLOUD || 'gcp' }} # aws: the AWS edition (repository variable ONEDOORAI_CLOUD)
       pull_request: false
     secrets: inherit

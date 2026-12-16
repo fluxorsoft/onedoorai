@@ -10,6 +10,7 @@
 #              with DASHBOARD=on also the dashboard (the settings and their Git history baked in) and the sign-in proxy
 #              (oauth2-proxy, copied from its pinned digest into this account's ECR); with CAPTURE=on (a team keeps
 #              its words) also the door's log router (gateways/litellm/aws/words)
+#   plan       terraform plan of clouds/aws/platform with the images it runs now: what a deploy would change
 #   platform   terraform apply of clouds/aws/platform (state in the bootstrap's bucket)
 #   tasks      migrate, dbinit, then the runner's apply (the config step and the key step), then a new door
 #   all        the three above
@@ -171,11 +172,18 @@ destroy() {
   say "\"step\": \"destroy\""
 }
 
+plan() {
+  init
+  # shellcheck disable=SC2046
+  $TF plan -input=false -no-color $(vars) "-var=existing_records=$(existing_records)"
+}
+
 case "$WHAT" in
+  plan) plan ;;
   images) images ;;
   platform) platform ;;
   tasks) tasks ;;
   all) images; platform; tasks ;; # one after another, not a && chain: bash ignores set -e inside a function called in one
   destroy) destroy ;;
-  *) echo "usage: deploy.sh images|platform|tasks|all|destroy" >&2; exit 2 ;;
+  *) echo "usage: deploy.sh plan|images|platform|tasks|all|destroy" >&2; exit 2 ;;
 esac

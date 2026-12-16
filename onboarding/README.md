@@ -41,6 +41,12 @@ action runs:
 
 ![deploy.yml: what each action runs](https://raw.githubusercontent.com/fluxorsoft/onedoorai/v1.1.7/docs/images/16-deploy-actions.png)
 
+## On AWS
+
+The same repository runs the AWS edition: set the repository variable `ONEDOORAI_CLOUD` to `aws` and follow
+[examples/aws/README.md](examples/aws/README.md). `deploy.yml` then calls the gateway's `deploy-aws.yml` (signing in
+to AWS with GitHub's OIDC token, no stored key), and the eval gate workflows run the gate as a task inside your VPC.
+
 ## Set up
 
 1. Make this repository from the folder, private. Turn on "Allow GitHub Actions to create and approve pull requests", in the organisation's settings first if it has one.

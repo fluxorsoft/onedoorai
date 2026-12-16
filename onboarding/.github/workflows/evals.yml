@@ -45,4 +45,5 @@ jobs:
     with:
       version: v1.1.7
       aliases: ${{ inputs.aliases || '' }}
+      cloud: ${{ vars.ONEDOORAI_CLOUD || 'gcp' }} # aws: the AWS edition (repository variable ONEDOORAI_CLOUD)
     secrets: inherit
