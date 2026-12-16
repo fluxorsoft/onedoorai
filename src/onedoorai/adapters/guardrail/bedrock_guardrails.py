@@ -11,6 +11,9 @@ checks) is made by the AWS platform module or by the platform team; this adapter
 - `GUARDRAIL_INTERVENED` refuses, whatever the guardrail would have done to the text (block or mask): the door does not
   pass on a changed text it did not write. The refusal names the policies that acted ("content.prompt_attack",
   "pii.email", "topic.<name>", "word", "regex.<name>", "grounding"), never the words.
+- Bedrock masks (ANONYMIZE) sensitive information in OUTPUT only: a question holding an email address passes when EMAIL
+  is on ANONYMIZE, and an answer holding one is refused. To refuse a type in questions too, put it on BLOCK (live test
+  on AWS, 2026-12-16).
 - Per team: BEDROCK_GUARDRAILS, a JSON map {team: "<id>:<version>"}; a team not named uses BEDROCK_GUARDRAIL_ID and
   BEDROCK_GUARDRAIL_VERSION (default "1"; DRAFT is refused: a published version only).
 - Text longer than max_characters (BEDROCK_GUARDRAIL_MAX_CHARACTERS, default 100,000) is refused before the call.

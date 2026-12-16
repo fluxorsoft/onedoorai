@@ -22,6 +22,15 @@ OneDoorAI owns the door, not the roads to it: teams' apps may run in other VPCs,
 through the customer's own networking (peering, Transit Gateway, PrivateLink). The platform lists the ranges allowed to
 call it (`app_cidrs`); what an app needs is the door's address, its CA (`door_ca_pem`, `LLM_CA_PEM`) and its team's key.
 
+### Bedrock Guardrails
+
+Off by default. Make the guardrail yourself (console or CLI), publish a version, and set `guardrails =
+"rules,bedrock-guardrails"` and `bedrock_guardrail = { id = "<id>", version = "<n>" }`. The guards run in the order
+listed and the first refusal wins, so a prompt the rules know is refused before Bedrock is asked. Any intervention
+refuses the call, even where Bedrock would only mask the text: the door never passes on words it did not write. Bedrock
+masks (ANONYMIZE) sensitive information in model answers only, so a question holding, say, an email address passes;
+put a type on BLOCK to refuse it in questions as well.
+
 ## What it costs (list prices, EU (Stockholm), checked 2026-12-16)
 
 While it is up, at the defaults, about **US$0.35 an hour** (about US$8.40 a day), before model tokens:
