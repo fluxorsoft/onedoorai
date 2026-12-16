@@ -13,6 +13,7 @@ data "aws_partition" "this" {}
 
 locals {
   account = data.aws_caller_identity.this.account_id
+  kms     = try(var.kms_keys[var.region], null) # null: AWS's own keys
   arn     = data.aws_partition.this.partition
   # the Bedrock models the settings serve: a cross-region profile (eu.amazon.nova-micro-v1:0) and the model it routes to
   bedrock_models   = distinct([for d in module.settings.deployments : d.model if d.provider == "bedrock"])
@@ -38,6 +39,7 @@ resource "aws_cloudwatch_log_group" "this" {
   for_each          = local.log
   name              = each.value
   retention_in_days = var.log_days
+  kms_key_id        = local.kms
 }
 
 # ---- roles ----------------------------------------------------------------------------------------------------------------

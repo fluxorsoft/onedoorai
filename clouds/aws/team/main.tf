@@ -31,6 +31,11 @@ variable "app_role" {
   default     = null
   description = "The ARN of the role the team's app already runs as; none: a role is made for it (for ECS tasks)"
 }
+variable "kms_key" {
+  type        = string
+  default     = null
+  description = "The platform's own KMS key for the team's secrets; null: AWS's own"
+}
 variable "deletion_protection" {
   type    = bool
   default = true
@@ -46,6 +51,7 @@ resource "aws_secretsmanager_secret" "key" {
   name                    = "${local.prefix}/${each.key}"
   description             = "OneDoorAI ${var.team}: ${each.key} (values written by the runner's key step)"
   recovery_window_in_days = var.deletion_protection ? 7 : 0
+  kms_key_id              = var.kms_key
   tags                    = { onedoorai = "key", "onedoorai:team" = var.team }
 }
 
@@ -81,6 +87,19 @@ data "aws_iam_policy_document" "read_key" {
       values   = ["AWSCURRENT"]
     }
   }
+  # with the platform's own key: decrypt through Secrets Manager only
+  dynamic "statement" {
+    for_each = var.kms_key == null ? [] : [1]
+    content {
+      actions   = ["kms:Decrypt"]
+      resources = [var.kms_key]
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["secretsmanager.${var.region}.amazonaws.com"]
+      }
+    }
+  }
 }
 
 resource "aws_iam_policy" "read_key" {
@@ -103,4 +122,9 @@ output "key_secret" {
 
 output "secrets" {
   value = sort(local.secrets)
+}
+
+output "kms_key" {
+  value       = one(distinct([for s in aws_secretsmanager_secret.key : s.kms_key_id]))
+  description = "The key the team's secrets use (null: AWS's own)"
 }

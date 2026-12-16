@@ -56,6 +56,7 @@ resource "aws_db_instance" "this" {
   allocated_storage            = 20
   max_allocated_storage        = 100
   storage_encrypted            = true
+  kms_key_id                   = local.kms
   db_name                      = "litellm"
   username                     = "litellm"
   password_wo                  = ephemeral.random_password.db.result
@@ -91,6 +92,7 @@ resource "aws_elasticache_replication_group" "this" {
   subnet_group_name          = aws_elasticache_subnet_group.this.name
   security_group_ids         = [aws_security_group.this["redis"].id]
   at_rest_encryption_enabled = true
+  kms_key_id                 = local.kms
   transit_encryption_enabled = true
   auth_token                 = random_password.redis.result
   automatic_failover_enabled = false
@@ -104,6 +106,7 @@ locals {
 resource "aws_secretsmanager_secret" "this" {
   for_each                = toset(local.platform_secrets)
   name                    = "${var.name}/platform/${each.key}"
+  kms_key_id              = local.kms
   recovery_window_in_days = var.deletion_protection ? 7 : 0
 }
 

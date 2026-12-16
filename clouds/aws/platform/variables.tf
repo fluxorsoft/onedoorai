@@ -225,6 +225,22 @@ variable "check_tool_traffic" {
   description = "Run the door's guardrails on tool-server (MCP) traffic too, as on Google Cloud"
 }
 
+variable "kms_keys" {
+  type        = map(string) # region => arn:aws:kms:<region>:<account>:key/<id>
+  default     = {}
+  description = "Your own KMS keys, one per platform region, for the database, Redis, every secret, the records' buckets and the logs (as cmek_keys on Google Cloud). The key's policy must let this account's IAM use it and CloudWatch Logs (logs.<region>.amazonaws.com) encrypt with it. For new installs: changing the database's or Redis's key replaces them"
+  validation {
+    condition     = alltrue([for r, k in var.kms_keys : can(regex("^arn:aws[a-z-]*:kms:${r}:[0-9]{12}:key/[0-9a-f-]+$", k))])
+    error_message = "Each kms_keys value is a KMS key's ARN in that region: arn:aws:kms:<region>:<account>:key/<id>."
+  }
+}
+
+variable "data_perimeter" {
+  type        = bool
+  default     = false
+  description = "A data perimeter (as vpc_sc on Google Cloud): every VPC endpoint lets only this account's identities through, and S3, Secrets Manager, ECR, Logs and STS only to this account's resources (Bedrock's models belong to AWS). AWS has no dry run: plan it on a test platform first"
+}
+
 variable "price_check" {
   type        = bool
   default     = false

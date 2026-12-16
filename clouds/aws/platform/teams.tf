@@ -22,6 +22,7 @@ module "team" {
   eval_roles          = sort(keys(try(module.settings.eval_keys[each.key], {})))
   app_role            = try(each.value.app_role, null)
   deletion_protection = var.deletion_protection
+  kms_key             = local.kms
 }
 
 # a team on another cloud in this settings folder is not served here: the plan says so before anything is made

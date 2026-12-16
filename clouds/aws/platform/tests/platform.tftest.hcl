@@ -351,3 +351,46 @@ run "the_platform_makes_its_bedrock_guardrails_as_google_cloud_makes_model_armor
     error_message = "the support team's guardrail reaches the door"
   }
 }
+
+run "your_own_key_everywhere" {
+  command = apply
+  variables {
+    kms_keys  = { "eu-north-1" = "arn:aws:kms:eu-north-1:123456789012:key/1111aaaa-2222-3333-4444-555566667777" }
+    eval_gate = true
+  }
+  assert {
+    condition     = aws_db_instance.this.kms_key_id == var.kms_keys["eu-north-1"] && aws_elasticache_replication_group.this.kms_key_id == var.kms_keys["eu-north-1"]
+    error_message = "the database and Redis use the key"
+  }
+  assert {
+    condition     = alltrue([for s in aws_secretsmanager_secret.this : s.kms_key_id == var.kms_keys["eu-north-1"]]) && module.team["support"].kms_key == var.kms_keys["eu-north-1"]
+    error_message = "every platform and team secret uses the key"
+  }
+  assert {
+    condition     = alltrue([for g in aws_cloudwatch_log_group.this : g.kms_key_id == var.kms_keys["eu-north-1"]]) && one([for r in aws_s3_bucket_server_side_encryption_configuration.records["evidence"].rule : r.apply_server_side_encryption_by_default[0].sse_algorithm]) == "aws:kms"
+    error_message = "the logs and the records use the key"
+  }
+  assert {
+    condition     = toset(keys(aws_iam_role_policy.kms)) == toset(["execution", "door", "runner"])
+    error_message = "the roles that need the key, and no others"
+  }
+}
+
+run "a_key_in_another_region_is_refused" {
+  command = plan
+  variables {
+    kms_keys = { "eu-north-1" = "arn:aws:kms:eu-west-1:123456789012:key/1111aaaa-2222-3333-4444-555566667777" }
+  }
+  expect_failures = [var.kms_keys]
+}
+
+run "the_data_perimeter_on_every_endpoint" {
+  command = apply
+  variables {
+    data_perimeter = true
+  }
+  assert {
+    condition     = length(aws_vpc_endpoint_policy.perimeter) == 7
+    error_message = "six interface endpoints and the S3 gateway endpoint"
+  }
+}

@@ -39,6 +39,20 @@ refuses the call, even where Bedrock would only mask the text: the door never pa
 masks (ANONYMIZE) sensitive information in model answers only, so a question holding, say, an email address passes;
 put a type on BLOCK to refuse it in questions as well.
 
+### Your own keys and a data perimeter
+
+Both off by default, as `cmek_keys` and `vpc_sc` on Google Cloud.
+
+- `kms_keys = { "eu-north-1" = "arn:aws:kms:eu-north-1:<account>:key/<id>" }`: your own KMS key encrypts the
+  database, Redis, every secret (the platform's and each team's keys), the records' buckets and the logs. The key's
+  policy must let the account use it (and CloudWatch Logs, `logs.<region>.amazonaws.com`). The roles that read
+  encrypted data get `kms:Decrypt` only through the service that holds it (`kms:ViaService`), and a team's app role
+  only through Secrets Manager. A key in another region is refused. Cost: US$1 a month a key plus US$0.03 per 10,000
+  requests.
+- `data_perimeter = true`: every VPC endpoint lets only this account's identities through, and S3, Secrets Manager,
+  ECR, Logs and STS reach only this account's resources (Bedrock's models belong to AWS, so its endpoint checks the
+  caller only; ECR's image layers come from AWS's own bucket, allowed by name). No cost.
+
 ## What it costs (list prices, EU (Stockholm), checked 2026-12-16)
 
 While it is up, at the defaults, about **US$0.35 an hour** (about US$8.40 a day), before model tokens:

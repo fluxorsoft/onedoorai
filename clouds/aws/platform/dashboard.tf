@@ -91,6 +91,7 @@ ephemeral "random_password" "cookie" {
 resource "aws_secretsmanager_secret" "dashboard" {
   for_each                = toset(local.dash_secrets)
   name                    = "${var.name}/platform/${each.key}"
+  kms_key_id              = local.kms
   recovery_window_in_days = var.deletion_protection ? 7 : 0
 }
 

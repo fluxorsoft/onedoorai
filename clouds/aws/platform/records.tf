@@ -66,7 +66,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "records" {
   bucket   = each.value.id
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
+      sse_algorithm     = local.kms == null ? "AES256" : "aws:kms"
+      kms_master_key_id = local.kms
     }
   }
 }
