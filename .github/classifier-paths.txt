@@ -7,6 +7,7 @@ gateways/litellm/gateway/guard.py
 gateways/litellm/gateway/usage.py
 gateways/litellm/gateway/capture.py
 gateways/litellm/open/doorguard.py
+gateways/litellm/aws/config.yaml
 src/onedoorai/
 pyproject.toml
 .github/classifier-paths.txt
