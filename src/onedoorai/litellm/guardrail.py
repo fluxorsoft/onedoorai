@@ -119,7 +119,9 @@ class DoorGuardrail(CustomGuardrail):
         if getattr(self, "in_order", False):
             groups = [[g for g in asked if g.name != "classifier"], [g for g in asked if g.name == "classifier"]]
         for group in groups:
-            texts = [caller_text if getattr(g, "reads", "door") == "caller" else door_text for g in group]
+            # a layer that reads the caller's words only gets them on a request; an answer is the model's, read whole
+            texts = [caller_text if getattr(g, "reads", "door") == "caller" and direction == "request" else door_text
+                     for g in group]
             verdicts = await asyncio.gather(*(guard(g, t, direction=direction, team=team, timeout=getattr(g, "seconds", GUARD_SECONDS))
                                               if t.strip() else _allowed() for g, t in zip(group, texts)))
             for g, v in zip(group, verdicts):

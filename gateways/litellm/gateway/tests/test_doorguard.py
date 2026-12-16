@@ -137,6 +137,17 @@ class DoorGuardrailTest(unittest.TestCase):
         run(self.g.async_pre_call_hook(None, None, dict(REQUEST, messages=[{"role": "system", "content": SYSTEM}]), "completion"))
         self.assertEqual([n for n, *_ in Layer.seen], ["rules"])
 
+    def test_a_caller_layer_reads_the_callers_words_on_a_request_and_the_whole_answer(self):
+        # Bedrock Guardrails (reads = "caller", both directions): never the team's system prompt, always the answer
+        cloud = Layer("bedrock-guardrails", reads="caller", word="CARDWORD")
+        g = make([cloud])
+        run(g.async_pre_call_hook(None, None, dict(REQUEST), "completion"))
+        self.assertEqual([(n, d, t) for n, d, t, _ in Layer.seen], [("bedrock-guardrails", "request", "When are you open?")])
+        msg = SimpleNamespace(content="Your card CARDWORD", reasoning_content=None, thinking_blocks=None, tool_calls=None)
+        with self.assertRaises(HTTPException):
+            run(g.async_post_call_success_hook(dict(REQUEST), None, SimpleNamespace(choices=[SimpleNamespace(message=msg)])))
+        self.assertEqual(Layer.seen[-1][:2], ("bedrock-guardrails", "response"))
+
     def test_answers_are_checked_by_the_layers_that_read_answers(self):
         msg = SimpleNamespace(content="Your card CARDWORD", reasoning_content=None, thinking_blocks=None, tool_calls=None)
         with self.assertRaises(HTTPException):

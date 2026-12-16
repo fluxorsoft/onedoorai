@@ -1,7 +1,8 @@
 """Amazon Bedrock Guardrails: the AWS edition's cloud guardrail, OFF by default (the open guards, rules and Presidio,
 stay the default). Asked through the door's guardrail bridge (onedoorai.litellm.guardrail, `DOOR_GUARDRAILS`), so the
-bridge's rules hold: everything the door reads is checked, streamed answers are held until checked, and a raise, a
-timeout or an incomplete check refuses the call (503 `guardrail_unavailable` when the guardrail could not be asked).
+bridge's rules hold: streamed answers are held until checked, and a raise, a timeout or an incomplete check refuses the
+call (503 `guardrail_unavailable` when the guardrail could not be asked). On a request it reads the caller's words only,
+as AWS's input tags intend: the team's own system prompt is not an attack (see `reads`).
 
 One call per text: ApplyGuardrail (bedrock-runtime, POST /guardrail/<id>/version/<version>/apply) with source INPUT for
 what a caller sends and OUTPUT for what a model answers. Standard library only, signed with the door's task role
@@ -62,7 +63,11 @@ def acted(answer):
 class BedrockGuardrails:
     name = "bedrock-guardrails"
     cloud = "aws"  # the cloud it belongs to (shown by the dashboard)
-    reads = "door"  # everything the door reads, the system prompt included
+    # requests: the caller's words only (user and tool messages), never the team's own system or developer prompt:
+    # Bedrock's prompt-attack filter reads ordinary instructions ("You answer for Example Retail...") as an attack and
+    # refused almost every app with a system prompt (live test on AWS, 2026-12-16). The open guards (rules, Presidio)
+    # still read everything. Answers are read whole.
+    reads = "caller"
     directions = ("request", "response")
 
     def __init__(self, guardrail_id=None, version=None, region=None, teams=None, max_characters=None, credentials=None,
