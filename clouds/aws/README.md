@@ -94,9 +94,11 @@ first), VPC endpoints, internal load balancer, Redis and door tasks, and:
 
 - **The address fails over in DNS.** AWS has no internal load balancer across regions, so `door.<domain>` is a pair of
   Route 53 failover records: the first region's load balancer while it has a healthy door copy, else the second's.
-  Each record's health comes from a CloudWatch alarm on its load balancer's healthy copies (Route 53's own checkers
-  cannot reach private addresses). Expect about two minutes from the last healthy copy going to apps reaching the
-  second region (one-minute alarm, then the record's 60-second TTL); Google Cloud's load balancer is quicker.
+  Each record's health comes from its load balancer's healthy copies through a CloudWatch alarm (Route 53's own
+  checkers cannot reach private addresses); with no copy left there is no data at all, which counts as unhealthy.
+  Measured live: **about four minutes** from the last copy going to every call answered by the second region (3 min
+  50 s of refused calls under steady load), and no failed call on the way back. Google Cloud's load balancer is
+  quicker (1 call of 379). Apps' own security groups need 443 to both regions' door load balancers.
 - **One database, a copy in the second region** (`db_replica`, on by default with a second region). Every task reaches
   the database as `db.<domain>`. When the first region is lost, `scripts/db_failover.sh` promotes the copy, points
   `db.<domain>` at it and restarts the doors in both regions; `scripts/db_failback.sh` later copies both databases back
