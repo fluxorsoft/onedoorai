@@ -122,6 +122,13 @@ variables {
 run "the_defaults" {
   command = apply
   assert {
+    condition = (
+      length(aws_cloudwatch_metric_alarm.healthy_primary) == 1 && aws_cloudwatch_metric_alarm.healthy_primary[0].treat_missing_data == "breaching"
+      && length(aws_route53_health_check.door) == 0
+    )
+    error_message = "every platform alarms when no door copy is left (no copies = no HealthyHostCount data = down)"
+  }
+  assert {
     condition     = aws_lb.this.internal && aws_lb_listener.https.protocol == "HTTPS" && aws_lb_listener.https.port == 443
     error_message = "the door is internal and HTTPS only"
   }

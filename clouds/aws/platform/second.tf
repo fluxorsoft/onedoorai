@@ -563,10 +563,12 @@ resource "aws_ecs_service" "second" {
 }
 
 # ---- failover: each load balancer's health from its healthy door copies ---------------------------------------------------
+# On every platform, not only with a second region: with no copy left the load balancer answers 503 itself, which the
+# door-5xx alarm (the copies' own errors) never sees (found live).
 resource "aws_cloudwatch_metric_alarm" "healthy_primary" {
-  count               = local.two ? 1 : 0
+  count               = 1
   alarm_name          = "${var.name}-door-down"
-  alarm_description   = "No healthy door copy in the first region: door.${var.domain} moves to the second region"
+  alarm_description   = local.two ? "No healthy door copy in the first region: door.${var.domain} moves to the second region" : "No healthy door copy: every call to door.${var.domain} fails"
   namespace           = "AWS/ApplicationELB"
   metric_name         = "HealthyHostCount"
   dimensions          = { LoadBalancer = aws_lb.this.arn_suffix, TargetGroup = aws_lb_target_group.door.arn_suffix }
@@ -575,7 +577,7 @@ resource "aws_cloudwatch_metric_alarm" "healthy_primary" {
   evaluation_periods  = 1
   threshold           = 1
   comparison_operator = "LessThanThreshold"
-  treat_missing_data  = "missing"
+  treat_missing_data  = "breaching" # a target group with no copies left publishes no HealthyHostCount at all (found live)
   alarm_actions       = [aws_sns_topic.alarms.arn]
   ok_actions          = [aws_sns_topic.alarms.arn]
 }
@@ -593,7 +595,7 @@ resource "aws_cloudwatch_metric_alarm" "healthy_second" {
   evaluation_periods  = 1
   threshold           = 1
   comparison_operator = "LessThanThreshold"
-  treat_missing_data  = "missing"
+  treat_missing_data  = "breaching"                                   # a target group with no copies left publishes no HealthyHostCount at all (found live)
   alarm_actions       = local.cross ? [] : [aws_sns_topic.alarms.arn] # an alarm's topic is in its own region
 }
 
