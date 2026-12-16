@@ -202,6 +202,19 @@ class DoorGuardrailTest(unittest.TestCase):
         self.assertEqual(filters("Content blocked by classifier (classifier: prompt_injection)"), ["prompt_injection"])
         self.assertIsNone(filters("Content blocked by rules (rules: guardrail_unavailable)"))
         self.assertEqual(filters("blocked (modelarmor: sdp)"), ["sdp"])
+        self.assertEqual(filters("Content blocked by bedrock-guardrails (bedrock-guardrails: content.violence, pii.email)"),
+                         ["content.violence", "pii.email"])
+
+    def test_the_usage_record_reads_every_built_in_guardrails_refusal(self):
+        # live test 2 on AWS: Bedrock Guardrails refusals were recorded with no filters, because the record's parser
+        # knew only the guardrails it was written for. Every built-in guardrail's refusal (core's wording) must parse.
+        from onedoorai.core.adapters import Verdict, refusal
+        from onedoorai.litellm.usage import filters
+
+        for name in core.installed("guardrail"):
+            with self.subTest(guardrail=name):
+                said = refusal(name, Verdict(allowed=False, complete=True, filters=("some_filter",)))
+                self.assertEqual(filters(said), ["some_filter"])
 
 
 if __name__ == "__main__":
