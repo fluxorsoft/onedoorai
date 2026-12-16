@@ -1,0 +1,28 @@
+# Example settings for the AWS edition (clouds/aws): Amazon Nova models through the EU cross-region inference profiles,
+# called from eu-north-1 (Stockholm); the AWS adapters chosen. Prices: AWS Price List API, EU (Stockholm), on demand, USD
+# per million tokens, checked 2026-12-16 (check them on the day: https://aws.amazon.com/bedrock/pricing/).
+schema: 3
+key_maker: litellm
+adapters:
+  model_provider: bedrock
+  guardrail: rules
+  identity: oidc
+  cost_sink: postgres
+  evidence_store: s3
+  key_store: aws-secrets-manager
+models:
+  eu.amazon.nova-micro-v1:0:
+    provider: bedrock
+    locations: [eu-north-1]
+    review_by: "2027-06-30"
+    timeout_seconds: 30
+    price: {input: 0.038, output: 0.152}
+  eu.amazon.nova-lite-v1:0:
+    provider: bedrock
+    locations: [eu-north-1]
+    review_by: "2027-06-30"
+    timeout_seconds: 30
+    price: {input: 0.065, output: 0.26}
+residency:
+  eu: {locations: [eu-north-1]}
+limits: {max_monthly_usd: 100, max_key_days: 90}

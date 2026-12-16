@@ -23,3 +23,8 @@ output "teams" {
 
 output "evidence_bucket" { value = try(aws_s3_bucket.records["evidence"].bucket, null) }
 output "audit_bucket" { value = try(aws_s3_bucket.records["audit"].bucket, null) }
+
+output "images" {
+  value       = var.images
+  description = "The images this platform runs (deploy.sh reuses them for a platform-only apply or a destroy)"
+}

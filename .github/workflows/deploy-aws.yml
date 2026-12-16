@@ -1,0 +1,52 @@
+# The AWS edition's deploy, for a settings repository (onboarding) to call, or to run by hand. GitHub's OIDC token is
+# exchanged for the platform's deploy role (clouds/aws/platform, github_repository): no stored keys. The job runs in
+# the `gateway` environment, the only one the role accepts; protect it with reviewers.
+#
+# Repository variables: AWS_DEPLOY_ROLE (the role's ARN), AWS_REGION (eu-north-1), ONEDOORAI_NAME (onedoorai),
+# SETTINGS_DIR (the settings folder), PLATFORM_TFVARS (optional: a tfvars file in the repository).
+name: deploy-aws
+
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: "all (images, platform, tasks), images, platform, tasks, or destroy"
+        default: all
+        type: string
+  workflow_call:
+    inputs:
+      what:
+        default: all
+        type: string
+
+permissions:
+  contents: read
+  id-token: write # GitHub's OIDC token, for the deploy role
+
+concurrency:
+  group: deploy-aws-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: gateway
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.16.5
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-north-1' }}
+          role-session-name: onedoorai-deploy-${{ github.run_id }}
+      - name: Deploy (${{ inputs.what }})
+        env:
+          NAME: ${{ vars.ONEDOORAI_NAME || 'onedoorai' }}
+          REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+          SETTINGS_DIR: ${{ vars.SETTINGS_DIR || 'settings/aws-example' }}
+          PLATFORM_TFVARS: ${{ vars.PLATFORM_TFVARS }}
+        run: clouds/aws/scripts/deploy.sh "${{ inputs.what }}"

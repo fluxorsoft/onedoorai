@@ -1,0 +1,66 @@
+# The AWS edition
+
+OneDoorAI on AWS: the same door, rules, keys, usage records and eval gate as the Google Cloud and open editions, built
+on AWS's own services. One region, two availability zones, private subnets only.
+
+| Piece | On AWS |
+|---|---|
+| The door (what apps call) | ECS on Fargate, two tasks in two zones, behind an internal Application Load Balancer (HTTPS) at `door.<domain>` |
+| Admin, migrate, runner | ECS: the admin service (reached by the runner only), LiteLLM's schema task, the runner task (config step, key step, eval gate, budgets, admin record) |
+| Models | Amazon Bedrock (`bedrock` adapter), through the door's own task role: the catalogue's models only, in the allowed regions; no key anywhere |
+| Guardrails | The open guards (`rules`, `presidio`) by default; Amazon Bedrock Guardrails (`bedrock-guardrails`) when chosen |
+| Keys | AWS Secrets Manager (`aws-secrets-manager`): `<name>/<team>/llm-gateway-key`; the team's app may read the current value only |
+| Database | RDS PostgreSQL 16: LiteLLM's keys, teams and spend, and the usage records (`postgres` cost sink) |
+| Limits | ElastiCache Redis (TLS, AUTH), shared by the door's copies |
+| Evidence, admin record | S3 with Object Lock (`s3` adapter), write-once |
+| Schedules | EventBridge Scheduler: the drift check, budget levels, the admin record |
+| Alarms | CloudWatch: 5xx, an unhealthy door copy, database storage, a team at 80% of its budget |
+| No internet route | no internet gateway, no NAT; VPC endpoints for Bedrock, Secrets Manager, Logs, ECR, STS and S3 |
+| Deploys | `deploy-aws.yml` with GitHub's OIDC (no stored keys), from the settings repository's `gateway` environment |
+
+OneDoorAI owns the door, not the roads to it: teams' apps may run in other VPCs, accounts or regions, and reach the door
+through the customer's own networking (peering, Transit Gateway, PrivateLink). The platform lists the ranges allowed to
+call it (`app_cidrs`); what an app needs is the door's address, its CA (`door_ca_pem`, `LLM_CA_PEM`) and its team's key.
+
+## What it costs (list prices, EU (Stockholm), checked 2026-12-16)
+
+While it is up, at the defaults, about **US$0.35 an hour** (about US$8.40 a day), before model tokens:
+
+| Item | Price | At the defaults |
+|---|---|---|
+| Fargate | $0.0445 per vCPU-hour, $0.0049 per GB-hour | door 2 x (1 vCPU, 3 GB) $0.118/h; admin (0.5 vCPU, 2 GB) $0.032/h; runner and migrate only while they run |
+| VPC interface endpoints | $0.0105 per endpoint per zone per hour | 6 x 2 zones = $0.126/h, the largest item |
+| Load balancer | $0.02394/h plus $0.0076 per LCU-hour | about $0.031/h |
+| RDS PostgreSQL db.t4g.micro | $0.016/h | plus about $2.30 a month for 20 GB |
+| ElastiCache cache.t4g.micro | $0.016/h | |
+| Secrets Manager | $0.40 per secret per month | 6 platform secrets + 1 per team key |
+| Models | Nova Micro $0.038 / $0.152, Nova Lite $0.065 / $0.26 per million input / output tokens | pennies for tests |
+
+Tear it down the same day after a test. The records' buckets stay until their Object Lock retention ends (use
+`evidence_retention_days = 1` on a test platform and write down the date).
+
+## Deploy
+
+1. Once per account: `clouds/aws/scripts/bootstrap.sh` (the state bucket, the image repositories).
+2. Settings: a folder like `settings/aws-example` (teams with `cloud: aws`, Bedrock models, the AWS adapters).
+3. `clouds/aws/scripts/deploy.sh all`: builds and pushes the door and runner images, applies `clouds/aws/platform`,
+   runs LiteLLM's migration, makes the usage database (`MODE=dbinit`), applies the settings and keys (`MODE=apply`),
+   then rolls the door. Or run the `deploy-aws` workflow, which does the same with the deploy role.
+4. An app calls `https://door.<domain>/v1` with its team's key, read from its secret with its role.
+
+Settings that change the platform: `platform.tfvars` (`PLATFORM_TFVARS`), for example `door_count`, `guardrails`,
+`bedrock_guardrail`, `eval_gate`, `evidence_retention_days`, `app_cidrs`, `alarm_email`, `github_repository`,
+`deletion_protection`.
+
+## Tear down
+
+`clouds/aws/scripts/deploy.sh destroy` (with `deletion_protection = false` applied first). Then check that nothing is
+left: no ECS cluster, load balancer, database, Redis, endpoints or secrets named `<name>`; the records' buckets wait for
+their retention; the state bucket and image repositories (bootstrap) are deleted by hand when the account is done.
+
+## Tests
+
+`terraform -chdir=clouds/aws/platform test` plans the platform offline with mock providers: the defaults, the door's role
+fenced to the catalogue's Bedrock models, Bedrock Guardrails when chosen, the eval gate's bucket, every switch off, the
+deploy role, and what is refused (a DRAFT guardrail, images not pinned by digest). The adapters' tests are in
+`tests/test_aws_adapters.py`; the config step's Bedrock rows in `gateways/litellm/config/tests/aws.tftest.hcl`.
