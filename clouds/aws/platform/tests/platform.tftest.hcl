@@ -161,6 +161,12 @@ run "a_deploy_role_from_the_gateway_environment_only" {
     condition     = contains(flatten([for c in tolist(tolist(data.aws_iam_policy_document.deploy_trust[0].statement)[0].condition) : c.values]), "repo:example/onedoorai-settings:environment:gateway")
     error_message = "the name form of the subject"
   }
+  assert {
+    condition = (length(aws_iam_role_policy_attachment.deploy_power_user) == 1 &&
+      contains([for st in data.aws_iam_policy_document.deploy.statement : st.sid if st.effect == "Deny"], "NeverChangeItself") &&
+    contains([for st in data.aws_iam_policy_document.deploy.statement : st.sid if st.effect == "Deny"], "OnlyThisRegion"))
+    error_message = "the deploy role applies the platform, never changes itself, and stays in its region"
+  }
 }
 
 run "a_repository_with_immutable_subjects_names_its_prefix" {

@@ -63,7 +63,7 @@ Settings that change the platform: `platform.tfvars` (`PLATFORM_TFVARS`), for ex
 
 ### Deploying from GitHub (no stored keys)
 
-1. Once per account, as an administrator (the build role cannot make it): GitHub's OIDC provider.
+1. Once per account, by a role allowed `iam:CreateOpenIDConnectProvider` (an administrator): GitHub's OIDC provider.
 
        aws iam create-open-id-connect-provider --url https://token.actions.githubusercontent.com \
          --client-id-list sts.amazonaws.com
@@ -78,6 +78,11 @@ Settings that change the platform: `platform.tfvars` (`PLATFORM_TFVARS`), for ex
    `PLATFORM_TFVARS`, `AWS_REGION`.
 4. Run `deploy-aws`. The logs mask the account number. Tear down from a laptop: a destroy run by the deploy role
    would delete that role partway through.
+
+The deploy role applies the whole platform, as the Google Cloud edition's deployer does: AWS's `PowerUserAccess`, IAM
+only on roles and policies named `<name>-*`, never on itself (a change to its own trust or policy is applied from a
+laptop), and only in your region (`us-east-1` for global services). Protect the `gateway` environment with reviewers:
+whoever can run it can change the platform.
 
 ## Tear down
 

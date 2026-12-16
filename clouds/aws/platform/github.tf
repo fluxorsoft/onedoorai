@@ -35,37 +35,64 @@ resource "aws_iam_role" "deploy" {
   max_session_duration = 3600
 }
 
+# What the deploy role may do, as the Google Cloud edition's deployer (admin of the services the platform uses): apply
+# this platform and run its tasks. AWS's PowerUserAccess (every service but IAM and Organizations), plus IAM fenced to
+# roles and policies named <name>-*, and two guards: it never changes itself (a change to its own trust or policy is
+# applied from a laptop), and it acts only in var.region (us-east-1 for global services; model calls in the EU).
+locals {
+  own_iam_actions = ["iam:CreateRole", "iam:DeleteRole", "iam:UpdateRole", "iam:UpdateAssumeRolePolicy", "iam:TagRole",
+    "iam:UntagRole", "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:AttachRolePolicy", "iam:DetachRolePolicy",
+    "iam:CreatePolicy", "iam:DeletePolicy", "iam:CreatePolicyVersion", "iam:DeletePolicyVersion", "iam:TagPolicy",
+  "iam:UntagPolicy"]
+}
 data "aws_iam_policy_document" "deploy" {
   statement {
-    sid = "Images"
-    actions = ["ecr:GetAuthorizationToken", "ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload",
-    "ecr:UploadLayerPart", "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:BatchGetImage", "ecr:DescribeImages"]
-    resources = ["*"]
+    sid       = "OwnRolesAndPolicies"
+    actions   = local.own_iam_actions
+    resources = ["arn:${local.arn}:iam::${local.account}:role/${var.name}-*", "arn:${local.arn}:iam::${local.account}:policy/${var.name}-*"]
   }
   statement {
-    sid       = "Tasks"
-    actions   = ["ecs:RunTask", "ecs:DescribeTasks", "ecs:UpdateService", "ecs:DescribeServices", "ecs:RegisterTaskDefinition", "ecs:DescribeTaskDefinition"]
-    resources = ["*"]
+    sid       = "PassOwnRolesToTheServices"
+    actions   = ["iam:PassRole"]
+    resources = ["arn:${local.arn}:iam::${local.account}:role/${var.name}-*"]
     condition {
       test     = "StringEquals"
-      variable = "aws:RequestedRegion"
-      values   = [var.region]
+      variable = "iam:PassedToService"
+      values   = ["ecs-tasks.amazonaws.com", "scheduler.amazonaws.com", "rds.amazonaws.com"]
     }
   }
   statement {
-    sid       = "PassOurRoles"
-    actions   = ["iam:PassRole"]
-    resources = ["arn:${local.arn}:iam::${local.account}:role/${var.name}-*"]
+    sid       = "ServiceLinkedRoles"
+    actions   = ["iam:CreateServiceLinkedRole"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:AWSServiceName"
+      values = ["ecs.amazonaws.com", "elasticloadbalancing.amazonaws.com", "rds.amazonaws.com", "elasticache.amazonaws.com",
+      "application-autoscaling.amazonaws.com"]
+    }
   }
   statement {
-    sid       = "State"
-    actions   = ["s3:GetObject", "s3:PutObject", "s3:ListBucket", "s3:DeleteObject"]
-    resources = ["arn:${local.arn}:s3:::${var.state_bucket}", "arn:${local.arn}:s3:::${var.state_bucket}/*"]
+    sid       = "ReadIam"
+    actions   = ["iam:Get*", "iam:List*"]
+    resources = ["*"]
   }
   statement {
-    sid       = "Logs"
-    actions   = ["logs:GetLogEvents", "logs:FilterLogEvents"]
-    resources = ["arn:${local.arn}:logs:${var.region}:${local.account}:log-group:/${var.name}/*"]
+    sid       = "NeverChangeItself"
+    effect    = "Deny"
+    actions   = local.own_iam_actions
+    resources = ["arn:${local.arn}:iam::${local.account}:role/${var.name}-deploy"]
+  }
+  statement {
+    sid         = "OnlyThisRegion"
+    effect      = "Deny"
+    not_actions = ["iam:*", "sts:*", "organizations:*", "support:*", "budgets:*", "ce:*", "route53:*", "bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+    resources   = ["*"]
+    condition {
+      test     = "StringNotEquals"
+      variable = "aws:RequestedRegion"
+      values   = [var.region, "us-east-1"]
+    }
   }
 }
 
@@ -74,6 +101,12 @@ resource "aws_iam_role_policy" "deploy" {
   name   = "deploy"
   role   = aws_iam_role.deploy[0].id
   policy = data.aws_iam_policy_document.deploy.json
+}
+
+resource "aws_iam_role_policy_attachment" "deploy_power_user" {
+  count      = var.github_repository == null ? 0 : 1
+  role       = aws_iam_role.deploy[0].name
+  policy_arn = "arn:${local.arn}:iam::aws:policy/PowerUserAccess"
 }
 
 output "deploy_role" {
