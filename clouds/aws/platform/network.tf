@@ -63,7 +63,7 @@ resource "aws_vpc_endpoint" "s3" {
   vpc_id            = aws_vpc.this.id
   service_name      = "com.amazonaws.${var.region}.s3"
   vpc_endpoint_type = "Gateway"
-  route_table_ids   = [aws_route_table.private.id]
+  route_table_ids   = concat([aws_route_table.private.id], aws_route_table.egress[*].id) # the egress route table: ECR layers not through the NAT
   tags              = { Name = "${var.name}-s3" }
 }
 
@@ -79,7 +79,6 @@ locals {
   # [to, from security group, port]
   sg_rules = {
     door-from-alb        = ["door", "alb", 8080]
-    dashboard-from-alb   = ["dashboard", "alb", 8080]
     admin-from-runner    = ["admin", "runner", 8080]
     db-from-door         = ["db", "door", 5432]
     db-from-admin        = ["db", "admin", 5432]

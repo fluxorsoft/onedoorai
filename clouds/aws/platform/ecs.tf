@@ -22,8 +22,8 @@ locals {
   door_url         = "https://door.${var.domain}"
   admin_url        = "http://admin.svc.${var.domain}:8080"
   ca_pem           = try(tls_self_signed_cert.ca[0].cert_pem, "")
-  secret_arn       = { for k, s in aws_secretsmanager_secret.this : k => s.arn }
-  log              = { for k in ["door", "admin", "migrate", "runner", "dashboard"] : k => "/${var.name}/${k}" }
+  secret_arn       = { for k, s in merge(aws_secretsmanager_secret.this, aws_secretsmanager_secret.dashboard) : k => s.arn }
+  log              = { for k in concat(["door", "admin", "migrate", "runner"], local.dash_on ? ["dashboard", "signin"] : []) : k => "/${var.name}/${k}" }
 }
 
 resource "aws_ecs_cluster" "this" {

@@ -35,6 +35,12 @@ mock_provider "aws" {
   mock_resource "aws_ecs_cluster" {
     defaults = { arn = "arn:aws:ecs:eu-north-1:123456789012:cluster/onedoorai" }
   }
+  mock_resource "aws_lb_listener" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:eu-north-1:123456789012:listener/app/onedoorai/1/2" }
+  }
+  mock_resource "aws_secretsmanager_secret" {
+    defaults = { arn = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:onedoorai/platform/mock" }
+  }
   mock_resource "aws_acm_certificate" {
     defaults = { arn = "arn:aws:acm:eu-north-1:123456789012:certificate/mock" }
   }
@@ -207,4 +213,76 @@ run "existing_records_names_the_records_buckets_only" {
     existing_records = ["state"]
   }
   expect_failures = [var.existing_records]
+}
+
+run "the_dashboard_is_off_and_nothing_reaches_the_internet" {
+  command = plan
+  assert {
+    condition     = length(aws_internet_gateway.this) == 0 && length(aws_nat_gateway.this) == 0 && length(aws_ecs_service.dashboard) == 0 && length(aws_ecs_service.signin) == 0
+    error_message = "without the dashboard there is no internet gateway, no NAT and no dashboard"
+  }
+}
+
+run "the_dashboard_behind_its_sign_in_proxy" {
+  command = apply
+  variables {
+    eval_gate = true
+    dashboard = { oidc_issuer = "https://id.example.com", client_id = "dashboard", email_domains = ["example.com"] }
+    images = {
+      door      = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/door@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      runner    = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/runner@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      dashboard = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/dashboard@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+      signin    = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/signin@sha256:4444444444444444444444444444444444444444444444444444444444444444"
+    }
+  }
+  # the door's subnets keep no route out; only the sign-in proxy's subnets go through the NAT gateway
+  assert {
+    condition     = length(aws_route_table.private.route) == 0 && length(aws_nat_gateway.this) == 1
+    error_message = "the private route table has no route; one NAT gateway"
+  }
+  assert {
+    condition     = toset([for r in aws_route_table.egress[0].route : r.cidr_block]) == toset(["0.0.0.0/0"]) && aws_ecs_service.signin[0].network_configuration[0].subnets == toset([for s in aws_subnet.egress : s.id])
+    error_message = "the sign-in proxy runs in the egress subnets, the only ones with a way out"
+  }
+  assert {
+    condition     = aws_ecs_service.dashboard[0].network_configuration[0].subnets == toset([for s in aws_subnet.private : s.id]) && aws_ecs_service.dashboard[0].network_configuration[0].assign_public_ip == false
+    error_message = "the dashboard runs in the private subnets, with the door"
+  }
+  # the dashboard answers the sign-in proxy only: no rule from the load balancer
+  assert {
+    condition     = !contains(keys(aws_vpc_security_group_ingress_rule.between), "dashboard-from-alb") && aws_vpc_security_group_ingress_rule.dashboard_from_signin[0].referenced_security_group_id == aws_security_group.signin[0].id
+    error_message = "the dashboard is reached through the sign-in proxy only"
+  }
+  assert {
+    condition     = contains([for e in jsondecode(aws_ecs_task_definition.dashboard[0].container_definitions)[0].environment : "${e.name}=${e.value}"], "DASHBOARD_AUTH=proxy") && contains([for e in jsondecode(aws_ecs_task_definition.dashboard[0].container_definitions)[0].environment : "${e.name}=${e.value}"], "DASHBOARD_PROXY_FROM=10.80.32.0/20,10.80.48.0/20")
+    error_message = "the dashboard trusts the proxy's sign-in only"
+  }
+  assert {
+    condition     = [for x in jsondecode(aws_ecs_task_definition.dashboard[0].container_definitions)[0].secrets : x.name] == ["COST_SINK_DSN"] && aws_ecs_task_definition.dashboard[0].task_role_arn == aws_iam_role.dashboard[0].arn
+    error_message = "the dashboard reads usage with the read-only database user"
+  }
+  assert {
+    condition     = flatten([for c in aws_lb_listener_rule.dashboard[0].condition : [for h in c.host_header : h.values]]) == ["dashboard.onedoorai.internal"] && aws_route53_record.dashboard[0].name == "dashboard.onedoorai.internal"
+    error_message = "dashboard.<domain> goes to the sign-in proxy"
+  }
+  assert {
+    condition     = output.dashboard_url == "https://dashboard.onedoorai.internal"
+    error_message = "the dashboard's address"
+  }
+}
+
+run "the_dashboard_needs_an_e_mail_domain" {
+  command = plan
+  variables {
+    dashboard = { oidc_issuer = "https://id.example.com", client_id = "dashboard", email_domains = [] }
+  }
+  expect_failures = [var.dashboard]
+}
+
+run "the_dashboard_needs_its_images" {
+  command = plan
+  variables {
+    dashboard = { oidc_issuer = "https://id.example.com", client_id = "dashboard", email_domains = ["example.com"] }
+  }
+  expect_failures = [aws_ecs_task_definition.dashboard]
 }

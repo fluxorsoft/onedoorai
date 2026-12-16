@@ -6,11 +6,16 @@
 #   AWS_PROFILE=<profile> NAME=onedoorai REGION=eu-north-1 SETTINGS_DIR=settings/aws-example \
 #     PLATFORM_TFVARS=platform.tfvars clouds/aws/scripts/deploy.sh [images|platform|tasks|all|destroy]
 #
-#   images     build the door and runner images, push them to ECR, write their digests to /tmp/<name>-images.json
+#   images     build the door and runner images, push them to ECR, write their digests to /tmp/<name>-images.json;
+#              with DASHBOARD=on also the dashboard (the settings and their Git history baked in) and the sign-in proxy
+#              (oauth2-proxy, copied from its pinned digest into this account's ECR)
 #   platform   terraform apply of clouds/aws/platform (state in the bootstrap's bucket)
 #   tasks      migrate, dbinit, then the runner's apply (the config step and the key step), then a new door
 #   all        the three above
 #   destroy    terraform destroy of the platform (the records' buckets are kept until their retention ends)
+#
+# The dashboard (platform variable dashboard): DASHBOARD=on, and DASHBOARD_CLIENT_SECRET (the OIDC client's secret) on
+# the first deploy or to change it: deploy.sh puts it in Secrets Manager itself, so it is never in a plan or the state.
 set -euo pipefail
 NAME=${NAME:-onedoorai}
 REGION=${REGION:-eu-north-1}
@@ -21,6 +26,8 @@ REGISTRY="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com"
 STATE="${NAME}-state-${ACCOUNT}"
 IMAGES=/tmp/${NAME}-images.json
 LITELLM_IMAGE=$(cat gateways/litellm/LITELLM_IMAGE)
+# the open edition's sign-in proxy (local/compose.yaml): v7.7.1 by its multi-platform index digest
+SIGNIN_IMAGE=quay.io/oauth2-proxy/oauth2-proxy:v7.7.1@sha256:f6a4aa83a27e316114bf79664302b1ffb2cc8ce697fb479273af4feb3fb16fe3
 TF="${TERRAFORM:-terraform} -chdir=clouds/aws/platform" # TERRAFORM: another command (a container) where providers cannot run
 say() { printf '{"message": "deploy", %s}\n' "$1"; }
 
@@ -34,7 +41,24 @@ images() {
   for r in door runner; do docker push -q "$REGISTRY/$NAME/$r:$tag" >/dev/null; done
   door=$(docker inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/$NAME/door:$tag")
   runner=$(docker inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/$NAME/runner:$tag")
-  printf '{"door": "%s", "runner": "%s"}\n' "$door" "$runner" > "$IMAGES"
+  extra=""
+  if [ "${DASHBOARD:-off}" = on ]; then
+    mkdir -p .dashboard
+    PYTHONPATH=src python3 -m onedoorai dashboard history --settings "$SETTINGS_DIR" --out .dashboard/history.json >&2 ||
+      cp dashboard/no-history.json .dashboard/history.json
+    docker build -q -f dashboard/Dockerfile --build-arg "SETTINGS_DIR=$SETTINGS_DIR" --build-arg HISTORY=.dashboard/history.json \
+      -t "$REGISTRY/$NAME/dashboard:$tag" . >/dev/null
+    docker push -q "$REGISTRY/$NAME/dashboard:$tag" >/dev/null
+    docker pull -q --platform linux/amd64 "$SIGNIN_IMAGE" >/dev/null
+    docker tag "$SIGNIN_IMAGE" "$REGISTRY/$NAME/signin:v7.7.1"
+    # the tag is immutable: an existing one is the same image (the digest above), so a refused push is fine
+    docker push -q "$REGISTRY/$NAME/signin:v7.7.1" >/dev/null 2>&1 || true
+    signin=$(aws ecr describe-images --region "$REGION" --repository-name "$NAME/signin" --image-ids imageTag=v7.7.1 \
+      --query 'imageDetails[0].imageDigest' --output text)
+    extra=$(printf ', "dashboard": "%s", "signin": "%s"' \
+      "$(docker inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/$NAME/dashboard:$tag")" "$REGISTRY/$NAME/signin@$signin")
+  fi
+  printf '{"door": "%s", "runner": "%s"%s}\n' "$door" "$runner" "$extra" > "$IMAGES"
   say "\"step\": \"images\", \"tag\": \"$tag\""
 }
 
@@ -63,11 +87,21 @@ existing_records() {
   printf '[%s]' "$found"
 }
 
+# the OIDC client's secret, straight into Secrets Manager (after the apply has made the secret): never in a plan or state
+client_secret() {
+  [ -n "${DASHBOARD_CLIENT_SECRET:-}" ] || return 0
+  aws secretsmanager put-secret-value --region "$REGION" --secret-id "$NAME/platform/dashboard-client-secret" \
+    --secret-string "$DASHBOARD_CLIENT_SECRET" >/dev/null
+  aws ecs update-service --region "$REGION" --cluster "$NAME" --service "$NAME-signin" --force-new-deployment >/dev/null 2>&1 || true
+  say "\"step\": \"dashboard client secret\""
+}
+
 platform() {
   init
   # shellcheck disable=SC2046
   $TF apply -input=false -no-color -auto-approve $(vars) "-var=existing_records=$(existing_records)"
   say "\"step\": \"platform\""
+  client_secret
 }
 
 # runs one task (the runner with a MODE, or migrate) and fails when it does not exit 0

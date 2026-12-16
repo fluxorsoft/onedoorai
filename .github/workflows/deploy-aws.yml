@@ -4,7 +4,8 @@
 #
 # In the `gateway` environment: the secret AWS_DEPLOY_ROLE (the role's ARN; a secret, so the logs never show it), and
 # the variables AWS_REGION (eu-north-1), ONEDOORAI_NAME (onedoorai), SETTINGS_DIR (the settings folder) and
-# PLATFORM_TFVARS (optional: a tfvars file in the repository). The account number is masked in the logs (image
+# PLATFORM_TFVARS (optional: a tfvars file in the repository). For the dashboard: the variable DASHBOARD (on) and
+# the secret DASHBOARD_CLIENT_SECRET (the OIDC client's). The account number is masked in the logs (image
 # addresses and Terraform's output hold it). A variable AWS_DEPLOY_ROLE is still read when there is no secret.
 name: deploy-aws
 
@@ -52,4 +53,6 @@ jobs:
           REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
           SETTINGS_DIR: ${{ vars.SETTINGS_DIR || 'settings/aws-example' }}
           PLATFORM_TFVARS: ${{ vars.PLATFORM_TFVARS }}
+          DASHBOARD: ${{ vars.DASHBOARD || 'off' }}
+          DASHBOARD_CLIENT_SECRET: ${{ secrets.DASHBOARD_CLIENT_SECRET }}
         run: clouds/aws/scripts/deploy.sh "${{ inputs.what }}"

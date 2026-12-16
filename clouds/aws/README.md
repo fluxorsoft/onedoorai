@@ -17,6 +17,7 @@ on AWS's own services. One region, two availability zones, private subnets only.
 | Alarms | CloudWatch: 5xx, an unhealthy door copy, database storage, a team at 80% of its budget |
 | No internet route | no internet gateway, no NAT; VPC endpoints for Bedrock, Secrets Manager, Logs, ECR, STS and S3 |
 | Deploys | `deploy-aws.yml` with GitHub's OIDC (no stored keys), from the settings repository's `gateway` environment |
+| Dashboard (off unless `dashboard` is set) | the read-only dashboard in the private subnets, behind oauth2-proxy (`proxy` sign-in) and the customer's identity provider at `dashboard.<domain>`; the proxy alone runs in egress subnets with one NAT gateway |
 
 OneDoorAI owns the door, not the roads to it: teams' apps may run in other VPCs, accounts or regions, and reach the door
 through the customer's own networking (peering, Transit Gateway, PrivateLink). The platform lists the ranges allowed to
@@ -45,6 +46,10 @@ While it is up, at the defaults, about **US$0.35 an hour** (about US$8.40 a day)
 | Secrets Manager | $0.40 per secret per month | 6 platform secrets + 1 per team key |
 | Models | Nova Micro $0.038 / $0.152, Nova Lite $0.065 / $0.26 per million input / output tokens | pennies for tests |
 
+The dashboard, when on, adds about **US$0.10 an hour** (about US$70 a month): a NAT gateway $0.046/h plus $0.046 per GB,
+its public IPv4 address $0.005/h, the dashboard task (0.5 vCPU, 2 GB) $0.032/h, the sign-in task (0.25 vCPU, 0.5 GB)
+$0.014/h, and two secrets.
+
 Tear it down the same day after a test. The records' buckets stay until their Object Lock retention ends (use
 `evidence_retention_days = 1` on a test platform and write down the date).
 
@@ -59,7 +64,30 @@ Tear it down the same day after a test. The records' buckets stay until their Ob
 
 Settings that change the platform: `platform.tfvars` (`PLATFORM_TFVARS`), for example `door_count`, `guardrails`,
 `bedrock_guardrail`, `eval_gate`, `evidence_retention_days`, `app_cidrs`, `alarm_email`, `github_repository`,
-`deletion_protection`.
+`deletion_protection`, `dashboard`.
+
+### The dashboard
+
+AWS has no Identity-Aware Proxy, so the dashboard uses the open edition's sign-in: oauth2-proxy with the customer's own
+OIDC provider (Entra ID, Okta, Google, Cognito, ...).
+
+1. At the provider, make an OIDC client with the callback `https://dashboard.<domain>/oauth2/callback` and the scopes
+   `openid email profile`.
+2. In `platform.tfvars`: `dashboard = { oidc_issuer = "https://...", client_id = "...", email_domains = ["example.com"] }`
+   (optional: `cpu`, `memory`, `days`).
+3. Deploy with `DASHBOARD=on DASHBOARD_CLIENT_SECRET=...`: the images step builds the dashboard (settings and Git
+   history baked in) and copies oauth2-proxy (the pinned digest of `local/compose.yaml`) into ECR; after the apply,
+   `deploy.sh` puts the client secret into Secrets Manager itself, so it is never in a plan or the state. From GitHub:
+   the variable `DASHBOARD` (`on`) and the secret `DASHBOARD_CLIENT_SECRET` in the `gateway` environment. Run
+   `bootstrap.sh` again first on an account bootstrapped before the dashboard (it makes `<name>/dashboard` and
+   `<name>/signin`).
+
+What it makes: egress subnets whose only way out is one NAT gateway (in the first zone, through public subnets and an
+internet gateway) for the sign-in task; the sign-in task (no AWS permissions) behind the load balancer's host rule for
+`dashboard.<domain>`; the dashboard task in the private subnets, reachable from the sign-in task only (security group,
+and `DASHBOARD_PROXY_FROM` = the egress subnets), reading usage with the read-only database user and the evidence with
+GetObject and ListBucket. The door's subnets keep no route out. People in other e-mail domains sign in at the provider
+and are refused (403); narrow it to named people by assigning the app at the provider.
 
 ### Deploying from GitHub (no stored keys)
 

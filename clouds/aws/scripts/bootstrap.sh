@@ -2,7 +2,7 @@
 # Once per account and platform name: what the platform's Terraform needs before its first plan.
 #   - the state bucket <name>-state-<account> (versioned, encrypted, private): the platform's state, and the config
 #     step's under config/ (the runner, STATE_BACKEND=s3)
-#   - the image repositories <name>/door and <name>/runner in ECR (immutable tags, scanned on push)
+#   - the image repositories <name>/door, <name>/runner, <name>/dashboard and <name>/signin in ECR (immutable tags, scanned on push)
 #
 #   AWS_PROFILE=<profile> NAME=onedoorai REGION=eu-north-1 clouds/aws/scripts/bootstrap.sh
 #
@@ -26,7 +26,7 @@ aws s3api put-public-access-block --bucket "$STATE" --public-access-block-config
 aws s3api put-bucket-tagging --bucket "$STATE" --tagging "TagSet=[{Key=project,Value=$NAME}]"
 say "state bucket ready" "$STATE"
 
-for repo in door runner; do
+for repo in door runner dashboard signin; do
   if ! aws ecr describe-repositories --repository-names "$NAME/$repo" --region "$REGION" >/dev/null 2>&1; then
     aws ecr create-repository --repository-name "$NAME/$repo" --region "$REGION" --image-tag-mutability IMMUTABLE \
       --image-scanning-configuration scanOnPush=true --tags "Key=project,Value=$NAME" >/dev/null
