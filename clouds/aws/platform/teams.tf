@@ -23,6 +23,8 @@ module "team" {
   app_role            = try(each.value.app_role, null)
   deletion_protection = var.deletion_protection
   kms_key             = local.kms
+  replica_region      = local.cross ? local.r2 : null
+  replica_kms_key     = local.cross ? local.kms2 : null
 }
 
 # a team on another cloud in this settings folder is not served here: the plan says so before anything is made

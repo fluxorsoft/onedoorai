@@ -1,7 +1,8 @@
 # The AWS edition
 
 OneDoorAI on AWS: the same door, rules, keys, usage records and eval gate as the Google Cloud and open editions, built
-on AWS's own services. One region, two availability zones, private subnets only.
+on AWS's own services. One region, two availability zones, private subnets only; a second region with failover when
+`second_region` is set.
 
 | Piece | On AWS |
 |---|---|
@@ -85,6 +86,52 @@ Both off by default, as `cmek_keys` and `vpc_sc` on Google Cloud.
 - `data_perimeter = true`: every VPC endpoint lets only this account's identities through, and S3, Secrets Manager,
   ECR, Logs and STS reach only this account's resources (Bedrock's models belong to AWS, so its endpoint checks the
   caller only; ECR's image layers come from AWS's own bucket, allowed by name). No cost.
+
+### A second region with failover (`second_region`)
+
+Off by default, as the Google Cloud edition's second region. With it, the second region gets its own VPC (peered to the
+first), VPC endpoints, internal load balancer, Redis and door tasks, and:
+
+- **The address fails over in DNS.** AWS has no internal load balancer across regions, so `door.<domain>` is a pair of
+  Route 53 failover records: the first region's load balancer while it has a healthy door copy, else the second's.
+  Each record's health comes from a CloudWatch alarm on its load balancer's healthy copies (Route 53's own checkers
+  cannot reach private addresses). Expect about two minutes from the last healthy copy going to apps reaching the
+  second region (one-minute alarm, then the record's 60-second TTL); Google Cloud's load balancer is quicker.
+- **One database, a copy in the second region** (`db_replica`, on by default with a second region). Every task reaches
+  the database as `db.<domain>`. When the first region is lost, `scripts/db_failover.sh` promotes the copy, points
+  `db.<domain>` at it and restarts the doors in both regions; `scripts/db_failback.sh` later copies both databases back
+  (the runner's `MODE=dbcopy`), points the name back, restarts the doors and deletes the promoted copy; the next deploy
+  makes a new one. In between, `deploy.sh` refuses plan, platform, tasks and upgrade. Keep the output
+  (`terraform output -json db_failover`) somewhere you can reach when the first region is down.
+- **Limits per region:** each region has its own Redis, so a team's per-minute limits are counted per region, as on
+  Google Cloud. Budgets are in the database and shared.
+- **Another region:** the door's secrets and each team's app key are copied there (Secrets Manager replicas, so an app
+  there reads its key in its own region), the images too (ECR replication), and the platform's Bedrock guardrails are
+  made there as well. With your own `certificate_arn` or `bedrock_guardrail`, give the second region's too. Teams that
+  keep their words, and agents by OIDC, are served by one region or a second stack in the same region for now.
+- **The key desk, the developers' door, the dashboard, the admin service and the jobs** stay in the first region.
+
+`second_region.region` may be the first region: the second stack then runs beside the first. That proves the failover,
+the database copy's promotion and failback, and the upgrade lane, in an account limited to one region; it does not
+prove the delay between regions or the copying to another region.
+
+```hcl
+second_region = { region = "eu-west-1", availability_zones = ["eu-west-1a", "eu-west-1b"] }
+```
+
+Cost: about **US$0.30 an hour** more at the defaults, in Ireland (list prices checked 2026-12-16: door 2 x (1 vCPU,
+3 GB) $0.108/h, 6 endpoints x 2 zones $0.132/h, load balancer $0.025/h, Redis and the database copy $0.017/h each) or
+beside the first in Stockholm, two Route 53 health checks (about US$0.50
+a month each, CloudWatch-alarm checks), the replicated secrets ($0.40 a month each), and $0.02 per GB across the
+peering.
+
+### The upgrade lane (`deploy.sh upgrade`)
+
+As on Google Cloud: put a new digest in `gateways/litellm/LITELLM_IMAGE` and run `deploy.sh upgrade` (or the
+`deploy-aws` workflow with `upgrade`). New images are built (the signature is verified first); the migration, the admin
+service and the second region's door take the new door image (`canary_door`) while the first region keeps its own; the
+runner checks LiteLLM still accepts the way keys are made (`MODE=probe`) and applies the settings. Only then does the
+first region's door move. A failure stops the lane with the first region untouched. It needs `second_region`.
 
 ## What it costs (list prices, EU (Stockholm), checked 2026-12-16)
 

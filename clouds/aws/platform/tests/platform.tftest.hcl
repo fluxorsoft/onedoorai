@@ -52,6 +52,62 @@ mock_provider "aws" {
   }
 }
 
+mock_provider "aws" {
+  alias = "second"
+  mock_data "aws_kms_alias" {
+    defaults = { target_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/00000000-0000-0000-0000-000000000000" }
+  }
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "123456789012" }
+  }
+  mock_data "aws_partition" {
+    defaults = { partition = "aws" }
+  }
+  mock_data "aws_iam_policy_document" {
+    defaults = { json = "{}" }
+  }
+  mock_resource "aws_ecs_task_definition" {
+    defaults = { arn = "arn:aws:ecs:eu-north-1:123456789012:task-definition/onedoorai-runner:1", revision = 1 }
+  }
+  # ARN-shaped values where AWS's own checks read an ARN
+  mock_resource "aws_iam_role" {
+    defaults = { arn = "arn:aws:iam::123456789012:role/onedoorai-mock" }
+  }
+  mock_resource "aws_iam_policy" {
+    defaults = { arn = "arn:aws:iam::123456789012:policy/onedoorai-mock" }
+  }
+  mock_resource "aws_sns_topic" {
+    defaults = { arn = "arn:aws:sns:eu-north-1:123456789012:onedoorai-alarms" }
+  }
+  mock_resource "aws_lb" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:eu-north-1:123456789012:loadbalancer/app/onedoorai/1", arn_suffix = "app/onedoorai/1" }
+  }
+  mock_resource "aws_lb_target_group" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:eu-north-1:123456789012:targetgroup/onedoorai-door/1", arn_suffix = "targetgroup/onedoorai-door/1" }
+  }
+  mock_resource "aws_service_discovery_service" {
+    defaults = { arn = "arn:aws:servicediscovery:eu-north-1:123456789012:service/srv-mock" }
+  }
+  mock_resource "aws_ecs_cluster" {
+    defaults = { arn = "arn:aws:ecs:eu-north-1:123456789012:cluster/onedoorai" }
+  }
+  mock_resource "aws_bedrock_guardrail" {
+    defaults = { guardrail_arn = "arn:aws:bedrock:eu-north-1:123456789012:guardrail/gr0mock", guardrail_id = "gr0mock" }
+  }
+  mock_resource "aws_bedrock_guardrail_version" {
+    defaults = { version = "1" }
+  }
+  mock_resource "aws_lb_listener" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:eu-north-1:123456789012:listener/app/onedoorai/1/2" }
+  }
+  mock_resource "aws_secretsmanager_secret" {
+    defaults = { arn = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:onedoorai/platform/redis-password-2-mock" }
+  }
+  mock_resource "aws_acm_certificate" {
+    defaults = { arn = "arn:aws:acm:eu-north-1:123456789012:certificate/mock" }
+  }
+}
+
 variables {
   settings_dir = "../../../core/settings/testdata/aws"
   state_bucket = "onedoorai-state-123456789012"
@@ -339,11 +395,11 @@ run "the_platform_makes_its_bedrock_guardrails_as_google_cloud_makes_model_armor
     guardrails   = "rules,bedrock-guardrails"
   }
   assert {
-    condition     = toset(keys(aws_bedrock_guardrail.this)) == toset(["onedoorai", "onedoorai-strict"])
+    condition     = toset(keys(module.guardrails.guardrails)) == toset(["onedoorai", "onedoorai-strict"])
     error_message = "a default guardrail and one per rule set a team uses"
   }
   assert {
-    condition     = one([for f in aws_bedrock_guardrail.this["onedoorai-strict"].content_policy_config[0].filters_config : f.input_strength if f.type == "PROMPT_ATTACK"]) == "HIGH" && one([for f in aws_bedrock_guardrail.this["onedoorai"].content_policy_config[0].filters_config : f.input_strength if f.type == "VIOLENCE"]) == "MEDIUM"
+    condition     = one([for f in module.guardrails.filters["onedoorai-strict"] : f.input_strength if f.type == "PROMPT_ATTACK"]) == "HIGH" && one([for f in module.guardrails.filters["onedoorai"] : f.input_strength if f.type == "VIOLENCE"]) == "MEDIUM"
     error_message = "LOW_AND_ABOVE is Bedrock's HIGH; the default is MEDIUM"
   }
   assert {
@@ -531,4 +587,95 @@ run "the_developers_door_beside_the_apps_door" {
     )
     error_message = "the same door as a developers' door at dev.<domain>; no route out"
   }
+}
+
+run "a_second_region_beside_the_first_fails_over_in_dns" {
+  command = apply
+  variables {
+    second_region = { region = "eu-north-1", availability_zones = ["eu-north-1a", "eu-north-1b"] }
+  }
+  assert {
+    condition = (
+      aws_route53_record.door.failover_routing_policy[0].type == "PRIMARY" && aws_route53_record.door_second[0].failover_routing_policy[0].type == "SECONDARY"
+      && aws_route53_record.door.health_check_id == aws_route53_health_check.door["primary"].id
+      && aws_route53_health_check.door["primary"].type == "CLOUDWATCH_METRIC"
+      && aws_cloudwatch_metric_alarm.healthy_primary[0].metric_name == "HealthyHostCount"
+    )
+    error_message = "door.<domain>: the first region while it has a healthy copy, else the second"
+  }
+  assert {
+    condition = (
+      aws_route53_record.db[0].records == toset([aws_db_instance.this.address]) && aws_route53_record.db[0].ttl == 30
+      && aws_db_instance.replica[0].replicate_source_db == aws_db_instance.this.identifier
+      && length(aws_vpc_peering_connection_accepter.second) == 0 && aws_vpc_peering_connection.second[0].auto_accept
+    )
+    error_message = "the database by name (db.<domain>), its copy beside it, the networks peered in one region"
+  }
+  assert {
+    condition = (
+      [for e in jsondecode(aws_ecs_task_definition.second[0].container_definitions)[0].environment : e.value if e.name == "REDIS_HOST"] == [aws_elasticache_replication_group.second[0].primary_endpoint_address]
+      && [for x in jsondecode(aws_ecs_task_definition.second[0].container_definitions)[0].secrets : x.valueFrom if x.name == "REDIS_PASSWORD"] == [aws_secretsmanager_secret.redis2[0].arn]
+      && [for x in jsondecode(aws_ecs_task_definition.second[0].container_definitions)[0].secrets : x.valueFrom if x.name == "DATABASE_URL"] == [local.secret_arn["database-url"]]
+      && jsondecode(aws_ecs_task_definition.second[0].container_definitions)[0].image == var.images.door
+    )
+    error_message = "the second door: its own Redis, the first region's other secrets and image"
+  }
+  assert {
+    condition     = length(aws_ecr_replication_configuration.second) == 0 && length(aws_acm_certificate.second) == 0 && length(module.team["support"].secrets) == 1
+    error_message = "nothing copied to another region when the second stack is in the same region"
+  }
+  assert {
+    condition     = length(aws_route.to_second) == 1 && length(aws_route.to_first) == 1 && contains(keys(aws_vpc_security_group_egress_rule.to_second_db), "door")
+    error_message = "routes both ways over the peering; the first region's tasks may reach the copy"
+  }
+}
+
+run "a_second_region_elsewhere_copies_secrets_images_and_keys_there" {
+  command = apply
+  variables {
+    second_region = { region = "eu-west-1", availability_zones = ["eu-west-1a", "eu-west-1b"] }
+  }
+  assert {
+    condition = (
+      length(aws_ecr_replication_configuration.second) == 1 && length(aws_acm_certificate.second) == 1
+      && length(aws_vpc_peering_connection_accepter.second) == 1 && aws_vpc_peering_connection.second[0].peer_region == "eu-west-1"
+      && length(aws_secretsmanager_secret.this["database-url"].replica) == 1 && length(aws_secretsmanager_secret.this["redis-password"].replica) == 0
+      && strcontains(jsondecode(aws_ecs_task_definition.second[0].container_definitions)[0].image, ".dkr.ecr.eu-west-1.amazonaws.com/")
+      && alltrue([for x in jsondecode(aws_ecs_task_definition.second[0].container_definitions)[0].secrets : strcontains(x.valueFrom, ":eu-west-1:")])
+    )
+    error_message = "another region: the door's secrets, images and certificate copied there and read there"
+  }
+}
+
+run "the_upgrade_lane_needs_a_second_region" {
+  command = plan
+  variables {
+    canary_door = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/door@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+  }
+  expect_failures = [terraform_data.second_region_fits]
+}
+
+run "the_upgrade_lane_new_image_first_to_the_migration_the_admin_and_the_second_door" {
+  command = apply
+  variables {
+    second_region = { region = "eu-north-1", availability_zones = ["eu-north-1a", "eu-north-1b"] }
+    canary_door   = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/door@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+  }
+  assert {
+    condition = (
+      jsondecode(aws_ecs_task_definition.second[0].container_definitions)[0].image == var.canary_door
+      && jsondecode(aws_ecs_task_definition.migrate.container_definitions)[0].image == var.canary_door
+      && jsondecode(aws_ecs_task_definition.admin.container_definitions)[0].image == var.canary_door
+      && jsondecode(aws_ecs_task_definition.door.container_definitions)[0].image == var.images.door
+    )
+    error_message = "the first region keeps its door until the checks pass"
+  }
+}
+
+run "the_two_networks_may_not_overlap" {
+  command = plan
+  variables {
+    second_region = { region = "eu-north-1", availability_zones = ["eu-north-1a", "eu-north-1b"], vpc_cidr = "10.80.128.0/17" }
+  }
+  expect_failures = [terraform_data.second_region_fits]
 }

@@ -108,11 +108,19 @@ resource "aws_secretsmanager_secret" "this" {
   name                    = "${var.name}/platform/${each.key}"
   kms_key_id              = local.kms
   recovery_window_in_days = var.deletion_protection ? 7 : 0
+  # with second_region in another region: what its door is given, copied there (its Redis password is its own)
+  dynamic "replica" {
+    for_each = local.cross && contains(local.second_secrets, each.key) ? [1] : []
+    content {
+      region     = local.r2
+      kms_key_id = local.kms2
+    }
+  }
 }
 
 resource "aws_secretsmanager_secret_version" "database_url" {
   secret_id                = aws_secretsmanager_secret.this["database-url"].id
-  secret_string_wo         = "postgresql://litellm:${ephemeral.random_password.db.result}@${aws_db_instance.this.address}:5432/litellm?sslmode=require"
+  secret_string_wo         = "postgresql://litellm:${ephemeral.random_password.db.result}@${local.db_host}:5432/litellm?sslmode=require"
   secret_string_wo_version = var.db_password_round
 }
 
@@ -139,12 +147,12 @@ resource "aws_secretsmanager_secret_version" "redis_password" {
 # runner's dbinit mode with these passwords
 resource "aws_secretsmanager_secret_version" "usage_writer" {
   secret_id                = aws_secretsmanager_secret.this["usage-writer-dsn"].id
-  secret_string_wo         = "postgresql://usage_writer:${ephemeral.random_password.usage_writer.result}@${aws_db_instance.this.address}:5432/usage?sslmode=require"
+  secret_string_wo         = "postgresql://usage_writer:${ephemeral.random_password.usage_writer.result}@${local.db_host}:5432/usage?sslmode=require"
   secret_string_wo_version = 1
 }
 
 resource "aws_secretsmanager_secret_version" "usage_reader" {
   secret_id                = aws_secretsmanager_secret.this["usage-reader-dsn"].id
-  secret_string_wo         = "postgresql://usage_reader:${ephemeral.random_password.usage_reader.result}@${aws_db_instance.this.address}:5432/usage?sslmode=require"
+  secret_string_wo         = "postgresql://usage_reader:${ephemeral.random_password.usage_reader.result}@${local.db_host}:5432/usage?sslmode=require"
   secret_string_wo_version = 1
 }

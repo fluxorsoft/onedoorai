@@ -135,12 +135,25 @@ resource "aws_route53_zone" "private" {
   vpc {
     vpc_id = aws_vpc.this.id
   }
+  lifecycle {
+    ignore_changes = [vpc] # the second region's VPC is added by aws_route53_zone_association.second
+  }
 }
 
+# one region: door.<domain> is the load balancer. With second_region: the first region's while it is healthy, else the
+# second's (Route 53 failover records on each load balancer's health, second.tf)
 resource "aws_route53_record" "door" {
-  zone_id = aws_route53_zone.private.zone_id
-  name    = "door.${var.domain}"
-  type    = "A"
+  zone_id         = aws_route53_zone.private.zone_id
+  name            = "door.${var.domain}"
+  type            = "A"
+  set_identifier  = local.two ? "primary" : null
+  health_check_id = local.two ? aws_route53_health_check.door["primary"].id : null
+  dynamic "failover_routing_policy" {
+    for_each = local.two ? [1] : []
+    content {
+      type = "PRIMARY"
+    }
+  }
   alias {
     name                   = aws_lb.this.dns_name
     zone_id                = aws_lb.this.zone_id

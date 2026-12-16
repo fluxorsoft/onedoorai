@@ -107,7 +107,7 @@ data "aws_iam_policy_document" "door" {
       actions = ["bedrock:ApplyGuardrail"]
       resources = distinct(concat(
         ["arn:${local.arn}:bedrock:${var.region}:${local.account}:guardrail/${local.default_guardrail.id}"],
-        [for k, g in aws_bedrock_guardrail.this : g.guardrail_arn],
+        [for k, g in module.guardrails.guardrails : g.arn],
       ))
     }
   }
@@ -287,7 +287,7 @@ resource "aws_ecs_task_definition" "admin" {
   }
   container_definitions = jsonencode([{
     name             = "admin"
-    image            = var.images.door
+    image            = local.lane_image
     essential        = true
     command          = local.door_config
     portMappings     = [{ containerPort = 8080, protocol = "tcp" }]
@@ -312,7 +312,7 @@ resource "aws_ecs_task_definition" "migrate" {
   }
   container_definitions = jsonencode([{
     name             = "migrate"
-    image            = var.images.door
+    image            = local.lane_image
     essential        = true
     entryPoint       = ["/app/.venv/bin/python", "/app/litellm/proxy/prisma_migration.py"]
     environment      = [{ name = "DISABLE_SCHEMA_UPDATE", value = "false" }]

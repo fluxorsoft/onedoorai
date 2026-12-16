@@ -15,6 +15,11 @@
 #   tasks      migrate, dbinit, then the runner's apply (the config step and the key step), then a new door
 #   all        the three above
 #   destroy    terraform destroy of the platform (the records' buckets are kept until their retention ends)
+#   upgrade    the upgrade lane (needs second_region): new images; the migration, the admin service and the second
+#              region's door take the new door image first (canary_door), the key probe and the settings run; only then
+#              does the first region's door move. A failure stops the lane with the first region untouched.
+#
+# After scripts/db_failover.sh, plan, platform, tasks and upgrade refuse until scripts/db_failback.sh has run.
 #
 # The dashboard (platform variable dashboard): DASHBOARD=on, and DASHBOARD_CLIENT_SECRET (the OIDC client's secret) on
 # the first deploy or to change it: deploy.sh puts it in Secrets Manager itself, so it is never in a plan or the state.
@@ -115,6 +120,7 @@ client_secret() {
 }
 
 platform() {
+  not_failed_over
   init
   # shellcheck disable=SC2046
   $TF apply -input=false -no-color -auto-approve $(vars) "-var=existing_records=$(existing_records)"
@@ -140,6 +146,7 @@ run_task() {
 }
 
 tasks() {
+  not_failed_over
   init
   run_task "$NAME-migrate"
   run_task "$NAME-runner" dbinit
@@ -153,6 +160,7 @@ tasks() {
   done
   aws ecs wait services-stable --region "$REGION" --cluster "$NAME" --services $doors
   say "\"step\": \"door\", \"stable\": true"
+  roll_second
 }
 
 destroy() {
@@ -172,7 +180,60 @@ destroy() {
   say "\"step\": \"destroy\""
 }
 
+# refuses while the database's copy is promoted (db_failover.sh writes the mark, db_failback.sh removes it)
+not_failed_over() {
+  if aws s3api head-object --bucket "$STATE" --key failover/promoted --region "$REGION" >/dev/null 2>&1; then
+    echo "the database's copy is promoted (scripts/db_failover.sh): run scripts/db_failback.sh first" >&2
+    exit 1
+  fi
+}
+
+# the second region's door, when there is one: "<region> <cluster> <service>"
+second_door() {
+  $TF output -json second_region 2>/dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); print(v["region"], v["cluster"], v["door_service"]) if v else None'
+}
+
+roll_second() {
+  local r c s
+  read -r r c s <<< "$(second_door)" || true
+  [ -n "${s:-}" ] || return 0
+  aws ecs update-service --region "$r" --cluster "$c" --service "$s" --force-new-deployment >/dev/null
+  aws ecs wait services-stable --region "$r" --cluster "$c" --services "$s"
+  say "\"step\": \"second door\", \"region\": \"$r\", \"stable\": true"
+}
+
+# The upgrade lane, as on Google Cloud: the runner image and canary_door are new, the first region's door keeps the
+# image it runs now; the migration, the admin service and the second region's door take the new one; the probe and the
+# settings run; then the first region's door moves too.
+upgrade() {
+  not_failed_over
+  init
+  [ -n "$(second_door)" ] || { echo "the upgrade lane needs second_region (a door to try the new image on first)" >&2; exit 1; }
+  local now new lane
+  now=$($TF output -json images)
+  images
+  new=$(tr -d '\n' < "$IMAGES")
+  lane=$(python3 -c 'import json,sys; n=json.loads(sys.argv[1]); o=json.loads(sys.argv[2]); n["door"]=o["door"]; print(json.dumps(n))' "$new" "$now")
+  printf '%s\n' "$lane" > "$IMAGES"
+  # shellcheck disable=SC2046
+  $TF apply -input=false -no-color -auto-approve $(vars) "-var=existing_records=$(existing_records)" \
+    "-var=canary_door=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["door"])' "$new")"
+  say "\"step\": \"lane\", \"first region\": \"kept\""
+  run_task "$NAME-migrate"
+  aws ecs wait services-stable --region "$REGION" --cluster "$NAME" --services "$NAME-admin"
+  local r c s
+  read -r r c s <<< "$(second_door)"
+  aws ecs wait services-stable --region "$r" --cluster "$c" --services "$s"
+  run_task "$NAME-runner" probe
+  run_task "$NAME-runner" apply
+  say "\"step\": \"lane\", \"second region\": \"passed\""
+  printf '%s\n' "$new" > "$IMAGES"
+  platform
+  tasks
+}
+
 plan() {
+  not_failed_over
   init
   # shellcheck disable=SC2046
   $TF plan -input=false -no-color $(vars) "-var=existing_records=$(existing_records)"
@@ -185,5 +246,6 @@ case "$WHAT" in
   tasks) tasks ;;
   all) images; platform; tasks ;; # one after another, not a && chain: bash ignores set -e inside a function called in one
   destroy) destroy ;;
-  *) echo "usage: deploy.sh plan|images|platform|tasks|all|destroy" >&2; exit 2 ;;
+  upgrade) upgrade ;;
+  *) echo "usage: deploy.sh plan|images|platform|tasks|all|upgrade|destroy" >&2; exit 2 ;;
 esac

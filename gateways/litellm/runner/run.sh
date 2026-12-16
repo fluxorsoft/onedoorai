@@ -31,6 +31,20 @@ if [ "${MODE:-plan}" = jwks ]; then
   python -m onedoorai jwks || fail "the issuers' keys were not published (see the jwks lines)"
   exit 0
 fi
+if [ "${MODE:-plan}" = dbcopy ]; then
+  # the AWS edition's failback (clouds/aws/scripts/db_failback.sh): both databases (LiteLLM's and the usage records')
+  # from the promoted copy (DBCOPY_FROM, its address) into the first region's database (DBCOPY_TO), with the same user
+  # and password; what is in the target is replaced. No admin service, no Terraform.
+  [ -n "${DBCOPY_FROM:-}" ] && [ -n "${DBCOPY_TO:-}" ] || fail "DBCOPY_FROM and DBCOPY_TO are needed"
+  base="${DATABASE_URL%/*}"
+  for db in litellm usage; do
+    from="$(printf '%s' "$base" | sed "s#@[^:/]*#@${DBCOPY_FROM}#")/$db?sslmode=require"
+    to="$(printf '%s' "$base" | sed "s#@[^:/]*#@${DBCOPY_TO}#")/$db?sslmode=require"
+    pg_dump --clean --if-exists --no-owner "$from" | psql -v ON_ERROR_STOP=1 -q "$to" > /dev/null || fail "the copy of $db"
+    echo "{\"severity\":\"INFO\",\"message\":\"database copied\",\"database\":\"$db\"}"
+  done
+  exit 0
+fi
 if [ "${MODE:-plan}" = dbinit ]; then
   # the AWS edition: the usage records' database on RDS (its table, and the writer and reader roles), from inside the
   # VPC; safe to run again. No admin service, no Terraform.
@@ -88,5 +102,5 @@ case "${MODE:-plan}" in
     [ "$code" = 2 ] && fail "the keys differ from the settings"
     [ "$code" = 0 ] || fail "the key step"
     ;;
-  *) fail "MODE is plan, apply, audit, budgets, pricecheck, probe, gate, jwks, dbinit or destroy" ;;
+  *) fail "MODE is plan, apply, audit, budgets, pricecheck, probe, gate, jwks, dbinit, dbcopy or destroy" ;;
 esac

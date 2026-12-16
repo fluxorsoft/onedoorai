@@ -20,6 +20,15 @@ provider "aws" {
   }
 }
 
+# the second region (second_region): the same account, another region; the default region when it is off
+provider "aws" {
+  alias  = "second"
+  region = try(var.second_region.region, var.region)
+  default_tags {
+    tags = { project = var.name, "onedoorai:edition" = "aws" }
+  }
+}
+
 variable "name" {
   type        = string
   default     = "onedoorai"
@@ -251,4 +260,31 @@ variable "price_check" {
 variable "deletion_protection" {
   type    = bool
   default = true
+}
+
+variable "second_region" {
+  type = object({
+    region             = string                           # another region; the same one runs the second stack beside the first (a test of the failover in one region)
+    availability_zones = list(string)                     # two zones there
+    vpc_cidr           = optional(string, "10.81.0.0/16") # must not overlap vpc_cidr: the two networks are peered
+    door_count         = optional(number, 2)
+    db_replica         = optional(bool, true)   # a copy of the database there, promoted by scripts/db_failover.sh
+    certificate_arn    = optional(string, null) # your own certificate there, when certificate_arn is set
+  })
+  default     = null
+  description = "Failover to a second region, as regions on Google Cloud: a second VPC peered to the first, its own load balancer, Redis and door; door.<domain> fails over to it (Route 53 failover records on the load balancers' health); the database's copy there (db_replica) is made the database by db_failover.sh and copied back by db_failback.sh. Null: one region"
+  validation {
+    condition     = var.second_region == null || try(length(var.second_region.availability_zones) == 2, false)
+    error_message = "second_region needs two availability_zones"
+  }
+}
+
+variable "canary_door" {
+  type        = string
+  default     = null
+  description = "The upgrade lane (deploy.sh upgrade): a new door image, by digest, that the migration, the admin service and the second region's door take first; the first region keeps images.door until the checks pass. Needs second_region"
+  validation {
+    condition     = var.canary_door == null || can(regex("@sha256:[0-9a-f]{64}$", var.canary_door))
+    error_message = "canary_door is pinned by digest (...@sha256:<64 hex>)"
+  }
 }

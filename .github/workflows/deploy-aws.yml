@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "all (images, platform, tasks), plan, images, platform, tasks, or destroy"
+        description: "all (images, platform, tasks), plan, images, platform, tasks, upgrade (the lane, with second_region), or destroy"
         default: all
         type: string
   workflow_call:
