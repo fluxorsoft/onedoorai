@@ -188,6 +188,16 @@ variable "github_repository" {
   description = "owner/repo of the settings repository: a deploy role it may assume by GitHub's OIDC, from its 'gateway' environment only (no stored keys)"
 }
 
+variable "github_subject_prefix" {
+  type        = string
+  default     = null
+  description = "The repository's OIDC subject prefix when it uses GitHub's immutable subjects, as `gh api repos/<owner>/<repo>/actions/oidc/customization/sub` shows it (sub_claim_prefix, e.g. repo:owner@123/repo@456). Null: repo:<github_repository>."
+  validation {
+    condition     = var.github_subject_prefix == null || can(regex("^repo:[^:]+$", var.github_subject_prefix))
+    error_message = "github_subject_prefix starts with repo: and holds no colon after it, e.g. repo:owner@123/repo@456"
+  }
+}
+
 variable "deletion_protection" {
   type    = bool
   default = true

@@ -1,6 +1,7 @@
 # The deploy role for the settings repository's workflows (github_repository): GitHub's OIDC, no stored keys, accepted
-# only from the repository's `gateway` environment (protect it with reviewers). It may push images, apply this platform
-# and run its tasks; like the build role, it is fenced to names that start with var.name.
+# only from the repository's `gateway` environment (protect it with reviewers). A repository with GitHub's immutable
+# subjects (owner and repository IDs in the token) names its prefix in github_subject_prefix. It may push images,
+# apply this platform and run its tasks; like the build role, it is fenced to names that start with var.name.
 data "aws_iam_openid_connect_provider" "github" {
   count = var.github_repository == null ? 0 : 1
   url   = "https://token.actions.githubusercontent.com"
@@ -22,7 +23,7 @@ data "aws_iam_policy_document" "deploy_trust" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repository}:environment:gateway"]
+      values   = ["${coalesce(var.github_subject_prefix, "repo:${var.github_repository}")}:environment:gateway"]
     }
   }
 }

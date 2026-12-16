@@ -69,7 +69,10 @@ Settings that change the platform: `platform.tfvars` (`PLATFORM_TFVARS`), for ex
          --client-id-list sts.amazonaws.com
 
 2. `github_repository = "<owner>/<repository>"` in `platform.tfvars`, then one `deploy.sh platform` from a laptop: it
-   makes the role `<name>-deploy`, which only that repository's `gateway` environment may take.
+   makes the role `<name>-deploy`, which only that repository's `gateway` environment may take. If
+   `gh api repos/<owner>/<repository>/actions/oidc/customization/sub` shows `"use_immutable_subject": true` (new
+   repositories), also set `github_subject_prefix` to its `sub_claim_prefix` (`repo:<owner>@<id>/<repository>@<id>`):
+   the token then names the owner and repository by ID, and the role must match it.
 3. In the repository: an environment named `gateway` (with required reviewers, and only the branches that deploy),
    the secret `AWS_DEPLOY_ROLE` (the role's ARN, output `deploy_role`) and the variables `SETTINGS_DIR`,
    `PLATFORM_TFVARS`, `AWS_REGION`.

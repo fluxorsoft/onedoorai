@@ -157,6 +157,22 @@ run "a_deploy_role_from_the_gateway_environment_only" {
     condition     = length(aws_iam_role.deploy) == 1 && aws_iam_role.deploy[0].name == "onedoorai-deploy"
     error_message = "the deploy role"
   }
+  assert {
+    condition     = contains(flatten([for c in tolist(tolist(data.aws_iam_policy_document.deploy_trust[0].statement)[0].condition) : c.values]), "repo:example/onedoorai-settings:environment:gateway")
+    error_message = "the name form of the subject"
+  }
+}
+
+run "a_repository_with_immutable_subjects_names_its_prefix" {
+  command = plan
+  variables {
+    github_repository     = "example/onedoorai-settings"
+    github_subject_prefix = "repo:example@123/onedoorai-settings@456"
+  }
+  assert {
+    condition     = contains(flatten([for c in tolist(tolist(data.aws_iam_policy_document.deploy_trust[0].statement)[0].condition) : c.values]), "repo:example@123/onedoorai-settings@456:environment:gateway")
+    error_message = "the immutable subject only"
+  }
 }
 
 run "a_draft_guardrail_is_refused" {
