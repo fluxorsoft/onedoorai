@@ -9,9 +9,11 @@ variable "certificate_arn" {
   description = "Your own ACM certificate for door.<domain>; none: the platform's own CA makes one"
 }
 
+# P-256: ACM imports ECDSA keys on P-256 and P-384 only (the tls provider's default curve, P-224, is refused: live test 1)
 resource "tls_private_key" "ca" {
-  count     = var.certificate_arn == null ? 1 : 0
-  algorithm = "ECDSA"
+  count       = var.certificate_arn == null ? 1 : 0
+  algorithm   = "ECDSA"
+  ecdsa_curve = "P256"
 }
 
 resource "tls_self_signed_cert" "ca" {
@@ -27,8 +29,9 @@ resource "tls_self_signed_cert" "ca" {
 }
 
 resource "tls_private_key" "door" {
-  count     = var.certificate_arn == null ? 1 : 0
-  algorithm = "ECDSA"
+  count       = var.certificate_arn == null ? 1 : 0
+  algorithm   = "ECDSA"
+  ecdsa_curve = "P256"
 }
 
 resource "tls_cert_request" "door" {

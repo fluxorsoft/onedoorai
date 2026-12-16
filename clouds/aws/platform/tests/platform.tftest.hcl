@@ -57,6 +57,10 @@ run "the_defaults" {
     error_message = "the door is internal and HTTPS only"
   }
   assert {
+    condition     = tls_private_key.door[0].ecdsa_curve == "P256" && tls_private_key.ca[0].ecdsa_curve == "P256"
+    error_message = "ACM imports ECDSA keys on P-256 or P-384 only"
+  }
+  assert {
     condition     = length(aws_subnet.private) == 2 && alltrue([for e in aws_vpc_endpoint.interface : e.private_dns_enabled])
     error_message = "two private subnets; endpoints with private DNS"
   }
