@@ -25,7 +25,7 @@ jobs:
     secrets: inherit
   # the AWS edition (repository variable ONEDOORAI_CLOUD = aws): plan, or apply and settings (images, platform, tasks:
   # the settings are baked into the runner image), or destroy. In the gateway environment: the secret AWS_DEPLOY_ROLE,
-  # the variables AWS_REGION and PLATFORM_TFVARS (settings/platform.aws.tfvars.json); see examples/aws.
+  # the variables AWS_REGION and PLATFORM_TFVARS (settings/platform.aws.json); see examples/aws.
   gateway-aws:
     if: vars.ONEDOORAI_CLOUD == 'aws'
     uses: fluxorsoft/onedoorai/.github/workflows/deploy-aws.yml@v1.1.7
