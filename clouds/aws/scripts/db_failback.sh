@@ -2,7 +2,7 @@
 # After db_failover.sh, when the first region is well again: copies both databases from the promoted copy back into the
 # first region's database (the runner's MODE=dbcopy, inside the VPC), points db.<domain> at it, restarts the doors, and
 # deletes the promoted copy. The next deploy.sh platform makes a new copy. Writes between the copy and the restart are
-# lost: a few seconds of spend.
+# lost (~30 s of spend), and in a drill so are the first database's writes during the promotion (see the README).
 #   terraform -chdir=clouds/aws/platform output -json db_failover | clouds/aws/scripts/db_failback.sh
 set -euo pipefail
 in="$(cat)"

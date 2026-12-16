@@ -104,7 +104,11 @@ first), VPC endpoints, internal load balancer, Redis and door tasks, and:
   `db.<domain>` at it and restarts the doors in both regions; `scripts/db_failback.sh` later copies both databases back
   (the runner's `MODE=dbcopy`), points the name back, restarts the doors and deletes the promoted copy; the next deploy
   makes a new one. In between, `deploy.sh` refuses plan, platform, tasks and upgrade. Keep the output
-  (`terraform output -json db_failover`) somewhere you can reach when the first region is down.
+  (`terraform output -json db_failover`) somewhere you can reach when the first region is down. Measured live under
+  steady load: failover 5 minutes, failback 4, **no failed call** in either. What is lost: in a real outage, the
+  seconds of spend not yet copied. In a **drill** (the first database still up), the first database keeps taking
+  writes during the promotion (about 5 minutes) and the failback replaces it with the copy, so that spend is lost, as
+  is spend written to the copy in the ~30 seconds between the failback's dump and the restart.
 - **Limits per region:** each region has its own Redis, so a team's per-minute limits are counted per region, as on
   Google Cloud. Budgets are in the database and shared.
 - **Another region:** the door's secrets and each team's app key are copied there (Secrets Manager replicas, so an app

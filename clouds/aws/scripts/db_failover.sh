@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Makes the database's copy in the second region the database: promotes it, points db.<domain> at it, and restarts the
 # doors in both regions so every connection is new. Writes not yet copied can be lost (the copy is asynchronous): a few
-# seconds of spend. Afterwards deploy.sh refuses plan, platform and tasks until db_failback.sh has run.
+# seconds of spend; in a drill with the first database still up, its writes during the promotion too (see the README).
+# Afterwards deploy.sh refuses plan, platform and tasks until db_failback.sh has run.
 #   terraform -chdir=clouds/aws/platform output -json db_failover | clouds/aws/scripts/db_failover.sh
 # Keep that output somewhere before you need it: when the first region is down, the state bucket may be too.
 set -euo pipefail

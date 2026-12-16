@@ -40,7 +40,11 @@ if [ "${MODE:-plan}" = dbcopy ]; then
   for db in litellm usage; do
     from="$(printf '%s' "$base" | sed "s#@[^:/]*#@${DBCOPY_FROM}#")/$db?sslmode=require"
     to="$(printf '%s' "$base" | sed "s#@[^:/]*#@${DBCOPY_TO}#")/$db?sslmode=require"
-    pg_dump --clean --if-exists --no-owner "$from" | psql -v ON_ERROR_STOP=1 -q "$to" > /dev/null || fail "the copy of $db"
+    # to a file first (sh has no pipefail: a failed dump must not pass for an empty one); pg_dump 17 writes
+    # SET transaction_timeout, which a PostgreSQL 16 server refuses (found live): that one line is dropped
+    pg_dump --clean --if-exists --no-owner -f "/tmp/$db.sql" "$from" || fail "the dump of $db"
+    sed '/^SET transaction_timeout = /d' "/tmp/$db.sql" | psql -v ON_ERROR_STOP=1 -q "$to" > /dev/null || fail "the copy of $db"
+    rm -f "/tmp/$db.sql"
     echo "{\"severity\":\"INFO\",\"message\":\"database copied\",\"database\":\"$db\"}"
   done
   exit 0
