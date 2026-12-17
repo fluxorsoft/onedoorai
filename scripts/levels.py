@@ -34,7 +34,8 @@ Carried forward (founder decision, 1.1.8): `carry --to 1.1.8` adds, for each ada
 for the Google adapters; `--from` limits it to one release), a record {"release": "1.1.8", "result": "pass",
 "carried_from": "<that release>", "source_sha256": ...}. It counts as a
 pass for 1.1.8 only while the source still has that hash: change the adapter and `check` fails until a new live pass.
-Tables and the dashboard still show the last real live pass (1.1.7), never a carried one.
+Tables and the dashboard show the level and the release it is for (1.1.8); the dates, runs and `against` of the real live
+passes stay in the level files.
 
 `check --release` also fails when an adapter that the release relies on is not Certified for it (MUST_BE_CERTIFIED):
 from 1.1.6 the open edition lets agents in by OIDC (D1), so identity/oidc must have that release's live pass.
@@ -160,13 +161,13 @@ def check(release=None, root=ROOT):
 
 def table(root=ROOT):
     """The Markdown table of every adapter's level, from its level file only."""
-    rows = ["| Kind | Adapter | Level | Last live pass |", "|---|---|---|---|"]
+    rows = ["| Kind | Adapter | Level | Release |", "|---|---|---|---|"]
     order = {k: i for i, k in enumerate(KINDS)}
     for p in sorted(files(root), key=lambda p: (order.get(p.parent.parent.name, 99), p.parent.name)):
         v = read(p)
-        passes = live(v.get("records") or [])
-        last = (f"{passes[-1].get('release')} ({passes[-1].get('date')}" + (f", against {passes[-1]['against']}" if passes[-1].get("against") else "")
-                + ")") if passes else "none"
+        # the release the level is for (a live or carried pass); the dates, runs and `against` stay in the level file
+        passes = [r for r in v.get("records") or [] if r.get("result") == "pass"]
+        last = passes[-1].get("release") if passes else "none"
         rows.append(f"| {p.parent.parent.name} | `{p.parent.name}` | {str(v.get('level', '')).capitalize()} | {last} |")
     return "\n".join(rows)
 

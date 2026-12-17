@@ -61,7 +61,7 @@ class LevelsTest(unittest.TestCase):
         self.assertEqual([p.parent.name for p in done], ["model-armor"])
         self.assertEqual(self.level()["level"], "certified")
         self.assertEqual(levels.check("1.1.4", root=self.root), [])
-        self.assertIn("1.1.3 (2026-12-15)", levels.table(self.root))       # the table shows the real live pass
+        self.assertIn("| guardrail | `model-armor` | Certified | 1.1.4 |", levels.table(self.root))  # level and release
         src.write_bytes(same + b"# changed" + bytes([10]))                  # the adapter changes after it was carried
         problems = levels.check("1.1.4", root=self.root)
         self.assertTrue(any("changed after it was carried forward" in p for p in problems))
@@ -117,7 +117,7 @@ class LevelsTest(unittest.TestCase):
         self.assertIn("README.md", levels.check(root=self.root)[0])  # a new record: the table must be written again
         readme.write_text(levels.readme_with_table(readme.read_text(encoding="utf-8"), self.root), encoding="utf-8")
         self.assertEqual(levels.check(root=self.root), [])
-        self.assertIn("| guardrail | `model-armor` | Certified | 1.1.3 (2026-12-15) |", readme.read_text(encoding="utf-8"))
+        self.assertIn("| guardrail | `model-armor` | Certified | 1.1.3 |", readme.read_text(encoding="utf-8"))
 
     def test_a_hand_written_certified_is_caught(self):
         path = self.root / "adapters" / "guardrail" / "model-armor" / "level.yaml"
@@ -155,11 +155,11 @@ class LevelsTest(unittest.TestCase):
             with self.subTest(name), self.assertRaises(ValueError):
                 levels.record(self.results116(kind=kind, name=name, against=""), root=self.root)
 
-    def test_oidc_passed_against_keycloak_is_certified_and_the_table_says_against_what(self):
+    def test_oidc_passed_against_keycloak_is_certified_and_its_record_says_against_what(self):
         levels.record(self.results116(), root=self.root)
         self.assertEqual(self.oidc()["level"], "certified")
         self.assertEqual(self.oidc()["records"][-1]["against"], "keycloak-26.4")
-        self.assertIn("| identity | `oidc` | Certified | 1.1.6 (2026-12-20, against keycloak-26.4) |", levels.table(self.root))
+        self.assertIn("| identity | `oidc` | Certified | 1.1.6 |", levels.table(self.root))  # `against` stays in the record
 
     def test_release_1_1_6_needs_oidc_certified(self):
         problems = levels.check("v1.1.6", root=self.root)
