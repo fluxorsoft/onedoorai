@@ -86,6 +86,7 @@ class PretendSecretsManager:
 
     def __init__(self):
         self.secrets = {}  # name: [{"id", "value", "stages"}]
+        self.kms = {}  # name: KmsKeyId given at creation
         self.n = 0
 
     def __call__(self, method, url, body, headers):
@@ -99,6 +100,7 @@ class PretendSecretsManager:
         if action == "CreateSecret":
             self.n += 1
             self.secrets[q["Name"]] = [{"id": f"v{self.n}", "value": q["SecretString"], "stages": ["AWSCURRENT"]}]
+            self.kms[q["Name"]] = q.get("KmsKeyId")
             return 200, json.dumps({"VersionId": f"v{self.n}"}).encode()
         versions = self.secrets.get(q["SecretId"])
         if versions is None:
@@ -142,6 +144,13 @@ class SecretsManagerTest(unittest.TestCase):
         second = self.store.write("support", "sk-two")
         self.assertNotEqual(first, second)
         self.assertEqual(self.store.read("support", "llm-gateway-key"), "sk-two")
+
+    def test_a_new_secret_uses_your_own_key_when_one_is_set(self):
+        self.store.write("support", "sk-one")
+        self.assertIsNone(self.aws.kms["onedoorai/support/llm-gateway-key"])
+        own = AwsSecretsManager(http=Recorder(self.aws), environ={**STATIC, "KEY_STORE_KMS_KEY": "arn:aws:kms:eu-north-1:111122223333:key/k"})
+        own.write("agents", "{}", secret="map")
+        self.assertEqual(self.aws.kms["onedoorai/agents/map"], "arn:aws:kms:eu-north-1:111122223333:key/k")
 
     def test_a_deleted_key_loses_its_labels(self):
         self.store.write("support", "sk-one")

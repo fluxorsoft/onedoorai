@@ -179,6 +179,7 @@ locals {
     { name = "REDIS_SSL", value = "True" },
     { name = "KEY_STORE", value = "aws-secrets-manager" },
     { name = "KEY_STORE_PREFIX", value = var.name },
+    { name = "KEY_STORE_KMS_KEY", value = local.kms == null ? "" : local.kms }, # secrets a job makes (agents' map, issuer keys)
   ]
   litellm_secrets = [
     { name = "DATABASE_URL", valueFrom = local.secret_arn["database-url"] },

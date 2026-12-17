@@ -140,6 +140,7 @@ resource "aws_ecs_task_definition" "keydesk" {
       { name = "KEYDESK_MEMBERS", value = jsonencode(local.desk_members) },
       { name = "KEY_STORE", value = "aws-secrets-manager" },
       { name = "KEY_STORE_PREFIX", value = var.name },
+      { name = "KEY_STORE_KMS_KEY", value = local.kms == null ? "" : local.kms },
       { name = "AUDIT_STORE", value = "s3" },
       { name = "AUDIT_BUCKET", value = var.eval_gate ? aws_s3_bucket.records["evidence"].bucket : "" },
     ]

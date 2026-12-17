@@ -8,7 +8,8 @@ the runner's task role; no key file, no laptop credentials).
 
 - write() adds a version (PutSecretValue, which moves AWSCURRENT to it and AWSPREVIOUS to the old one). A secret that does
   not exist yet is created (CreateSecret, tagged onedoorai=key): the AWS team module creates the team's secrets with their
-  resource policy first, so this happens only for secrets that module does not know.
+  resource policy first, so this happens only for secrets that module does not know (the agents' map, an issuer's
+  keys). With your own KMS key (KEY_STORE_KMS_KEY) such a secret is made with it, like the ones Terraform makes.
 - read() gives the AWSCURRENT value, or None when there is none (or when the secret holds the retired marker below).
 - retire() makes each version whose value is a deleted key (LiteLLM keeps a key as its SHA-256, so `gone` is those
   hashes) unreadable to the apps: its staging labels are removed, and the app roles may read only AWSCURRENT (the IAM
@@ -16,7 +17,8 @@ the runner's task role; no key file, no laptop credentials).
   deleted and not replaced) is first covered by the retired marker as a new current version. Secrets Manager keeps a
   version without labels for a while before removing it; the key is already deleted in LiteLLM, so it opens nothing.
 
-Settings: `prefix` (KEY_STORE_PREFIX, default onedoorai), `region` (AWS_REGION).
+Settings: `prefix` (KEY_STORE_PREFIX, default onedoorai), `region` (AWS_REGION), `kms_key` (KEY_STORE_KMS_KEY: the
+key a new secret is made with; empty: AWS's own key).
 """
 import hashlib
 import os
@@ -39,13 +41,14 @@ class AwsSecretsManager:
     name = "aws-secrets-manager"
     cloud = "aws"  # the cloud it belongs to (shown by the dashboard)
 
-    def __init__(self, prefix=None, region=None, credentials=None, http=None, environ=None):
+    def __init__(self, prefix=None, region=None, credentials=None, http=None, environ=None, kms_key=None):
         env = os.environ if environ is None else environ
         self.prefix = (prefix or env.get("KEY_STORE_PREFIX") or "onedoorai").strip("/")
         _part(self.prefix, "prefix")
         self.region = region or env.get("AWS_REGION") or env.get("AWS_DEFAULT_REGION")
         if not self.region:
             raise ValueError("the AWS region is needed (region, or AWS_REGION)")
+        self.kms_key = kms_key or env.get("KEY_STORE_KMS_KEY") or None
         self._creds = credentials or CredentialSource(environ=env, http=http)
         self._http = http
         self._env = env
@@ -65,8 +68,10 @@ class AwsSecretsManager:
         except AwsError as e:
             if e.kind != "ResourceNotFoundException":
                 raise
-        made = self._call("CreateSecret", {"Name": sid, "SecretString": value, "ClientRequestToken": token,
-                                           "Tags": [{"Key": "onedoorai", "Value": "key"}]})
+        new = {"Name": sid, "SecretString": value, "ClientRequestToken": token, "Tags": [{"Key": "onedoorai", "Value": "key"}]}
+        if self.kms_key:
+            new["KmsKeyId"] = self.kms_key
+        made = self._call("CreateSecret", new)
         return made["VersionId"]
 
     def read(self, where, secret):
