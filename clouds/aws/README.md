@@ -240,8 +240,10 @@ whoever can run it can change the platform.
 ## Tear down
 
 `clouds/aws/scripts/deploy.sh destroy` (with `deletion_protection = false` applied first). Then check that nothing is
-left: no ECS cluster, load balancer, database, Redis, endpoints or secrets named `<name>`. The state bucket and image
-repositories (bootstrap) are deleted by hand when the account is done.
+left: no ECS cluster, load balancer, database, Redis, endpoints or secrets named `<name>`. Destroy also deletes the
+secrets the door makes while it runs (`<name>/agents/...` and `<name>/jwks/...`, in both regions), which Terraform does
+not know about. Running destroy again on an empty platform is safe. The state bucket and image repositories (bootstrap)
+are deleted by hand when the account is done.
 
 The records' buckets (`<name>-evidence-<account>`, `<name>-audit-<account>`) are not destroyed: their objects are locked
 for `evidence_retention_days`. `destroy` takes them out of Terraform's state first, so they keep their policy, public

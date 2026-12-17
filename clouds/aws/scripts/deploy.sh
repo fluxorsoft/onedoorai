@@ -175,8 +175,20 @@ destroy() {
     $TF state rm $kept >/dev/null
     say "\"step\": \"records\", \"kept\": \"$(echo $kept | grep -oE 'aws_s3_bucket\.records\[[^]]*\]' | tr -d '"' | tr '\n' ' ')\""
   fi
+  local r2
+  r2=$( (second_door 2>/dev/null || true) | cut -d' ' -f1) # none once the platform is gone (a second destroy)
   # shellcheck disable=SC2046
   $TF destroy -input=false -no-color -auto-approve $(vars)
+  # the secrets the jobs make at run time, which Terraform does not know: the agents' map (it holds the agents' keys) and
+  # each issuer's keys (found live: they outlived a destroy). Deleted at once, without the recovery window.
+  local region id
+  for region in $(printf '%s\n' "$REGION" "$r2" | sort -u); do
+    [ -n "$region" ] || continue
+    for id in $(aws secretsmanager list-secrets --region "$region" --query "SecretList[?starts_with(Name, '$NAME/agents/') || starts_with(Name, '$NAME/jwks/')].Name" --output text); do
+      aws secretsmanager delete-secret --region "$region" --secret-id "$id" --force-delete-without-recovery >/dev/null
+      say "\"step\": \"run-time secret deleted\", \"secret\": \"$id\", \"region\": \"$region\""
+    done
+  done
   say "\"step\": \"destroy\""
 }
 
