@@ -369,6 +369,19 @@ def run(wanted, admin, write=write_secret, apply=False, say=print, agents_secret
     project, secret = (agents_secret or "/").split("/", 1)
     agent_map = json.loads(read(project, secret) or "{}") if agents_secret and apply else {}
     map_changed = False
+    if agents_secret and apply:
+        # an agent whose key exists but whose identity is not in the map (the map was lost or never written): LiteLLM
+        # keeps only the key's hash, so the map cannot be rebuilt from it. The key is replaced; the agent gets a new one
+        # and its map entry below (found live, AWS: a map secret deleted by hand left the agent locked out for good).
+        for team, w in sorted(wanted.items()):
+            for g in w.get("agents") or []:
+                alias = f"{team}~{g['name']}"
+                if alias in existing.get(team, {}) and g["identity"] not in agent_map:
+                    admin.delete(alias)
+                    del existing[team][alias]
+                    say(json.dumps({"message": "keys", "team": team, "alias": alias, "action": "replace",
+                                    "why": "not in the agents' map"}), flush=True)
+                    changes += 1
     gone = {}  # (project, secret) -> hashes of the keys deleted from it
     ids = admin.servers() if any(w.get("servers") for w in wanted.values()) else {}
     for team, w in sorted(wanted.items()):  # each team's tool servers, every time (it is cheap and keeps LiteLLM in step)
