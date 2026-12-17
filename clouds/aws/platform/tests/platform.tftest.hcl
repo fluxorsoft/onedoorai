@@ -256,6 +256,18 @@ run "a_repository_with_immutable_subjects_names_its_prefix" {
   }
 }
 
+run "without_environments_the_role_accepts_the_main_branch_only" {
+  command = plan
+  variables {
+    github_repository  = "example/onedoorai-settings"
+    github_environment = ""
+  }
+  assert {
+    condition     = flatten([for c in tolist(tolist(data.aws_iam_policy_document.deploy_trust[0].statement)[0].condition) : c.values if c.variable == "token.actions.githubusercontent.com:sub"]) == ["repo:example/onedoorai-settings:ref:refs/heads/main"]
+    error_message = "the main branch only, no environment"
+  }
+}
+
 run "a_draft_guardrail_is_refused" {
   command = plan
   variables {

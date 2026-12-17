@@ -1,6 +1,9 @@
 # The AWS edition's deploy, for a settings repository (onboarding) to call, or to run by hand. GitHub's OIDC token is
 # exchanged for the platform's deploy role (clouds/aws/platform, github_repository): no stored keys. The job runs in
-# the `gateway` environment, the only one the role accepts; protect it with reviewers.
+# the `gateway` environment, the only one the role accepts; protect it with reviewers. Where the GitHub plan has no
+# environments (private repositories on GitHub Free), a caller passes environment "" and the platform sets
+# github_environment = "": the role then accepts only the main branch, and the secret and variables below are the
+# repository's own.
 #
 # In the `gateway` environment: the secret AWS_DEPLOY_ROLE (the role's ARN; a secret, so the logs never show it), and
 # the variables AWS_REGION (eu-north-1), ONEDOORAI_NAME (onedoorai), SETTINGS_DIR (the settings folder) and
@@ -29,6 +32,10 @@ on:
       gateway_repository:
         type: string
         default: fluxorsoft/onedoorai
+      environment:
+        type: string
+        default: gateway
+        description: "The caller's environment (reviewers, and the only place keyless sign-in works). Empty where the plan has none (private repositories on GitHub Free): then sign-in works only from main"
 
 permissions:
   contents: read
@@ -41,7 +48,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment: gateway
+    environment: ${{ (inputs.version && format('{0}', inputs.environment)) || (!inputs.version && 'gateway') || '' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

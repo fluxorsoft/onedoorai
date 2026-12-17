@@ -17,10 +17,10 @@ permissions:
 jobs:
   gateway:
     if: vars.ONEDOORAI_CLOUD != 'aws'
-    uses: fluxorsoft/onedoorai/.github/workflows/deploy.yml@v1.1.7
+    uses: fluxorsoft/onedoorai/.github/workflows/deploy.yml@v1.1.8
     with:
       action: ${{ inputs.action || 'settings' }}
-      version: v1.1.7
+      version: v1.1.8
       environment: gateway # its reviewers approve every deploy; "" where your GitHub plan has none (see README)
     secrets: inherit
   # the AWS edition (repository variable ONEDOORAI_CLOUD = aws): plan, or apply and settings (images, platform, tasks:
@@ -28,8 +28,9 @@ jobs:
   # the variables AWS_REGION and PLATFORM_TFVARS (settings/platform.aws.json); see examples/aws.
   gateway-aws:
     if: vars.ONEDOORAI_CLOUD == 'aws'
-    uses: fluxorsoft/onedoorai/.github/workflows/deploy-aws.yml@v1.1.7
+    uses: fluxorsoft/onedoorai/.github/workflows/deploy-aws.yml@v1.1.8
     with:
       what: ${{ (inputs.action == 'plan' && 'plan') || (inputs.action == 'destroy' && 'destroy') || 'all' }}
-      version: v1.1.7
+      version: v1.1.8
+      environment: gateway # "" where your GitHub plan has none: then github_environment = "" (main branch only)
     secrets: inherit

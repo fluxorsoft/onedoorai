@@ -229,6 +229,9 @@ and are refused (403); narrow it to named people by assigning the app at the pro
 3. In the repository: an environment named `gateway` (with required reviewers, and only the branches that deploy),
    the secret `AWS_DEPLOY_ROLE` (the role's ARN, output `deploy_role`) and the variables `SETTINGS_DIR`,
    `PLATFORM_TFVARS`, `AWS_REGION`.
+   Where your GitHub plan has no environments (private repositories on GitHub Free): set `github_environment = ""`
+   instead, so the role accepts only the repository's main branch (as the Google Cloud edition does), put the secret
+   and variables on the repository itself, and pass `environment: ""` from your `deploy.yml`.
 4. Run `deploy-aws`. The logs mask the account number. Tear down from a laptop: a destroy run by the deploy role
    would delete that role partway through.
 

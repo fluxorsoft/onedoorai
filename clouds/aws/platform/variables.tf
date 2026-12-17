@@ -199,6 +199,12 @@ variable "github_repository" {
   description = "owner/repo of the settings repository: a deploy role it may assume by GitHub's OIDC, from its 'gateway' environment only (no stored keys)"
 }
 
+variable "github_environment" {
+  type        = string
+  default     = "gateway"
+  description = "The settings repository's environment the deploy role accepts. Empty where the GitHub plan has none (private repositories on GitHub Free): then the main branch only, as on Google Cloud"
+}
+
 variable "github_subject_prefix" {
   type        = string
   default     = null
