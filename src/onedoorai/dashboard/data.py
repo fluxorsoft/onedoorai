@@ -710,7 +710,7 @@ class Data:
             except Exception:
                 value = {}
             records = value.get("records") or []
-            passes = [r for r in records if r.get("result") == "pass"]
+            passes = [r for r in records if r.get("result") == "pass" and not r.get("carried_from")]  # real live passes
             rows.append({"kind": f.parent.parent.name, "name": f.parent.name, "level": value.get("level") or "community",
                          "cloud": cloud_of(f.parent.parent.name, f.parent.name) if f.parent.parent.name in KINDS else None,
                          "last_pass": passes[-1] if passes else None, "records": records})

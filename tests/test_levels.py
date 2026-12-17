@@ -53,6 +53,27 @@ class LevelsTest(unittest.TestCase):
         self.assertEqual(levels.check("1.1.3", root=self.root), [])
         self.assertTrue(levels.check("1.1.4", root=self.root))  # the next release has no live pass yet: not Certified
 
+    def test_an_unchanged_adapter_is_carried_forward_and_a_changed_one_is_not(self):
+        levels.record(self.results(), root=self.root)                        # model-armor: a live pass for 1.1.3
+        src = levels.source(self.root / "adapters" / "guardrail" / "model-armor" / "level.yaml", self.root)
+        same = src.read_bytes()
+        done, kept = levels.carry("1.1.3", "1.1.4", root=self.root, show=lambda rel: same, today="2026-12-17")
+        self.assertEqual([p.parent.name for p in done], ["model-armor"])
+        self.assertEqual(self.level()["level"], "certified")
+        self.assertEqual(levels.check("1.1.4", root=self.root), [])
+        self.assertIn("1.1.3 (2026-12-15)", levels.table(self.root))       # the table shows the real live pass
+        src.write_bytes(same + b"# changed" + bytes([10]))                  # the adapter changes after it was carried
+        problems = levels.check("1.1.4", root=self.root)
+        self.assertTrue(any("changed after it was carried forward" in p for p in problems))
+        self.assertTrue(any("records show 'tested' for 1.1.4" in p for p in problems))
+
+    def test_an_adapter_changed_since_the_tag_is_not_carried(self):
+        levels.record(self.results(), root=self.root)
+        done, kept = levels.carry("1.1.3", "1.1.4", root=self.root, show=lambda rel: b"older code", today="2026-12-17")
+        self.assertEqual(done, [])
+        self.assertEqual([p.parent.name for p in kept], ["model-armor"])
+        self.assertTrue(levels.check("1.1.4", root=self.root))
+
     def test_a_failed_live_test_removes_the_mark_for_that_release(self):
         levels.record(self.results(), root=self.root)
         levels.record(self.results("fail"), root=self.root)

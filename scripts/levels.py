@@ -29,6 +29,12 @@ as before). identity/oidc and model_provider/vllm entries say `against` (the pro
 against, for example keycloak-26.4 or vllm-0.34.0-cpu): refused without it. `against` and `edition` are kept in the
 record, and the table shows `against`.
 
+Carried forward (founder decision, 1.1.8): `carry --from 1.1.7 --to 1.1.8` adds, for each adapter with a live pass in
+1.1.7 and none in 1.1.8 whose source (src/onedoorai/adapters/<kind>/<name>.py) is byte for byte the one at the v1.1.7
+tag, a record {"release": "1.1.8", "result": "pass", "carried_from": "1.1.7", "source_sha256": ...}. It counts as a
+pass for 1.1.8 only while the source still has that hash: change the adapter and `check` fails until a new live pass.
+Tables and the dashboard still show the last real live pass (1.1.7), never a carried one.
+
 `check --release` also fails when an adapter that the release relies on is not Certified for it (MUST_BE_CERTIFIED):
 from 1.1.6 the open edition lets agents in by OIDC (D1), so identity/oidc must have that release's live pass.
 """
@@ -56,6 +62,29 @@ def version(release):
 
 def files(root=ROOT):
     return sorted((root / "adapters").glob("*/*/level.yaml"))
+
+
+def source(path, root=ROOT):
+    """The adapter's source file for its level file adapters/<kind>/<name>/level.yaml."""
+    return root / "src" / "onedoorai" / "adapters" / path.parent.parent.name / (path.parent.name.replace("-", "_") + ".py")
+
+
+def digest(data):
+    import hashlib
+
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()  # the same on every checkout (CRLF or LF)
+
+
+def live(records):
+    """The real live passes: carried records left out (what the tables show as the last live pass)."""
+    return [r for r in records if r.get("result") == "pass" and not r.get("carried_from")]
+
+
+def valid(records, path, root=ROOT):
+    """The records with each carried one kept only while the adapter's source still has the hash it was carried with."""
+    src = source(path, root)
+    now = digest(src.read_bytes()) if src.exists() else None
+    return [r for r in records if not r.get("carried_from") or r.get("source_sha256") == now]
 
 
 def read(path):
@@ -104,7 +133,10 @@ def check(release=None, root=ROOT):
                 problems.append(f"adapters/{kind}/{name}/level.yaml is missing")
     for p in files(root):
         v = read(p)
-        records = v.get("records") or []
+        records = valid(v.get("records") or [], p, root)
+        stale = len(v.get("records") or []) - len(records)
+        if stale:
+            problems.append(f"{p.relative_to(root).as_posix()}: its code changed after it was carried forward; it needs a new live pass")
         for_release = release or (records[-1].get("release") if records else None)
         want = level(records, for_release)
         if v.get("level") != want:
@@ -131,7 +163,7 @@ def table(root=ROOT):
     order = {k: i for i, k in enumerate(KINDS)}
     for p in sorted(files(root), key=lambda p: (order.get(p.parent.parent.name, 99), p.parent.name)):
         v = read(p)
-        passes = [r for r in v.get("records") or [] if r.get("result") == "pass"]
+        passes = live(v.get("records") or [])
         last = (f"{passes[-1].get('release')} ({passes[-1].get('date')}" + (f", against {passes[-1]['against']}" if passes[-1].get("against") else "")
                 + ")") if passes else "none"
         rows.append(f"| {p.parent.parent.name} | `{p.parent.name}` | {str(v.get('level', '')).capitalize()} | {last} |")
@@ -181,6 +213,37 @@ def record(results, root=ROOT):
     return done
 
 
+def carry(frm, to, root=ROOT, show=None, today=None):
+    """Carries 1.1.7's live passes to 1.1.8 for adapters whose source is unchanged since the v<frm> tag (git show)."""
+    import datetime
+    import subprocess
+
+    if show is None:
+        def show(rel):
+            out = subprocess.run(["git", "-C", str(root), "show", f"v{frm}:{rel}"], capture_output=True)
+            return out.stdout if out.returncode == 0 else None
+    today = today or datetime.date.today().isoformat()
+    done, kept = [], []
+    for p in files(root):
+        v = read(p)
+        records = list(v.get("records") or [])
+        if not any(r.get("release") == frm for r in live(records)) or any(r.get("release") == frm and r.get("result") == "fail" for r in records):
+            continue
+        if any(r.get("release") == to and r.get("result") == "pass" for r in records):
+            continue  # a live (or carried) pass for the new release already
+        src = source(p, root)
+        then = show(src.relative_to(root).as_posix())
+        if then is None or not src.exists() or digest(then) != digest(src.read_bytes()):
+            kept.append(p)  # changed since frm: needs its own live pass
+            continue
+        last = [r for r in live(records) if r.get("release") == frm][-1]
+        records.append({"release": to, "date": today, "result": "pass", "test": last.get("test"), "carried_from": frm,
+                        "source_sha256": digest(src.read_bytes()), "run": f"carried forward from {frm}: adapter code unchanged"})
+        write(p, {"level": level(records, to), "records": records})
+        done.append(p)
+    return done, kept
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="levels.py")
     sub = p.add_subparsers(dest="command", required=True)
@@ -189,7 +252,17 @@ def main(argv=None):
     r = sub.add_parser("record")
     r.add_argument("--results", required=True)
     sub.add_parser("table")
+    k = sub.add_parser("carry")
+    k.add_argument("--from", dest="frm", required=True)
+    k.add_argument("--to", required=True)
     a = p.parse_args(argv)
+    if a.command == "carry":
+        done, kept = carry(a.frm, a.to)
+        for path in done:
+            print("carried", path.relative_to(ROOT).as_posix())
+        for path in kept:
+            print("changed since", a.frm + ", needs a live pass:", path.relative_to(ROOT).as_posix())
+        return 0
     if a.command == "table":
         readme = ROOT / "README.md"
         readme.write_bytes(readme_with_table(readme.read_text(encoding="utf-8")).encode("utf-8"))
