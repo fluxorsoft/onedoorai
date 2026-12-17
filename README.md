@@ -11,12 +11,15 @@ a location is down. Terraform builds it, GitHub Actions delivers it, and checks 
 It runs [LiteLLM](https://github.com/BerriAI/litellm) on Cloud Run. This project is not affiliated with BerriAI.
 Since 1.1.5 it also runs on one Linux VM with no Google Cloud project, from the same settings files: the
 [open edition](docs/OPEN-EDITION.md). Since 1.1.6 agents sign in with their own OIDC identity, and people get their own
-key from the key desk by signing in.
+key from the key desk by signing in. Since 1.1.8 it also runs on AWS, with Amazon Bedrock, from the same settings files:
+the [AWS edition](clouds/aws/README.md).
 
 ![Architecture](docs/images/1-architecture.png)
 
 - [What you get](#what-you-get)
 - [Adapters and their levels](#adapters-and-their-levels)
+- [New in 1.1.8: the AWS edition](#new-in-118-the-aws-edition)
+- [New in 1.1.7: fixes from running the open edition end to end](#new-in-117-fixes-from-running-the-open-edition-end-to-end)
 - [New in 1.1.6: agents and people by OIDC](#new-in-116-agents-and-people-by-oidc)
 - [How OneDoorAI is released, and how your repository deploys it](#how-onedoorai-is-released-and-how-your-repository-deploys-it)
 - [New in 1.1.5: the open edition](#new-in-115-the-open-edition)
@@ -56,33 +59,96 @@ key from the key desk by signing in.
 
 ## Adapters and their levels
 
-Certified: a live pass against the real service for this release. Tested: a live pass for an earlier release only.
+Certified: a live pass against the real service for this release, or an earlier live pass with the adapter's code unchanged since (`scripts/levels.py carry`; changing the adapter needs a new one). The table shows the level and the release; the dates, runs and what each was tested against are in `adapters/<kind>/<name>/level.yaml`. Tested: a live pass for an earlier release, the code changed since.
 Community: documented and unit-tested against the provider's published behaviour, with no live guarantee
 (conformance tests with pretend services on every change). A pass says what it was tested against (for example
 `against keycloak-26.4`), and only that is claimed. The table is written by `scripts/levels.py table` from
 `adapters/<kind>/<name>/level.yaml`, and CI fails when it differs from them.
 
 <!-- adapter-levels:start -->
-| Kind | Adapter | Level | Last live pass |
+| Kind | Adapter | Level | Release |
 |---|---|---|---|
-| model_provider | `gemini` | Certified | 1.1.7 (2026-12-04) |
-| model_provider | `ollama` | Certified | 1.1.7 (2026-12-04) |
-| model_provider | `vertex` | Tested | 1.1.6 (2026-12-03) |
-| model_provider | `vllm` | Certified | 1.1.7 (2026-12-04, against vllm-0.34.0-cpu) |
-| guardrail | `classifier` | Certified | 1.1.7 (2026-12-04) |
-| guardrail | `model-armor` | Tested | 1.1.6 (2026-12-03) |
-| guardrail | `presidio` | Certified | 1.1.7 (2026-12-04) |
-| guardrail | `rules` | Certified | 1.1.7 (2026-12-04) |
-| identity | `google` | Tested | 1.1.6 (2026-12-03) |
-| identity | `oidc` | Certified | 1.1.7 (2026-12-04, against keycloak-26.4.7) |
-| cost_sink | `bigquery` | Tested | 1.1.6 (2026-12-03) |
-| cost_sink | `postgres` | Certified | 1.1.7 (2026-12-04) |
-| evidence_store | `files` | Certified | 1.1.7 (2026-12-04) |
-| evidence_store | `gcs` | Tested | 1.1.6 (2026-12-03) |
-| evidence_store | `s3` | Certified | 1.1.7 (2026-12-04) |
-| key_store | `files` | Certified | 1.1.7 (2026-12-04) |
+| model_provider | `bedrock` | Certified | 1.1.8 |
+| model_provider | `gemini` | Certified | 1.1.8 |
+| model_provider | `ollama` | Certified | 1.1.8 |
+| model_provider | `vertex` | Certified | 1.1.8 |
+| model_provider | `vllm` | Certified | 1.1.8 |
+| guardrail | `bedrock-guardrails` | Certified | 1.1.8 |
+| guardrail | `classifier` | Certified | 1.1.8 |
+| guardrail | `model-armor` | Certified | 1.1.8 |
+| guardrail | `presidio` | Certified | 1.1.8 |
+| guardrail | `rules` | Certified | 1.1.8 |
+| identity | `google` | Certified | 1.1.8 |
+| identity | `oidc` | Certified | 1.1.8 |
+| cost_sink | `bigquery` | Certified | 1.1.8 |
+| cost_sink | `postgres` | Certified | 1.1.8 |
+| evidence_store | `files` | Certified | 1.1.8 |
+| evidence_store | `gcs` | Certified | 1.1.8 |
+| evidence_store | `s3` | Certified | 1.1.8 |
+| key_store | `aws-secrets-manager` | Certified | 1.1.8 |
+| key_store | `files` | Certified | 1.1.8 |
 | key_store | `secret-manager` | Community | none |
 <!-- adapter-levels:end -->
+
+## New in 1.1.8: the AWS edition
+
+The same governed door on AWS, feature for feature with the Google Cloud edition: [clouds/aws/README.md](clouds/aws/README.md).
+Additions only: a Google Cloud or open-edition deployment upgraded to 1.1.8 with the same settings behaves as before.
+LiteLLM stays at 1.110.3.
+
+- **The door on ECS Fargate** behind an internal HTTPS load balancer, two copies in two zones, with no internet route
+  (VPC endpoints only). RDS PostgreSQL (a standby in a second zone with `db_multi_az`), ElastiCache Redis with TLS and
+  AUTH, team keys in Secrets Manager, write-once records in S3 with Object Lock, EventBridge Scheduler jobs (drift
+  check, budgets, admin record, price check, issuers' keys), CloudWatch alarms by e-mail. The eval gate, the guardrail
+  scorecard and the retirement re-test run from your repository's workflows, as on Google Cloud.
+- **Three AWS adapters, all Certified for 1.1.8:** `bedrock` (model provider; Amazon Nova through the EU inference
+  profiles was tested), `bedrock-guardrails` (guardrail, off by default) and `aws-secrets-manager` (key store; apps read
+  the current version only). PostgreSQL on RDS and S3 records use the existing `postgres` and `s3` adapters.
+- **Everything the Google Cloud edition has:** agents by OIDC, the key desk and the developers' door, keeping the words
+  (encrypted, deleted after the days you set, readable by named readers only), cost reports as PostgreSQL views
+  ([docs/reports](docs/reports)), per-team safety rules (one Bedrock guardrail per rule set), MCP tool servers and
+  provider tools, your own KMS keys everywhere (`kms_keys`), a data perimeter on the VPC endpoints (`data_perimeter`), the
+  read-only dashboard behind your own OIDC provider, and a second region with DNS failover and an upgrade lane
+  (`second_region`, `deploy.sh upgrade`).
+- **Deploy from GitHub with no stored keys:** the `deploy-aws` workflow signs in with GitHub's OIDC; the account number
+  is masked in the logs. The onboarding template has an AWS example.
+- **Bedrock Guardrails read the caller's words only.** On requests the guardrail sees the end user's and tools'
+  messages, not the app's own system prompt (Bedrock otherwise flags ordinary system prompts as prompt attacks). The
+  open guards still read everything. The eval gate's judge key gets its own guardrail without the prompt-attack filter,
+  because Inspect sends the grading instructions as the user's message; candidate and scorecard calls stay fully
+  guarded.
+- **Fixes on every edition:** the dashboard's runs API no longer answers 500 for a gate run with a NaN score; an agent
+  whose key exists but is missing from a lost agents' map gets a new key instead of being locked out; secrets the key
+  step makes use your own KMS key when one is set.
+- **Adapter levels carry forward.** An adapter whose code has not changed since its last live pass keeps its
+  certification for the next release (`scripts/levels.py carry`); a changed adapter needs a new live pass, and the
+  check in CI fails until it has one. All adapters are Certified for 1.1.8 except `secret-manager` (Google Secret
+  Manager key store), which has no live pass yet.
+
+**Tested live for 1.1.8** (AWS, EU (Stockholm), 16 and 17 December 2026; four runs, each torn down after): the app
+path (keys, Nova Micro and Lite, streaming, refusals 400/401/403, usage records with region and cost and no words);
+Bedrock Guardrails on questions and answers; the eval gate with write-once evidence, the guardrail scorecard and the
+retirement re-test (all scores 1.0, no false refusals); the admin record chain; key rotation with no gap; the
+`deploy-aws` workflow end to end; the dashboard behind an OIDC provider (8 of 8 sign-in checks); agents, the key desk
+and the developers' door (12 of 12); a team stopped at its budget and the 80% alert by e-mail; the door failing over to
+the second stack and back; the database failing over and back (971 calls, none lost); the upgrade lane with a good
+image and with a broken one (the first door kept serving); `live/run.py` for the AWS adapters
+([live/results/1.1.8-aws.json](live/results/1.1.8-aws.json)).
+
+**Failover takes about four minutes on AWS.** Measured: 3 min 50 s of refused calls under steady load between the last
+door copy stopping and the second stack answering; none on the way back (Google Cloud lost 1 call in 379). Route 53
+cannot reach private addresses, so it reads the load balancer's healthy-copies metric, which stops altogether when the
+last copy goes; Route 53 waits out its look-back window before failing over. Checking the load balancer's own targets
+would be faster, but would also move the door when only the admin, key desk or developers' door service is down, so it
+is not used ([clouds/aws/README.md](clouds/aws/README.md#a-second-region-with-failover-second_region)).
+
+**The second region was tested in one region.** The account used allows one AWS region, so the second stack ran beside
+the first in EU (Stockholm), in its own network. Failover, the database copy and the upgrade lane were proven; network
+delay between regions and copying secrets and images to another region were not.
+
+**LiteLLM 1.112.1 is still not in OneDoorAI.** The throughput regression that kept it out of 1.1.7
+([BerriAI/litellm#56532](https://github.com/BerriAI/litellm/issues/56532)) has no released fix yet; the tag `1.1.8-rc1`
+stays a source-only candidate and is not this release.
 
 ## New in 1.1.7: fixes from running the open edition end to end
 
@@ -1001,7 +1067,7 @@ and on-premises callers, embeddings with a real model, and the drift schedule (i
 They are signed. Verify with cosign 3 or newer:
 
 ```bash
-cosign verify ghcr.io/fluxorsoft/onedoorai/gateway:1.1.7 \
+cosign verify ghcr.io/fluxorsoft/onedoorai/gateway:1.1.8 \
   --certificate-identity-regexp '^https://github.com/fluxorsoft/onedoorai/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

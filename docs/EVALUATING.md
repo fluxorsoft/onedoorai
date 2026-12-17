@@ -2,7 +2,7 @@
 
 [Inspect](https://inspect.aisi.org.uk/) can run its evaluations through the gateway's apps' door, with a team's key, the
 same way an app calls it: the calls are checked by the request filter and the guardrail, counted against the key's budget
-and limits, and written to the usage record. This page gives the commands that work with OneDoorAI 1.1.7 and Inspect's
+and limits, and written to the usage record. This page gives the commands that work with OneDoorAI 1.1.8 and Inspect's
 built-in `litellm-proxy` provider (tested with `inspect_ai` 0.3.292 to 0.3.294). Inspect is a project of the UK AI Security
 Institute; OneDoorAI is not affiliated with it.
 

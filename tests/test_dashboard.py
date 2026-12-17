@@ -69,6 +69,14 @@ class PairBase:
         self.assertEqual(r.status_code, 200, f"{path}: {r.status_code} {r.text[:300]}")
         return r
 
+    def test_the_api_answers_nan_and_infinity_as_null(self):
+        # a gate run over one sample has a NaN stderr: JSON has no NaN, and /api/runs was a 500 (live test 3 on AWS)
+        from unittest import mock
+        odd = {"runs": [{"score": float("nan"), "stderr": float("inf"), "ok": 0.5, "nested": [float("-inf")]}]}
+        with mock.patch.object(self.data, "runs", return_value=odd):
+            r = self.get("/api/runs")
+        self.assertEqual(r.json(), {"runs": [{"score": None, "stderr": None, "ok": 0.5, "nested": [None]}]})
+
     def test_every_page_answers_with_security_headers(self):
         for path in PAGES:
             with self.subTest(path):

@@ -167,14 +167,32 @@ class KeysTest(unittest.TestCase):
         w["orders"]["agents"] = [{"name": "sorter", "identity": "sorter@p.iam.gserviceaccount.com", "daily_usd": 2},
                                  {"name": "paused", "identity": "paused@p.iam.gserviceaccount.com"},
                                  {"name": "runaway", "identity": "runaway@p.iam.gserviceaccount.com", "stopped": True}]
-        stored = {"gw/agents": json.dumps({"old@p.iam.gserviceaccount.com": {"key": "k", "team": "orders", "agent": "old"}})}
+        stored = {"gw/agents": json.dumps({"old@p.iam.gserviceaccount.com": {"key": "k", "team": "orders", "agent": "old"},
+                                           "paused@p.iam.gserviceaccount.com": {"key": "kp", "team": "orders", "agent": "paused"},
+                                           "runaway@p.iam.gserviceaccount.com": {"key": "kr", "team": "orders", "agent": "runaway"}})}
         out = io.StringIO()
         keys.run(w, a, apply=True, agents_secret="gw/agents", say=lambda s, flush=False: out.write(s + "\n"),
                  read=lambda p, s: stored.get(f"{p}/{s}"), write=lambda p, v, s="": stored.__setitem__(f"{p}/{s}", v) or "3")
         self.assertEqual(a.created, [("orders~sorter", "sorter@p.iam.gserviceaccount.com", 2)])
         self.assertEqual(a.deleted, ["orders~old"])
         self.assertEqual(sorted(a.blocked), [("t-p", False), ("t-r", True)])  # paused starts again, runaway stops
-        self.assertEqual(json.loads(stored["gw/agents"]), {"sorter@p.iam.gserviceaccount.com": {"key": "sk-agent-sorter", "team": "orders", "agent": "sorter", "calls_per_task": None}})
+        self.assertEqual(json.loads(stored["gw/agents"])["sorter@p.iam.gserviceaccount.com"], {"key": "sk-agent-sorter", "team": "orders", "agent": "sorter", "calls_per_task": None})
+        self.assertEqual(json.loads(stored["gw/agents"])["runaway@p.iam.gserviceaccount.com"]["stopped"], True)
+        self.assertNotIn("old@p.iam.gserviceaccount.com", json.loads(stored["gw/agents"]))
+        self.assertNotIn("sk-agent", out.getvalue())
+
+    def test_an_agent_missing_from_a_lost_map_gets_a_new_key(self):
+        a = FakeAdmin({"orders": {"orders~sorter": {"token": "t-s"}}})
+        w = wanted(orders=([], None))
+        w["orders"]["agents"] = [{"name": "sorter", "identity": "sorter@p.iam.gserviceaccount.com", "daily_usd": 2}]
+        stored = {}  # the map secret is gone
+        out = io.StringIO()
+        keys.run(w, a, apply=True, agents_secret="gw/agents", say=lambda s, flush=False: out.write(s + "\n"),
+                 read=lambda p, s: stored.get(f"{p}/{s}"), write=lambda p, v, s="": stored.__setitem__(f"{p}/{s}", v) or "3")
+        self.assertEqual(a.deleted, ["orders~sorter"])
+        self.assertEqual(a.created, [("orders~sorter", "sorter@p.iam.gserviceaccount.com", 2)])
+        self.assertEqual(json.loads(stored["gw/agents"])["sorter@p.iam.gserviceaccount.com"]["key"], "sk-agent-sorter")
+        self.assertIn('"action": "replace"', out.getvalue())
         self.assertNotIn("sk-agent", out.getvalue())
 
     def test_tool_servers_for_the_team_and_each_agent(self):

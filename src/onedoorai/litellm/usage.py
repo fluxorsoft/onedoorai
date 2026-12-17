@@ -144,8 +144,9 @@ ERROR_NAMES = {400: "BadRequestError", 401: "AuthenticationError", 403: "Permiss
                408: "Timeout", 422: "UnprocessableEntityError", 429: "RateLimitError", 500: "InternalServerError",
                502: "APIConnectionError", 503: "ServiceUnavailableError", 504: "Timeout"}
 # A refusal names the guardrail and what matched, at the end of its message: "... (modelarmor: sdp, pi_and_jailbreak)"
-# (the open edition's layers since 1.1.5: "(presidio: CREDIT_CARD)", "(rules: card_number)", "(classifier: prompt_injection)")
-NAMED = re.compile(r"\((modelarmor|rules|presidio|classifier): ([A-Za-z0-9_., -]+)\)")
+# (the open edition's layers since 1.1.5: "(presidio: CREDIT_CARD)", "(rules: card_number)", "(classifier: prompt_injection)";
+# the AWS edition's "(bedrock-guardrails: content.violence, pii.email)"). Every built-in guardrail adapter is named here.
+NAMED = re.compile(r"\((modelarmor|model-armor|rules|presidio|classifier|bedrock-guardrails): ([A-Za-z0-9_., -]+)\)")
 UNAVAILABLE = "guardrail_unavailable"  # the guardrail could not be asked (503): no filter matched
 
 
@@ -214,6 +215,7 @@ def record(kwargs, ok):
     meta, hidden = p.get("metadata") or {}, p.get("hidden_params") or {}
     base = str(p.get("api_base") or hidden.get("api_base") or "")
     where = re.search(r"/projects/([^/]+)/locations/([^/]+)/", base)
+    region = re.search(r"bedrock-runtime(?:-fips)?\.([a-z0-9-]+)\.amazonaws\.com", base)  # the AWS edition: Bedrock's region
     error = p.get("error_information") or {}
     # a tool call (MCP): LiteLLM 1.110 keeps it in the logging object's metadata
     tool = meta.get("mcp_tool_call_metadata") or p.get("mcp_tool_call_metadata") or kwargs.get("mcp_tool_call_metadata") or {}
@@ -237,7 +239,8 @@ def record(kwargs, ok):
         "name": p.get("model_group"),
         "model": p.get("model"),
         "project": where.group(1) if where else None,
-        "location": where.group(2) if where else info.get("location"),  # a vLLM row's residency label
+        # a vLLM row's residency label, or a Bedrock row's region (its model_info, else the address it called)
+        "location": where.group(2) if where else info.get("location") or (region.group(1) if region else None),
         "input_tokens": p.get("prompt_tokens"),
         "output_tokens": p.get("completion_tokens"),
         "cost_usd": p.get("response_cost"),

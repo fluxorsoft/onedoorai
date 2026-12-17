@@ -1,6 +1,12 @@
-"""The price check: the gateway's own cost figures against Google's bill, per team project, for the last full week.
+"""The price check: the gateway's own cost figures against the cloud's bill, for the last full week.
 
-  onedoorai pricecheck --usage <project.dataset> --billing <project.dataset.table> [--above 10]
+  onedoorai pricecheck --usage <project.dataset> --billing <project.dataset.table> [--above 10]     (Google Cloud)
+  onedoorai pricecheck --cloud aws [--above 10]                                                       (AWS)
+
+Google Cloud: per team project, the usage record in BigQuery against the billing export. AWS: the account's Amazon
+Bedrock cost in Cost Explorer (usage only, before credits) against the usage records in PostgreSQL (COST_SINK_DSN, the
+read-only user); one line for the account, since every team's calls are made by the door's own role. Cost Explorer
+lags about a day: use the last full week.
 
 Writes one line per project: {"message": "llm price check", "project", "gateway_usd", "billed_usd", "difference_percent", "level"}.
 level is "drift" when the two differ by more than --above per cent, else "ok". The bill counts every Vertex AI use in the
@@ -63,14 +69,65 @@ def query(project, sql, params=None, token=_token):
     return {row["f"][0]["v"]: float(row["f"][1]["v"] or 0) for row in a.get("rows", [])}
 
 
+# ---- AWS ------------------------------------------------------------------------------------------------------------------
+def _aws_window(window, today=None):
+    """(start, end) dates, end exclusive, as Cost Explorer takes them."""
+    import datetime
+    today = today or datetime.datetime.now(datetime.timezone.utc).date()
+    if window == "last_day":
+        return today - datetime.timedelta(days=1), today
+    monday = today - datetime.timedelta(days=today.weekday())
+    return monday - datetime.timedelta(days=7), monday
+
+
+def aws_gateway(dsn, start, end, connect=None):
+    """The door's own cost of its successful calls in the window, from the usage records."""
+    if connect is None:
+        import psycopg
+        connect = psycopg.connect
+    with connect(dsn) as c, c.cursor() as cur:
+        cur.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM llm_usage WHERE ok AND at >= %s AND at < %s",
+                    (start.isoformat(), end.isoformat()))
+        return float(cur.fetchone()[0] or 0)
+
+
+def aws_billed(start, end, call=None):
+    """Amazon Bedrock's cost in the window (record type Usage: before credits and refunds), from Cost Explorer."""
+    if call is None:
+        from .adapters._aws import CredentialSource, json_call
+        creds = CredentialSource()
+        call = lambda payload: json_call("ce", "AWSInsightsIndexService.GetCostAndUsage", payload,  # noqa: E731
+                                         region="us-east-1", credentials=creds)
+    got = call({"TimePeriod": {"Start": start.isoformat(), "End": end.isoformat()}, "Granularity": "DAILY",
+                "Metrics": ["UnblendedCost"],
+                "Filter": {"And": [{"Dimensions": {"Key": "SERVICE", "Values": ["Amazon Bedrock"]}},
+                                   {"Dimensions": {"Key": "RECORD_TYPE", "Values": ["Usage"]}}]}})
+    return sum(float(d["Total"]["UnblendedCost"]["Amount"]) for d in got.get("ResultsByTime", []))
+
+
+def main_aws(above, window, dsn=None, gateway=aws_gateway, billed=aws_billed):
+    start, end = _aws_window(window)
+    g = gateway(dsn or os.environ.get("COST_SINK_DSN") or os.environ["USAGE_READER_DSN"], start, end)
+    if not g:
+        return [{"message": "llm price check", "level": "ok", "why": f"no gateway use in the window ({window})"}]
+    return compare({"account": g}, {"account": billed(start, end)}, above)
+
+
 def main(argv=None):
     import argparse
     p = argparse.ArgumentParser(prog="onedoorai pricecheck")
-    p.add_argument("--usage", required=True, help="the usage dataset, project.dataset")
-    p.add_argument("--billing", required=True, help="the billing export table, project.dataset.table")
+    p.add_argument("--cloud", choices=["google", "aws"], default=os.environ.get("PRICE_CHECK_CLOUD", "google"))
+    p.add_argument("--usage", help="Google Cloud: the usage dataset, project.dataset")
+    p.add_argument("--billing", help="Google Cloud: the billing export table, project.dataset.table")
     p.add_argument("--above", type=float, default=float(os.environ.get("PRICE_CHECK_ABOVE", "10")))
     p.add_argument("--window", choices=sorted(WINDOWS), default=os.environ.get("PRICE_CHECK_WINDOW", "last_week"))
     a = p.parse_args(argv)
+    if a.cloud == "aws":
+        for line in main_aws(a.above, a.window):
+            print(json.dumps(line), flush=True)
+        return 0
+    if not a.usage or not a.billing:
+        p.error("--usage and --billing are needed on Google Cloud")
     project = a.usage.split(".")[0]
     start, end = WINDOWS[a.window]
     gateway = query(project, GATEWAY.format(usage=a.usage, start=start, end=end))

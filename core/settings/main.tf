@@ -24,21 +24,24 @@ locals {
   # plan unchanged. A value this version cannot serve yet is refused here, with the reason, rather than half-applied.
   schema   = try(local.catalogue.schema, 1)
   readable = 3 # the newest settings schema this version reads
-  clouds   = ["gcp", "vm"]
+  clouds   = ["aws", "gcp", "vm"]
   # a team on the open edition's VM (cloud: vm, since 1.1.5) has no Google Cloud project or service account: its project,
   # when not given, is its own name (the folder of its keys in the files key store)
   vm_optional = ["project", "app_service_account"]
+  # the AWS edition (cloud: aws): no Google Cloud project or service account either; its project, when not given, is its
+  # own name (the place of its keys in the key store: <prefix>/<project>/<secret>)
+  projectless = ["aws", "vm"]
   providers   = local.installed_adapters.model_provider
 
   # adapters (schema 3): the ones installed in this release, by kind; the same names as the entry points in pyproject.toml
   # (tests/test_adapters.py keeps the two lists equal). A kind not named in the catalogue gets the Google Cloud adapter.
   installed_adapters = {
-    model_provider = ["gemini", "ollama", "vertex", "vllm"]
-    guardrail      = ["classifier", "model-armor", "presidio", "rules"]
+    model_provider = ["bedrock", "gemini", "ollama", "vertex", "vllm"]
+    guardrail      = ["bedrock-guardrails", "classifier", "model-armor", "presidio", "rules"]
     identity       = ["google", "oidc"]
     cost_sink      = ["bigquery", "postgres"]
     evidence_store = ["files", "gcs", "s3"]
-    key_store      = ["files", "secret-manager"]
+    key_store      = ["aws-secrets-manager", "files", "secret-manager"]
   }
   default_adapters = { model_provider = "vertex", guardrail = "model-armor", identity = "google", cost_sink = "bigquery", evidence_store = "gcs", key_store = "secret-manager" }
   adapters_given   = try(local.catalogue.adapters, {})
@@ -112,8 +115,8 @@ locals {
   keys_follow_team = try(local.catalogue.keys_follow_team, false)
 
   # a file with a missing field is reported once, and left out of the other checks
-  whole = { for t, v in local.teams : t => merge(v, try(v.cloud, "gcp") == "vm" && !can(v.project) ? { project = t } : {})
-  if alltrue([for f in local.required : contains(keys(v), f) || (try(v.cloud, "gcp") == "vm" && contains(local.vm_optional, f))]) }
+  whole = { for t, v in local.teams : t => merge(v, contains(local.projectless, try(v.cloud, "gcp")) && !can(v.project) ? { project = t } : {})
+  if alltrue([for f in local.required : contains(keys(v), f) || (contains(local.projectless, try(v.cloud, "gcp")) && contains(local.vm_optional, f))]) }
 
   models = merge([for t, v in local.whole : { for a, m in v.models : "${t}/${a}" => {
     team        = t
@@ -381,13 +384,15 @@ locals {
     local.schema > local.readable ? ["catalogue: settings schema ${local.schema} needs a newer gateway; this version reads up to ${local.readable}"] : [],
     [for t, v in local.whole : "${t}: cloud '${try(v.cloud, "gcp")}' is not available (available: ${join(", ", local.clouds)})" if !contains(local.clouds, try(v.cloud, "gcp"))],
     [for m, c in local.catalogue.models : "catalogue: model '${m}' has provider '${try(c.provider, "vertex")}', not available (available: ${join(", ", local.providers)})" if !contains(local.providers, try(c.provider, "vertex"))],
-    [for t, v in local.teams : "${t}: missing ${join(", ", setsubtract(setsubtract(local.required, keys(v)), try(v.cloud, "gcp") == "vm" ? local.vm_optional : []))}${!can(v.cloud) && length(setsubtract(setsubtract(local.required, keys(v)), local.vm_optional)) == 0 ? " (a team on the open edition's machine says cloud: vm and needs neither)" : ""}" if !contains(keys(local.whole), t)],
+    [for t, v in local.teams : "${t}: missing ${join(", ", setsubtract(setsubtract(local.required, keys(v)), contains(local.projectless, try(v.cloud, "gcp")) ? local.vm_optional : []))}${!can(v.cloud) && length(setsubtract(setsubtract(local.required, keys(v)), local.vm_optional)) == 0 ? " (a team on the open edition's machine says cloud: vm and needs neither)" : ""}" if !contains(keys(local.whole), t)],
     [for t in keys(local.teams) : "${t}: a team name is 2 to 20 lower-case letters, digits and hyphens" if !can(regex("^[a-z][a-z0-9-]{1,19}$", t))],
     [for t, v in local.whole : "${t}: residency '${v.residency}' is not in the catalogue" if !contains(keys(local.catalogue.residency), v.residency)],
     [for t, v in local.whole : "${t}: residency '${v.residency}' needs the team in approved_teams" if !contains(try(local.catalogue.residency[v.residency].approved_teams, [t]), t)],
     [for k, m in local.models : "${k}: model '${m.model}' is not in the catalogue" if !contains(keys(local.catalogue.models), m.model)],
     [for k, m in local.models : "${k}: model '${m.model}' is past its review date" if contains(keys(local.catalogue.models), m.model) && try(timecmp(plantimestamp(), "${local.catalogue.models[m.model].review_by}T00:00:00Z") > 0, true)],
     [for k, m in local.models : "${k}: no location" if length(m.locations) == 0],
+    # the AWS edition: a Bedrock model runs only for a team on AWS (cloud: aws), where the door's task role may call it
+    [for k, m in local.models : "${k}: model '${m.model}' is a Bedrock model, served only to a team with cloud: aws" if try(local.provider_of[m.model].provider, "") == "bedrock" && try(local.whole[m.team].cloud, "gcp") != "aws"],
     flatten([for k, m in local.models : [for l in m.locations : "${k}: model '${m.model}' is not offered in '${l}'" if !contains(try(local.catalogue.models[m.model].locations, [l]), l)]]),
     flatten([for k, m in local.models : [for l in m.locations : "${k}: location '${l}' is outside residency '${m.residency}'" if !contains(try(local.catalogue.residency[m.residency].locations, [l]), l)]]),
     [for k, m in local.models : "${k}: fallback '${m.fallback}' is not another model of the team" if m.fallback != null && (m.fallback == m.alias || !contains(keys(local.models), "${m.team}/${coalesce(m.fallback, "-")}"))],
@@ -418,7 +423,9 @@ locals {
     flatten([for n, r in local.safety : [for k in keys(r) : "catalogue: safety '${n}' sets '${k}'; it can set injection, harmful and sensitive_data" if !contains(["injection", "harmful", "sensitive_data"], k)]]),
     [for t, v in local.whole : "${t}: keeping words needs the team in the catalogue's capture.approved_teams" if try(v.capture, null) != null && !contains(local.capture_ok, t)],
     [for t, v in local.whole : "${t}: capture.days must be 1 to ${local.capture_days}" if try(v.capture, null) != null && !try(v.capture.days >= 1 && v.capture.days <= local.capture_days, false)],
-    flatten([for t, v in local.whole : [for r in try(v.capture.readers, []) : "${t}: a capture reader is user:, group: or serviceAccount:, not '${r}'" if !can(regex("^(user|group|serviceAccount):", r))]]),
+    flatten([for t, v in local.whole : [for r in try(v.capture.readers, []) : "${t}: a capture reader is user:, group: or serviceAccount:, not '${r}'" if try(v.cloud, "gcp") != "aws" && !can(regex("^(user|group|serviceAccount):", r))]]),
+    # on AWS the words are in an S3 bucket: a reader is an IAM role or user
+    flatten([for t, v in local.whole : [for r in try(v.capture.readers, []) : "${t}: on AWS a capture reader is an IAM role or user ARN (arn:aws:iam::<account>:role/<name>), not '${r}'" if try(v.cloud, "gcp") == "aws" && !can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:(role|user)/.+$", r))]]),
     flatten([for t, gs in local.agents : [for g in gs : "${t}: an agent's name is 2 to 30 lower-case letters, digits and hyphens, not '${g.name}'" if !can(regex("^[a-z][a-z0-9-]{1,29}$", g.name))]]),
     flatten([for t, gs in local.agents : [for g in gs : "${t}: agent '${g.name}' needs its own service account as identity, not '${g.identity}'" if !can(g.oidc) && !can(regex("^[a-z0-9-]+@[a-z0-9-]+\\.iam\\.gserviceaccount\\.com$", g.identity))]]),
     flatten([for t, gs in local.agents : [for g in gs : "${t}: agent '${g.name}' names issuer '${g.oidc.issuer}', which is not in the catalogue's identity_issuers" if can(g.oidc) && !contains(keys(local.issuers), try(g.oidc.issuer, ""))]]),
@@ -510,6 +517,14 @@ output "vllm_models" {
     output   = can(c.price.gpu_hour_usd) ? tonumber(format("%.12g", c.price.gpu_hour_usd / c.price.tokens_per_hour)) : can(c.price.output) ? tonumber(format("%.12g", c.price.output / 1000000)) : 0
     basis    = can(c.price.gpu_hour_usd) ? jsonencode({ gpu_hour_usd = c.price.gpu_hour_usd, tokens_per_hour = c.price.tokens_per_hour, estimated_on = tostring(c.price.estimated_on) }) : can(c.price.input) ? "null" : jsonencode("no price set")
   } if try(c.provider, "") == "vllm" && length(local.errors) == 0 }
+}
+
+# the AWS edition: each Bedrock model's price per token from the catalogue (null: LiteLLM's own price list)
+output "bedrock_models" {
+  value = { for m, c in local.catalogue.models : m => {
+    input  = can(c.price.input) ? tonumber(format("%.12g", c.price.input / 1000000)) : null
+    output = can(c.price.output) ? tonumber(format("%.12g", c.price.output / 1000000)) : null
+  } if try(c.provider, "") == "bedrock" && length(local.errors) == 0 }
 }
 
 output "team_safety" { value = { for t, v in local.whole : t => v.safety if try(v.safety, null) != null } }

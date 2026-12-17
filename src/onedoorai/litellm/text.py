@@ -57,6 +57,15 @@ def incomplete(answer):
     return None
 
 
+def key_of(data):
+    """The calling key's alias (LiteLLM's user_api_key_alias), or None."""
+    for k in ("metadata", "litellm_metadata"):
+        m = (data or {}).get(k) or {}
+        if m.get("user_api_key_alias"):
+            return m.get("user_api_key_alias")
+    return None
+
+
 def team_of(data):
     for k in ("metadata", "litellm_metadata"):
         m = (data or {}).get(k) or {}

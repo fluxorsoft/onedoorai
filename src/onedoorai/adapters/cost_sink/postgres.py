@@ -175,3 +175,72 @@ class Postgres:
                 at = at.astimezone(datetime.timezone.utc).isoformat()
             row["_at"] = at
             yield row
+
+
+# ---- the AWS edition: the usage database made from inside the VPC (the runner's MODE=dbinit) --------------------------
+def _with_database(dsn, database):
+    import urllib.parse
+
+    u = urllib.parse.urlsplit(dsn)
+    return urllib.parse.urlunsplit(u._replace(path="/" + database))
+
+
+def _password(dsn):
+    import urllib.parse
+
+    return urllib.parse.unquote(urllib.parse.urlsplit(dsn).password or "")
+
+
+def init_database(admin_dsn, writer_dsn, reader_dsn, database="usage", connect=None):
+    """Makes the usage records' database as open/postgres/init.sh does on the VM, but from the runner (RDS has no
+    first-start script): the database, the table and its indexes (postgres.sql), and the two roles, the writer allowed
+    INSERT only and the reader SELECT only. Safe to run again: what exists is kept, and each role's password is set to
+    the one in its DSN (the platform's secrets). Passwords are passed as query parameters, never put in SQL text."""
+    import pathlib
+
+    connect = connect or (lambda dsn: __import__("psycopg").connect(dsn, autocommit=True, connect_timeout=15))
+    with connect(admin_dsn) as c:
+        if not c.execute("SELECT 1 FROM pg_database WHERE datname = %s", (database,)).fetchone():
+            c.execute(f'CREATE DATABASE "{database}"')
+    sql = pathlib.Path(__file__).with_name("postgres.sql").read_text(encoding="utf-8")
+    statements = [s.strip() for s in "\n".join(l for l in sql.splitlines() if not l.lstrip().startswith("--")).split(";")]
+    made = []
+    with connect(_with_database(admin_dsn, database)) as c:
+        for s in statements:
+            if not s or s.upper().startswith("CREATE ROLE"):
+                continue
+            if s.upper().startswith("GRANT"):
+                continue  # after the roles, below
+            c.execute(s)
+        for role, dsn in (("usage_writer", writer_dsn), ("usage_reader", reader_dsn)):
+            exists = c.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone()
+            # a password cannot be a bind parameter in CREATE/ALTER ROLE: quote_literal quotes it on the server side
+            literal = c.execute("SELECT quote_literal(%s)", (_password(dsn),)).fetchone()[0]
+            c.execute(f"{'ALTER' if exists else 'CREATE'} ROLE {role} LOGIN PASSWORD {literal}")
+            made.append({"role": role, "action": "password set" if exists else "created"})
+        for s in statements:
+            if s.upper().startswith("GRANT"):
+                c.execute(s)
+    return {"message": "usage database", "database": database, "roles": made}
+
+
+def main(argv=None):
+    """python -m onedoorai.adapters.cost_sink.postgres init: the usage database from DATABASE_URL (the owner),
+    USAGE_WRITER_DSN and USAGE_READER_DSN (the runner's secrets on AWS)."""
+    import json
+    import sys
+
+    argv = sys.argv[1:] if argv is None else argv
+    if argv != ["init"]:
+        print("usage: python -m onedoorai.adapters.cost_sink.postgres init", file=sys.stderr)
+        return 2
+    need = [n for n in ("DATABASE_URL", "USAGE_WRITER_DSN", "USAGE_READER_DSN") if not os.environ.get(n)]
+    if need:
+        print(json.dumps({"message": "usage database", "error": f"missing {', '.join(need)}"}), file=sys.stderr)
+        return 2
+    print(json.dumps(init_database(os.environ["DATABASE_URL"], os.environ["USAGE_WRITER_DSN"], os.environ["USAGE_READER_DSN"])), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

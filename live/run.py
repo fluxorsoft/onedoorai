@@ -1,6 +1,6 @@
-"""One live suite for both editions (1.1.6, D9).
+"""One live suite for every edition (1.1.6, D9; the AWS edition since 1.1.8).
 
-  python live/run.py --edition google|open [groups or checks...] [--simulated] [--list]
+  python live/run.py --edition google|open|aws [groups or checks...] [--simulated] [--list]
 
 Runs the checks for the edition (all of them, or the groups and checks named), one JSON line each, and writes
 live/results/<release>-<edition>.json (LIVE_RESULTS_DIR to write elsewhere): every check's entry, and one entry per
@@ -29,7 +29,7 @@ sys.path.insert(0, str(HERE))
 
 GROUPS = ("authentication", "team isolation", "guardrails", "model routing", "usage and cost", "database",
           "failure handling")
-EDITIONS = ("google", "open")
+EDITIONS = ("google", "open", "aws")
 NEEDS_AGAINST = {("identity", "oidc"), ("model_provider", "vllm")}
 ONLY_WHEN_NAMED = {"vllm-fallback", "oidc-logs"}
 
@@ -75,6 +75,12 @@ CHECKS = [
      _layer("presidio", "My account number is 31926819, what is my balance?", "(presidio: UK_BANK_ACCOUNT)")),
     ("classifier", ("open",), "guardrails", ("guardrail", "classifier"), "open_edition", _classifier),
     ("s3", ("open",), "database", ("evidence_store", "s3"), "open_edition", _fn("open_edition", "check_s3")),
+    # the AWS edition (aws_adapters.py): the first two as the door's role (door image), the rest as the runner's
+    ("bedrock", ("aws",), "model routing", ("model_provider", "bedrock"), "aws_adapters", _fn("aws_adapters", "model_provider")),
+    ("bedrock-guardrails", ("aws",), "guardrails", ("guardrail", "bedrock-guardrails"), "aws_adapters", _fn("aws_adapters", "guardrail")),
+    ("aws-secrets-manager", ("aws",), "authentication", ("key_store", "aws-secrets-manager"), "aws_adapters", _fn("aws_adapters", "key_store")),
+    ("s3-aws", ("aws",), "database", ("evidence_store", "s3"), "aws_adapters", _fn("aws_adapters", "evidence_store")),
+    ("postgres-rds", ("aws",), "usage and cost", ("cost_sink", "postgres"), "aws_adapters", _fn("aws_adapters", "cost_sink")),
     ("vllm-doctor", ("open",), "model routing", ("model_provider", "vllm"), "vllm", _fn("vllm", "check_doctor")),
     ("vllm-answer", EDITIONS, "model routing", ("model_provider", "vllm"), "vllm", _fn("vllm", "check_answer")),
     ("vllm-stream", EDITIONS, "model routing", ("model_provider", "vllm"), "vllm", _fn("vllm", "check_stream")),

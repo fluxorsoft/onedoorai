@@ -20,7 +20,7 @@ The images take PyJWT and cryptography from LiteLLM's own image (verified by its
 SPDX SBOM is attached to it as a signed attestation at release, and the package's SBOM is an artifact of the release's publish run:
 
 ```sh
-cosign verify-attestation --type spdxjson ghcr.io/fluxorsoft/onedoorai/door:1.1.6 \
+cosign verify-attestation --type spdxjson ghcr.io/fluxorsoft/onedoorai/door:1.1.8 \
   --certificate-identity-regexp '^https://github.com/fluxorsoft/onedoorai/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

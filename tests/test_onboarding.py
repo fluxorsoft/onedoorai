@@ -94,7 +94,7 @@ class OnboardingTest(unittest.TestCase):
                         perms = job.get("permissions") or {}
                         for p in ("contents", "pull-requests", "issues", "id-token"):
                             self.assertEqual(perms.get(p), "write", f"{f.name}:{name} {p}")
-        self.assertEqual(callers, {"deploy.yml:gateway": "deploy.yml", "evals.yml:gate": "gate.yml",
+        self.assertEqual(callers, {"deploy.yml:gateway": "deploy.yml", "deploy.yml:gateway-aws": "deploy-aws.yml", "evals.yml:gate": "gate.yml",
                                    "model-watch.yml:gate": "gate.yml", "scorecard.yml:scorecard": "gate.yml"})
         evals = yaml.safe_load((ONBOARDING / ".github" / "workflows" / "evals.yml").read_text())
         self.assertEqual(evals[True]["workflow_run"]["workflows"], ["deploy"])  # after the settings deploy

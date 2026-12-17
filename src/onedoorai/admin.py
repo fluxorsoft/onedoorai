@@ -4,6 +4,10 @@
 
 On a laptop the identity is the signed-in gcloud user's; in the runner it is the runner's service account. The identity
 goes in X-Serverless-Authorization, so LiteLLM's own Authorization header is untouched. Listens on 127.0.0.1 only.
+
+The AWS edition (ADMIN_IDENTITY=none): no identity is added. The admin service there answers only the runner's network
+(its security group allows the runner's alone), and is reached at a private address, http:// inside the VPC or https://
+with the platform's own certificate authority (CA_BUNDLE).
 """
 import http.client
 import json
@@ -26,6 +30,8 @@ lock, cache = threading.Lock(), {"until": 0, "token": ""}
 
 
 def identity():
+    if (os.environ.get("ADMIN_IDENTITY") or "google") == "none":  # the AWS edition: the network is the gate
+        return None
     with lock:
         if time.time() > cache["until"]:
             if os.environ.get("CLOUD_RUN_JOB"):
@@ -67,9 +73,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.command in ("POST", "PUT", "PATCH"):
             body = model_info_moved(body)
         headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
-        headers["X-Serverless-Authorization"] = "Bearer " + identity()
+        token = identity()
+        if token:
+            headers["X-Serverless-Authorization"] = "Bearer " + token
         headers["Accept-Encoding"] = "identity"
-        conn = http.client.HTTPSConnection(HOST, timeout=120, context=CONTEXT)
+        conn = (http.client.HTTPConnection(HOST, timeout=120) if ADMIN.startswith("http://")
+                else http.client.HTTPSConnection(HOST, timeout=120, context=CONTEXT))
         try:
             conn.request(self.command, self.path, body or None, headers)
             answer = conn.getresponse()

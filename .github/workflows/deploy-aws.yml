@@ -1,0 +1,85 @@
+# The AWS edition's deploy, for a settings repository (onboarding) to call, or to run by hand. GitHub's OIDC token is
+# exchanged for the platform's deploy role (clouds/aws/platform, github_repository): no stored keys. The job runs in
+# the `gateway` environment, the only one the role accepts; protect it with reviewers. Where the GitHub plan has no
+# environments (private repositories on GitHub Free), a caller passes environment "" and the platform sets
+# github_environment = "": the role then accepts only the main branch, and the secret and variables below are the
+# repository's own.
+#
+# In the `gateway` environment: the secret AWS_DEPLOY_ROLE (the role's ARN; a secret, so the logs never show it), and
+# the variables AWS_REGION (eu-north-1), ONEDOORAI_NAME (onedoorai), SETTINGS_DIR (the settings folder) and
+# PLATFORM_TFVARS (optional: a tfvars file in the repository). For the dashboard: the variable DASHBOARD (on) and
+# the secret DASHBOARD_CLIENT_SECRET (the OIDC client's). When a team keeps its words: the variable CAPTURE (on).
+# The account number is masked in the logs (image
+# addresses and Terraform's output hold it). A variable AWS_DEPLOY_ROLE is still read when there is no secret.
+name: deploy-aws
+
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: "all (images, platform, tasks), plan, images, platform, tasks, upgrade (the lane, with second_region), or destroy"
+        default: all
+        type: string
+  workflow_call:
+    inputs:
+      what:
+        default: all
+        type: string
+      version:
+        type: string
+        default: ""
+        description: "From a settings (onboarding) repository: the gateway release, for example v1.1.8; its settings/ folder is deployed, and PLATFORM_TFVARS is a path in that repository"
+      gateway_repository:
+        type: string
+        default: fluxorsoft/onedoorai
+      environment:
+        type: string
+        default: gateway
+        description: "The caller's environment (reviewers, and the only place keyless sign-in works). Empty where the plan has none (private repositories on GitHub Free): then sign-in works only from main"
+
+permissions:
+  contents: read
+  id-token: write # GitHub's OIDC token, for the deploy role
+
+concurrency:
+  group: deploy-aws-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ (inputs.version && format('{0}', inputs.environment)) || (!inputs.version && 'gateway') || '' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.version && inputs.gateway_repository || github.repository }}
+          ref: ${{ inputs.version || github.ref }}
+      - name: The organisation's settings
+        if: inputs.version
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: org
+          fetch-depth: 0 # the dashboard's history of the settings
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.16.5
+          terraform_wrapper: false
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE || vars.AWS_DEPLOY_ROLE }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-north-1' }}
+          role-session-name: onedoorai-deploy-${{ github.run_id }}
+          mask-aws-account-id: true
+      - name: Deploy (${{ inputs.what }})
+        env:
+          NAME: ${{ vars.ONEDOORAI_NAME || 'onedoorai' }}
+          REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+          SETTINGS_DIR: ${{ inputs.version && 'org/settings' || vars.SETTINGS_DIR || 'settings/aws-example' }}
+          # a path from clouds/aws/platform: the onboarding repository's file is under ../../../org/
+          PLATFORM_TFVARS: ${{ inputs.version && vars.PLATFORM_TFVARS && format('../../../org/{0}', vars.PLATFORM_TFVARS) || vars.PLATFORM_TFVARS }}
+          DASHBOARD: ${{ vars.DASHBOARD || 'off' }}
+          CAPTURE: ${{ vars.CAPTURE || 'off' }}
+          DASHBOARD_CLIENT_SECRET: ${{ secrets.DASHBOARD_CLIENT_SECRET }}
+        run: clouds/aws/scripts/deploy.sh "${{ inputs.what }}"

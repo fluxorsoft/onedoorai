@@ -140,13 +140,7 @@ class Identities:
         """The agents' map through the key store adapter (KEY_STORE: secret-manager by default, as 1.1.5; files on a
         VM). On Google Cloud this is the same secret, the same request and the same metadata-server token as 1.1.5."""
         where, secret = self.agents_secret.split("/", 1)
-        if (os.environ.get("KEY_STORE") or "secret-manager") == "files":
-            from ..adapters.key_store.files import Files
-
-            return Files(root=os.environ.get("KEY_STORE_DIR")).read(where, secret)
-        from ..adapters.key_store.secret_manager import SecretManager
-
-        return SecretManager().read(where, secret)
+        return _read_secret(where, secret)
 
 
 _identities = None
@@ -179,13 +173,20 @@ def published_jwks(prefix, read=None):
 
 
 def _read_secret(where, secret):
-    if (os.environ.get("KEY_STORE") or "secret-manager") == "files":
+    """One secret through the key store named by KEY_STORE: secret-manager (the default, as 1.1.5), files (a VM), or any
+    other installed key store (aws-secrets-manager on AWS), loaded by name."""
+    name = os.environ.get("KEY_STORE") or "secret-manager"
+    if name == "files":
         from ..adapters.key_store.files import Files
 
         return Files(root=os.environ.get("KEY_STORE_DIR")).read(where, secret)
-    from ..adapters.key_store.secret_manager import SecretManager
+    if name == "secret-manager":
+        from ..adapters.key_store.secret_manager import SecretManager
 
-    return SecretManager().read(where, secret)
+        return SecretManager().read(where, secret)
+    from ..core.adapters import load
+
+    return load("key_store", name).read(where, secret)
 
 
 def _oidc_from_environment():

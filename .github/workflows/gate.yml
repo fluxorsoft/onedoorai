@@ -1,5 +1,5 @@
 # The eval gate, started from GitHub; it runs inside the network, as a mode of the runner job (MODE=gate), with the eval
-# keys the runner reads from Secret Manager. GitHub holds no key: it starts the job, copies the summaries the gate wrote
+# keys the runner reads from its key store (Secret Manager; Secrets Manager with cloud: aws). GitHub holds no key: it starts the job, copies the summaries the gate wrote
 # next to its evidence, and opens the bot pull request with its own token. Every outcome is committed (passed, failed,
 # error, incomplete, cancelled); only passed supports approval.
 #
@@ -24,12 +24,17 @@ on:
         description: "Only these tasks (comma-separated, e.g. onedoorai/scorecard); such a run approves nothing"
         type: string
         default: ""
+      cloud:
+        description: "Where the platform runs: gcp, or aws (the runner task in ECS, the evidence in S3)"
+        type: choice
+        options: [gcp, aws]
+        default: gcp
   workflow_call:
     inputs:
       version:
         type: string
         required: true
-        description: "The gateway release, for example v1.1.7"
+        description: "The gateway release, for example v1.1.8"
       gateway_repository:
         type: string
         default: fluxorsoft/onedoorai
@@ -52,6 +57,10 @@ on:
         type: string
         default: ""
         description: 'The retirement re-test (model-watch): [{"model": <retiring model>, "issue": <its issue>}] to comment on'
+      cloud:
+        type: string
+        default: gcp
+        description: "gcp, or aws: the runner task in ECS and the evidence in S3, signed in with the gateway environment's AWS_DEPLOY_ROLE (OIDC)"
     outputs:
       run_id:
         description: "The gate's run id: gs://<project>-<name>-evidence/evidence/<subject>/<run id>/"
@@ -71,9 +80,10 @@ concurrency:
   group: gateway # never at the same time as a deploy
   cancel-in-progress: false
 env:
+  CLOUD: ${{ inputs.cloud || 'gcp' }}
   PROJECT: ${{ vars.GCP_PROJECT }}
-  NAME: llmgw
-  REGION: ${{ vars.GCP_REGION || 'europe-west2' }}
+  NAME: ${{ inputs.cloud == 'aws' && (vars.ONEDOORAI_NAME || 'onedoorai') || 'llmgw' }}
+  REGION: ${{ inputs.cloud == 'aws' && (vars.AWS_REGION || 'eu-north-1') || (vars.GCP_REGION || 'europe-west2') }}
   SETTINGS: ${{ inputs.version && 'org' || '.' }}
 jobs:
   gate:
@@ -114,12 +124,19 @@ jobs:
           echo "root=$root" >> "$GITHUB_OUTPUT"
           echo "settings=$settings" >> "$GITHUB_OUTPUT"
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
-        if: steps.plan.outputs.aliases != ''
+        if: steps.plan.outputs.aliases != '' && env.CLOUD != 'aws'
         with:
           workload_identity_provider: ${{ vars.GCP_PROVIDER }}
           service_account: ${{ vars.GCP_IDENTITY }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
-        if: steps.plan.outputs.aliases != ''
+        if: steps.plan.outputs.aliases != '' && env.CLOUD != 'aws'
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        if: steps.plan.outputs.aliases != '' && env.CLOUD == 'aws'
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE || vars.AWS_DEPLOY_ROLE }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-north-1' }}
+          role-session-name: onedoorai-gate-${{ github.run_id }}
+          mask-aws-account-id: true
       - name: The gate, inside the network (the runner job, MODE=gate)
         id: gate
         if: steps.plan.outputs.aliases != ''
@@ -130,20 +147,31 @@ jobs:
         run: |
           # ^@^ makes @ the separator, so the comma-separated list stays one value
           code=0
-          gcloud run jobs execute "$NAME-config" --project="$PROJECT" --region="$REGION" --task-timeout=3600s --wait \
-            --update-env-vars="^@^MODE=gate@GATE_ALIASES=$ALIASES@GATE_TASKS=$TASKS@GATE_RUN_ID=$RUN_ID@GATE_COMMIT=$GITHUB_SHA" || code=$?
+          if [ "$CLOUD" = aws ]; then
+            COMMIT="$GITHUB_SHA" gw/clouds/aws/scripts/gate.sh run || code=$?
+          else
+            gcloud run jobs execute "$NAME-config" --project="$PROJECT" --region="$REGION" --task-timeout=3600s --wait \
+              --update-env-vars="^@^MODE=gate@GATE_ALIASES=$ALIASES@GATE_TASKS=$TASKS@GATE_RUN_ID=$RUN_ID@GATE_COMMIT=$GITHUB_SHA" || code=$?
+          fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
       - name: The summaries the gate stored
         if: steps.plan.outputs.aliases != ''
         env:
           RUN_ID: ${{ steps.plan.outputs.run_id }}
         run: |
-          bucket="$PROJECT-$NAME-evidence"
           mkdir -p summaries
-          for u in $(gcloud storage ls "gs://$bucket/evidence/**" | grep "/$RUN_ID/summary/" || true); do
-            rel="${u#gs://$bucket/}"
-            mkdir -p "summaries/$(dirname "$rel")" && gcloud storage cp -q "$u" "summaries/$rel"
-          done
+          if [ "$CLOUD" = aws ]; then
+            for u in $(gw/clouds/aws/scripts/gate.sh list "/$RUN_ID/summary/"); do
+              rel="evidence/${u#*/evidence/}"
+              mkdir -p "summaries/$(dirname "$rel")" && gw/clouds/aws/scripts/gate.sh cp "$u" "summaries/$rel"
+            done
+          else
+            bucket="$PROJECT-$NAME-evidence"
+            for u in $(gcloud storage ls "gs://$bucket/evidence/**" | grep "/$RUN_ID/summary/" || true); do
+              rel="${u#gs://$bucket/}"
+              mkdir -p "summaries/$(dirname "$rel")" && gcloud storage cp -q "$u" "summaries/$rel"
+            done
+          fi
           find summaries -name '*.json' -exec jq -r '"- \(.subject): **\(.status)** (\(.evaluation_type), \(.trigger)) \(.evidence)"' {} \; | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The bot pull request with the summaries
         if: steps.plan.outputs.aliases != '' && inputs.pull_request != false && hashFiles('summaries/**/*.json') != ''
@@ -163,16 +191,19 @@ jobs:
           REPORT: ${{ inputs.report }}
         run: |
           bucket="$PROJECT-$NAME-evidence"
+          # the cloud's copy command: gcloud storage, or the AWS script (s3:// addresses)
+          get() { if [ "$CLOUD" = aws ]; then "$GITHUB_WORKSPACE/gw/clouds/aws/scripts/gate.sh" cp "$1" "$2"; else gcloud storage cp -q "$1" "$2"; fi; }
           mkdir -p runs
-          for u in $(gcloud storage ls "gs://$bucket/evidence/**" | grep "/$RUN_ID/evidence.json$" || true); do
-            d="runs/$(basename "$(dirname "$(dirname "$u")")")" && mkdir -p "$d" && gcloud storage cp -q "$u" "$d/evidence.json"
+          if [ "$CLOUD" = aws ]; then found=$(gw/clouds/aws/scripts/gate.sh list "/$RUN_ID/evidence.json$"); else found=$(gcloud storage ls "gs://$bucket/evidence/**" | grep "/$RUN_ID/evidence.json$" || true); fi
+          for u in $found; do
+            d="runs/$(basename "$(dirname "$(dirname "$u")")")" && mkdir -p "$d" && get "$u" "$d/evidence.json"
           done
           jq -c '.[]' <<< "$REPORT" | while read -r r; do
             model="$(jq -r .model <<< "$r")" issue="$(jq -r .issue <<< "$r")" old=()
             # the retiring model's last passed evidence, for its measured cost per 1,000 samples
             last="$(for f in $(ls "$ROOT/$SETTINGS_FOLDER/evidence/$model/"*.json 2>/dev/null | sort -r); do jq -r 'select(.status == "passed") | .evidence' "$f"; done | head -1)"
             # an absolute path: the report runs in $ROOT (live test, 1 December 2026: 'old.json' was not found there)
-            if [ -n "$last" ] && gcloud storage cp -q "$last" "$GITHUB_WORKSPACE/old.json" 2>/dev/null; then old=(--old-evidence "$GITHUB_WORKSPACE/old.json"); fi
+            if [ -n "$last" ] && get "$last" "$GITHUB_WORKSPACE/old.json" 2>/dev/null; then old=(--old-evidence "$GITHUB_WORKSPACE/old.json"); fi
             (cd "$ROOT" && /tmp/g/bin/onedoorai retest report --settings "$SETTINGS_FOLDER" --model "$model" --evidence "$GITHUB_WORKSPACE/runs" "${old[@]}") > comment.md
             gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body-file comment.md
           done

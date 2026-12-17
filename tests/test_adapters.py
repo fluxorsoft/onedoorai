@@ -615,6 +615,82 @@ class PostgresTest(unittest.TestCase):
 
 
 @unittest.skipUnless(os.environ.get("ONEDOORAI_TEST_PG"), "ONEDOORAI_TEST_PG (a PostgreSQL to test against) is not set")
+class UsageDatabaseInitTest(unittest.TestCase):
+    """The AWS edition's dbinit (runner MODE=dbinit) against a real PostgreSQL: the database, the table and the two
+    roles; run twice it changes nothing but the passwords; the writer may only INSERT, the reader only SELECT."""
+
+    def test_made_once_kept_on_a_second_run_and_each_role_does_only_its_job(self):
+        import psycopg
+
+        from onedoorai.adapters.cost_sink.postgres import _with_database, init_database
+
+        admin = os.environ["ONEDOORAI_TEST_PG"]
+        base = admin.split("://", 1)[1].split("@", 1)[1].rsplit("/", 1)[0]
+        writer = f"postgresql://usage_writer:w-pass-1@{base}/usage_init_test"
+        reader = f"postgresql://usage_reader:r-pass-1@{base}/usage_init_test"
+        first = init_database(admin, writer, reader, database="usage_init_test")
+        second = init_database(admin, writer, reader, database="usage_init_test")
+        self.assertEqual([r["action"] for r in second["roles"]], ["password set", "password set"])
+        self.assertEqual(first["database"], "usage_init_test")
+        with psycopg.connect(writer, autocommit=True) as w:
+            w.execute("INSERT INTO llm_usage (team, ok, record) VALUES ('t', true, '{}')")
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                w.execute("SELECT * FROM llm_usage")
+        with psycopg.connect(reader, autocommit=True) as r:
+            self.assertGreaterEqual(r.execute("SELECT count(*) FROM llm_usage").fetchone()[0], 1)
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                r.execute("INSERT INTO llm_usage (team, ok, record) VALUES ('t', true, '{}')")
+        with psycopg.connect(_with_database(admin, "postgres"), autocommit=True) as c:
+            c.execute("DROP DATABASE IF EXISTS usage_init_test WITH (FORCE)")
+
+    def test_the_six_cost_report_views_as_on_bigquery_readable_by_the_reader_only(self):
+        import json
+        import pathlib
+
+        import psycopg
+
+        from onedoorai.adapters.cost_sink.postgres import _with_database, init_database
+
+        admin = os.environ["ONEDOORAI_TEST_PG"]
+        base = admin.split("://", 1)[1].split("@", 1)[1].rsplit("/", 1)[0]
+        writer = f"postgresql://usage_writer:w-pass-1@{base}/usage_views_test"
+        reader = f"postgresql://usage_reader:r-pass-1@{base}/usage_views_test"
+        init_database(admin, writer, reader, database="usage_views_test")
+        rows = [  # team, key, name, model, ok, cost, in, out, task, record
+            ("support", "support", "support-chat", "nova-micro", True, 0.25, 10, 5, None, {"location": "eu-north-1"}),
+            ("support", "support", "support-chat", "nova-micro", True, 0.5, 20, 5, "t1", {"location": "eu-north-1"}),
+            ("support", "support", "support-chat", None, False, None, None, None, None,
+             {"error": "BadRequestError", "error_code": "400"}),
+            ("dev", "dev.ana", "dev-code", "nova-lite", True, 1.0, 100, 50, None, {"location": "eu-west-1"}),
+        ]
+        with psycopg.connect(writer, autocommit=True) as w:
+            for t, k, n, m, ok, c, i, o, task, rec in rows:
+                w.execute("INSERT INTO llm_usage (at, team, key, name, model, ok, cost_usd, input_tokens, output_tokens, task, record)"
+                          " VALUES ('2026-12-16T10:00:00Z', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                          (t, k, n, m, ok, c, i, o, task, json.dumps(rec)))
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                w.execute("SELECT * FROM usage_by_team_day")
+        names = sorted(p.stem for p in pathlib.Path(__file__).resolve().parents[1].joinpath("docs", "reports").glob("*.sql"))
+        with psycopg.connect(reader, autocommit=True) as r:
+            for view in names:  # every BigQuery report has its PostgreSQL view
+                r.execute(f"SELECT * FROM {view}").fetchall()
+            day = {t: (calls, fails, ins, cost) for _, t, calls, fails, ins, _, cost in
+                   r.execute("SELECT * FROM usage_by_team_day").fetchall()}
+            self.assertEqual(day["support"][:3], (3, 1, 30))
+            self.assertEqual(float(day["support"][3]), 0.75)
+            month = r.execute("SELECT month::text, team, cost_usd FROM usage_by_team_month WHERE team = 'dev'").fetchone()
+            self.assertEqual((month[0], month[1], float(month[2])), ("2026-12-01", "dev", 1.0))
+            self.assertEqual(sorted(r.execute("SELECT location FROM usage_by_model_place").fetchall()),
+                             [("eu-north-1",), ("eu-west-1",)])
+            self.assertEqual(r.execute("SELECT task, calls FROM usage_by_task").fetchall(), [("t1", 1)])
+            self.assertEqual(r.execute("SELECT error, error_code, calls FROM failures_by_kind").fetchall(),
+                             [("BadRequestError", "400", 1)])
+            self.assertEqual(r.execute("SELECT person_key, calls FROM usage_by_person_month").fetchall(), [("dev.ana", 1)])
+        with psycopg.connect(_with_database(admin, "postgres"), autocommit=True) as c:
+            c.execute("DROP DATABASE IF EXISTS usage_views_test WITH (FORCE)")
+
+
+@unittest.skipUnless(os.environ.get("ONEDOORAI_TEST_PG"), "ONEDOORAI_TEST_PG (a PostgreSQL to test against) is not set")
 class RealPostgresTest(unittest.TestCase):
     """Against a real PostgreSQL (CI: a postgres:16 service container): the table, writes, the reader, the task index."""
 

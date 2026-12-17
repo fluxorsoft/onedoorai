@@ -1,5 +1,7 @@
 # Step 2: what LiteLLM serves. Models, teams, failover and keys, from the settings files, through the admin service.
-# Runs in the runner (a Cloud Run job inside the VPC); see gateways/litellm/runner/.
+# Runs in the runner (a Cloud Run job inside the VPC on Google Cloud, an ECS task on AWS); see gateways/litellm/runner/.
+# cloud (gcp, the default, or aws) says which edition's rows it makes: vertex and vllm rows on Google Cloud; bedrock and
+# vllm rows on AWS. On AWS the runner replaces the gcs backend with s3 (run.sh, STATE_BACKEND=s3).
 terraform {
   required_version = ">= 1.11"
   required_providers {
@@ -13,6 +15,16 @@ terraform {
 variable "settings_dir" {
   type    = string
   default = "../../../settings/example"
+}
+
+variable "cloud" {
+  type        = string
+  default     = "gcp"
+  description = "the edition this runs for: gcp (Vertex AI rows, Google Cloud teams) or aws (Bedrock rows, AWS teams)"
+  validation {
+    condition     = contains(["gcp", "aws"], var.cloud)
+    error_message = "cloud is gcp or aws"
+  }
 }
 
 variable "admin_url" {
@@ -69,7 +81,10 @@ locals {
 
   # 1.1.6 (D6): a vllm row only at a listed endpoint whose host is private. An IPv4 address is private in RFC 1918 or the
   # network's ranges (as integers: no cidrcontains in Terraform); a name is private under .internal or a listed suffix.
-  vllm      = module.settings.vllm_models
+  vllm    = module.settings.vllm_models
+  bedrock = module.settings.bedrock_models
+  # the providers this edition's rows are made for
+  providers = { gcp = ["vertex", "vllm"], aws = ["bedrock", "vllm"] }[var.cloud]
   endpoints = { for e in var.own_model_endpoints : trimsuffix(e.url, "/") => e }
   ranges = [for r in concat(["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"], var.vpc_ranges) : {
     base = sum([for i, o in split(".", cidrhost(r, 0)) : tonumber(o) * pow(256, 3 - i)])
@@ -90,15 +105,30 @@ locals {
 resource "litellm_model" "this" {
   for_each            = module.settings.deployments
   model_name          = each.value.name
-  custom_llm_provider = each.value.provider == "vllm" ? "hosted_vllm" : "vertex_ai"
-  base_model          = each.value.provider == "vllm" ? local.vllm[each.value.model].served : each.value.model
-  vertex_project      = each.value.provider == "vllm" ? null : each.value.project
-  vertex_location     = each.value.provider == "vllm" ? null : each.value.location
-  model_api_base      = each.value.provider == "vllm" ? "${local.vllm[each.value.model].endpoint}/v1" : null
-  mode                = "chat"
+  custom_llm_provider = lookup({ vllm = "hosted_vllm", bedrock = "bedrock" }, each.value.provider, "vertex_ai")
+  # a Bedrock row (the AWS edition): bedrock/converse/<model id or profile>, in the row's region, with the door's task role
+  base_model      = each.value.provider == "vllm" ? local.vllm[each.value.model].served : each.value.provider == "bedrock" ? "converse/${each.value.model}" : each.value.model
+  vertex_project  = contains(["vllm", "bedrock"], each.value.provider) ? null : each.value.project
+  vertex_location = contains(["vllm", "bedrock"], each.value.provider) ? null : each.value.location
+  # the provider's own field: it reads the region back here, so a region in additional_litellm_params would differ on
+  # every plan (live test 1: the drift check failed right after an apply)
+  aws_region_name = each.value.provider == "bedrock" ? each.value.location : null
+  model_api_base  = each.value.provider == "vllm" ? "${local.vllm[each.value.model].endpoint}/v1" : null
+  mode            = "chat"
   # a vllm row (1.1.6, D6): its price per token, its key by reference (os.environ/, never the value), and its model_info
   # (licence, location, cost_basis), which the admin step moves out of litellm_params (onedoorai.admin)
-  additional_litellm_params = each.value.provider != "vllm" ? {
+  additional_litellm_params = each.value.provider == "bedrock" ? merge({
+    order          = tostring(each.value.order)
+    timeout        = tostring(each.value.timeout)
+    stream_timeout = tostring(each.value.timeout)
+    # the row's region and price, for the usage record and evaluators (moved into model_info by onedoorai.admin); not
+    # base_model, which the provider keeps in model_info itself and reads back (a second one differed on every plan)
+    onedoorai_model_info = jsonencode(merge({ location = each.value.location },
+    local.bedrock[each.value.model].input == null ? {} : { input_cost_per_token = local.bedrock[each.value.model].input, output_cost_per_token = local.bedrock[each.value.model].output }))
+    }, local.bedrock[each.value.model].input == null ? {} : {
+    input_cost_per_token  = format("%.12g", local.bedrock[each.value.model].input)
+    output_cost_per_token = format("%.12g", local.bedrock[each.value.model].output)
+    }) : each.value.provider != "vllm" ? {
     order          = tostring(each.value.order)
     timeout        = tostring(each.value.timeout)
     stream_timeout = tostring(each.value.timeout)
@@ -119,8 +149,8 @@ resource "litellm_model" "this" {
     # since 1.1.5 the settings may name the open edition's providers (gemini, ollama): those rows are made by clouds/vm.
     # 1.1.6 (D6): vllm rows too, at a private endpoint the platform lists (own_model_endpoints)
     precondition {
-      condition     = contains(["vertex", "vllm"], try(each.value.provider, "vertex"))
-      error_message = "${each.value.name}: model '${each.value.model}' has provider '${try(each.value.provider, "vertex")}'; the Google Cloud edition serves vertex models (the open edition's are written by clouds/vm)"
+      condition     = contains(local.providers, try(each.value.provider, "vertex"))
+      error_message = var.cloud == "aws" ? "${each.value.name}: model '${each.value.model}' has provider '${try(each.value.provider, "vertex")}'; the AWS edition serves bedrock and vllm models" : "${each.value.name}: model '${each.value.model}' has provider '${try(each.value.provider, "vertex")}'; the Google Cloud edition serves vertex models (the open edition's are written by clouds/vm)"
     }
     precondition {
       condition     = each.value.provider != "vllm" || contains(keys(local.endpoints), try(local.vllm[each.value.model].endpoint, ""))
@@ -161,8 +191,8 @@ resource "litellm_team" "this" {
   depends_on                  = [litellm_model.this]
   lifecycle {
     precondition {
-      condition     = each.value.cloud == "gcp"
-      error_message = "${each.key}: cloud '${each.value.cloud}': this settings folder's team is for the open edition (clouds/vm), not Google Cloud"
+      condition     = each.value.cloud == var.cloud
+      error_message = each.value.cloud == "vm" ? "${each.key}: cloud 'vm': this settings folder's team is for the open edition (clouds/vm), not ${var.cloud == "aws" ? "AWS" : "Google Cloud"}" : "${each.key}: cloud '${each.value.cloud}': this platform is the ${var.cloud == "aws" ? "AWS" : "Google Cloud"} edition (cloud: ${var.cloud})"
     }
   }
 }

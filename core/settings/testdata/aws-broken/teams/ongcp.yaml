@@ -1,0 +1,9 @@
+owner: a@example.com
+project: some-project
+app_service_account: llm-app
+residency: eu
+models: {chat: {model: eu.amazon.nova-micro-v1:0, locations: [eu-north-1]}}
+budget_monthly_usd: 10
+limits: {rpm: 1, tpm: 1}
+keys: [1]
+key_days: 30

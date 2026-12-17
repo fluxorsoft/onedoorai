@@ -1,0 +1,131 @@
+{
+  "live": true,
+  "release": "1.1.8",
+  "date": "2026-12-16",
+  "region": "eu-north-1",
+  "run": "aws-live-test-4,2026-12-16,eu-north-1,LiteLLM-1.110.3",
+  "adapters": [
+    {
+      "kind": "model_provider",
+      "name": "bedrock",
+      "test": "live/checks/aws_adapters.py",
+      "edition": "aws",
+      "mode": "live",
+      "result": "pass",
+      "checks": [
+        "bedrock"
+      ],
+      "run": "aws-live-test-4,2026-12-16,eu-north-1,LiteLLM-1.110.3",
+      "date": "2026-12-16",
+      "region": "eu-north-1"
+    },
+    {
+      "kind": "guardrail",
+      "name": "bedrock-guardrails",
+      "test": "live/checks/aws_adapters.py",
+      "edition": "aws",
+      "mode": "live",
+      "result": "pass",
+      "checks": [
+        "bedrock-guardrails"
+      ],
+      "run": "aws-live-test-4,2026-12-16,eu-north-1,LiteLLM-1.110.3",
+      "date": "2026-12-16",
+      "region": "eu-north-1"
+    },
+    {
+      "kind": "key_store",
+      "name": "aws-secrets-manager",
+      "test": "live/checks/aws_adapters.py",
+      "edition": "aws",
+      "mode": "live",
+      "result": "pass",
+      "checks": [
+        "aws-secrets-manager"
+      ],
+      "run": "aws-live-test-4,2026-12-16,eu-north-1,LiteLLM-1.110.3",
+      "date": "2026-12-16",
+      "region": "eu-north-1"
+    },
+    {
+      "kind": "evidence_store",
+      "name": "s3",
+      "test": "live/checks/aws_adapters.py",
+      "edition": "aws",
+      "mode": "live",
+      "result": "pass",
+      "checks": [
+        "s3-aws"
+      ],
+      "run": "aws-live-test-4,2026-12-16,eu-north-1,LiteLLM-1.110.3",
+      "date": "2026-12-16",
+      "region": "eu-north-1"
+    },
+    {
+      "kind": "cost_sink",
+      "name": "postgres",
+      "test": "live/checks/aws_adapters.py",
+      "edition": "aws",
+      "mode": "live",
+      "result": "pass",
+      "checks": [
+        "postgres-rds"
+      ],
+      "run": "aws-live-test-4,2026-12-16,eu-north-1,LiteLLM-1.110.3",
+      "date": "2026-12-16",
+      "region": "eu-north-1"
+    }
+  ],
+  "checks": [
+    {
+      "check": "bedrock",
+      "group": "model routing",
+      "edition": "aws",
+      "mode": "live",
+      "result": "pass",
+      "test": "live/checks/aws_adapters.py",
+      "kind": "model_provider",
+      "name": "bedrock"
+    },
+    {
+      "check": "bedrock-guardrails",
+      "group": "guardrails",
+      "edition": "aws",
+      "mode": "live",
+      "result": "pass",
+      "test": "live/checks/aws_adapters.py",
+      "kind": "guardrail",
+      "name": "bedrock-guardrails"
+    },
+    {
+      "check": "aws-secrets-manager",
+      "group": "authentication",
+      "edition": "aws",
+      "mode": "live",
+      "result": "pass",
+      "test": "live/checks/aws_adapters.py",
+      "kind": "key_store",
+      "name": "aws-secrets-manager"
+    },
+    {
+      "check": "s3-aws",
+      "group": "database",
+      "edition": "aws",
+      "mode": "live",
+      "result": "pass",
+      "test": "live/checks/aws_adapters.py",
+      "kind": "evidence_store",
+      "name": "s3"
+    },
+    {
+      "check": "postgres-rds",
+      "group": "usage and cost",
+      "edition": "aws",
+      "mode": "live",
+      "result": "pass",
+      "test": "live/checks/aws_adapters.py",
+      "kind": "cost_sink",
+      "name": "postgres"
+    }
+  ]
+}

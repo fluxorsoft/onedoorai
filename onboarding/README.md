@@ -17,7 +17,7 @@ Make a **private** repository from this folder: its settings name projects, and 
 
 ## Workflows
 
-![Your onboarding repository: every workflow, and when it runs](https://raw.githubusercontent.com/fluxorsoft/onedoorai/v1.1.7/docs/images/15-onboarding-workflows.png)
+![Your onboarding repository: every workflow, and when it runs](https://raw.githubusercontent.com/fluxorsoft/onedoorai/v1.1.8/docs/images/15-onboarding-workflows.png)
 
 | Workflow | When | Does |
 |---|---|---|
@@ -39,7 +39,13 @@ walks through a candidate, its approval, a re-test and the scorecard.
 the job is exchanged (workload identity federation) for a short-lived token of the deployer service account. What each
 action runs:
 
-![deploy.yml: what each action runs](https://raw.githubusercontent.com/fluxorsoft/onedoorai/v1.1.7/docs/images/16-deploy-actions.png)
+![deploy.yml: what each action runs](https://raw.githubusercontent.com/fluxorsoft/onedoorai/v1.1.8/docs/images/16-deploy-actions.png)
+
+## On AWS
+
+The same repository runs the AWS edition: set the repository variable `ONEDOORAI_CLOUD` to `aws` and follow
+[examples/aws/README.md](examples/aws/README.md). `deploy.yml` then calls the gateway's `deploy-aws.yml` (signing in
+to AWS with GitHub's OIDC token, no stored key), and the eval gate workflows run the gate as a task inside your VPC.
 
 ## Set up
 

@@ -33,6 +33,8 @@ RUN uv pip freeze > /tmp/litellm-held.txt \
     && test "$(uv pip show litellm | sed -n 's/^Version: //p')" = 1.110.3
 COPY gateways/litellm/gateway/guard.py gateways/litellm/gateway/usage.py gateways/litellm/gateway/capture.py gateways/litellm/open/doorguard.py /etc/litellm/
 COPY src/onedoorai /opt/onedoorai/onedoorai
+# the AWS edition runs this image too, with its own settings (DB-driven, Redis, the guardrail bridge)
+COPY gateways/litellm/aws/config.yaml /etc/litellm/config-aws.yaml
 
 FROM base AS classifier-build
 # torch for the CPU from PyTorch's own index; transformers below 5 (Prompt Guard 2 scores wrongly on 5.x). transformers

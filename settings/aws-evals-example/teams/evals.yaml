@@ -1,0 +1,13 @@
+cloud: aws
+owner: ai-safety@example.com
+residency: eu
+models:
+  next: {model: eu.amazon.nova-micro-v1:0, locations: [eu-north-1]}
+  judge: {model: eu.amazon.nova-lite-v1:0, locations: [eu-north-1]}
+budget_monthly_usd: 5
+limits: {rpm: 60, tpm: 200000}
+keys: [1]
+key_days: 30
+eval_keys:                     # made by the key step, like team keys; never by hand
+  candidate: {models: "*candidates", budget_usd: 2}
+  judge: {models: [judge], budget_usd: 1}

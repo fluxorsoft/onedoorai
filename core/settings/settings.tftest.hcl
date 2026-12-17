@@ -424,3 +424,53 @@ run "a_google_team_still_needs_its_project_and_service_account" {
     error_message = join("\n", output.errors)
   }
 }
+
+# The AWS edition: a team with cloud: aws needs no Google project or service account (its project is its own name, the
+# place of its keys), and its Bedrock models make rows with the bedrock provider
+run "an_aws_team_with_bedrock_models" {
+  command = plan
+  variables {
+    dir = "./testdata/aws"
+  }
+  assert {
+    condition = (length(output.errors) == 0 && output.teams["support"].cloud == "aws" && output.teams["support"].project == "support"
+      && output.deployments["support/chat/eu-north-1"].provider == "bedrock" && output.deployments["support/chat/eu-north-1"].order == 1
+    && output.adapters.key_store == "aws-secrets-manager" && output.adapters.model_provider == "bedrock")
+    error_message = jsonencode([output.errors, output.deployments])
+  }
+}
+
+run "a_bedrock_model_is_for_aws_teams_only" {
+  command = plan
+  variables {
+    dir = "./testdata/aws-broken"
+  }
+  expect_failures = [output.teams, output.deployments]
+  assert {
+    condition     = anytrue([for e in output.errors : strcontains(e, "ongcp/chat: model 'eu.amazon.nova-micro-v1:0' is a Bedrock model, served only to a team with cloud: aws")])
+    error_message = join("\n", output.errors)
+  }
+}
+
+run "an_aws_team_keeps_its_words_for_iam_readers" {
+  command = plan
+  variables {
+    dir = "./testdata/aws-capture"
+  }
+  assert {
+    condition     = length(output.errors) == 0 && output.capture["support"].days == 30 && output.capture["support"].readers == ["arn:aws:iam::123456789012:role/support-leads"]
+    error_message = jsonencode([output.errors, output.capture])
+  }
+}
+
+run "on_aws_a_capture_reader_is_an_iam_arn" {
+  command = plan
+  variables {
+    dir = "./testdata/aws-capture-broken"
+  }
+  expect_failures = [output.teams, output.deployments]
+  assert {
+    condition     = anytrue([for e in output.errors : strcontains(e, "support: on AWS a capture reader is an IAM role or user ARN")]) && !anytrue([for e in output.errors : strcontains(e, "user:, group: or serviceAccount:")])
+    error_message = join("\n", output.errors)
+  }
+}

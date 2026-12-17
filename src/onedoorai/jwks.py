@@ -201,6 +201,24 @@ class SecretStore:
             self._call(f"https://secretmanager.googleapis.com/v1/{v['name']}:destroy", {})
 
 
+class KeyStoreJwks:
+    """The AWS edition (and any other key store adapter): <issuer name> in the place JWKS_PREFIX names (jwks/: on AWS
+    the secret <prefix>/jwks/<issuer>), through the key store adapter KEY_STORE. Old versions need no pruning there:
+    Secrets Manager keeps the current and previous version labelled and drops unlabelled ones itself."""
+
+    def __init__(self, store, where):
+        self.store, self.where = store, where
+
+    def read(self, name):
+        return self.store.read(self.where, name)
+
+    def write(self, name, value):
+        self.store.write(self.where, value, name)
+
+    def prune(self, name, keep):
+        return None
+
+
 def run(issuers, store, get=https_get, now=None, say=print):
     failed = 0
     for issuer in issuers:
@@ -224,7 +242,12 @@ def main(argv=None):
     from .adapters.identity.oidc import issuers_from
 
     checked = issuers_from(issuers)  # the same checks as the gateway's (https issuer, algorithms)
-    store = SecretStore(os.environ["JWKS_PROJECT"], os.environ.get("JWKS_PREFIX", "llm-jwks-"))
+    if os.environ.get("JWKS_PROJECT"):  # Google Cloud, as in 1.1.6
+        store = SecretStore(os.environ["JWKS_PROJECT"], os.environ.get("JWKS_PREFIX", "llm-jwks-"))
+    else:  # any other key store adapter (aws-secrets-manager on AWS): JWKS_PREFIX is the place, e.g. jwks/
+        from .core.adapters import load
+
+        store = KeyStoreJwks(load("key_store", os.environ["KEY_STORE"]), os.environ.get("JWKS_PREFIX", "jwks/").strip("/"))
     return run([{**v, "name": n} for n, v in checked.items()], store)
 
 

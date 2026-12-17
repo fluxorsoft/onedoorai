@@ -217,3 +217,48 @@ class GuardTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DictKeyStore:
+    """A key store adapter's read and write, as aws-secrets-manager offers them (<prefix>/<where>/<secret>)."""
+
+    def __init__(self):
+        self.secrets = {}
+
+    def read(self, where, secret):
+        return self.secrets.get(f"{where}/{secret}")
+
+    def write(self, where, value, secret="llm-gateway-key"):
+        self.secrets[f"{where}/{secret}"] = value
+
+
+@unittest.skipIf(jwt is None, "PyJWT and cryptography are not installed (pip install onedoorai[oidc])")
+class AwsPublishedKeysTest(unittest.TestCase):
+    """The AWS edition: the job publishes through the key store adapter to jwks/<issuer>, and the door reads the same
+    place through AGENT_JWKS_PREFIX=jwks/ (no internet route at the door)."""
+
+    def test_the_job_writes_where_the_door_reads(self):
+        from onedoorai.adapters.identity.oidc import OidcIdentity
+        from onedoorai.litellm.identity import published_jwks
+
+        idp, keys = PretendIssuer(), DictKeyStore()
+        store = jw.KeyStoreJwks(keys, "jwks")
+        self.assertEqual(jw.refresh(dict(ISSUER), store, lambda url: json.dumps(idp.fetch(url)).encode(), NOW)[0], "published")
+        self.assertEqual(list(keys.secrets), ["jwks/acme"])
+
+        def no_network(url):
+            raise AssertionError(f"the door fetched {url}")
+        oidc = OidcIdentity(SETTINGS, fetch=no_network, jwks_source=published_jwks("jwks/", keys.read), refresh=300)
+        self.assertEqual(oidc.verify(idp.token(), "door").subject, "svc-1")
+
+    def test_main_uses_the_key_store_when_there_is_no_google_project(self):
+        keys = DictKeyStore()
+        env = {"JWKS_ISSUERS": json.dumps([ISSUER]), "KEY_STORE": "aws-secrets-manager", "JWKS_PREFIX": "jwks/"}
+        with mock.patch.dict(os.environ, env, clear=False), mock.patch.dict(os.environ, {"JWKS_PROJECT": ""}), \
+                mock.patch("onedoorai.core.adapters.load", return_value=keys) as load, \
+                mock.patch.object(jw, "run", return_value=0) as run:
+            self.assertEqual(jw.main(), 0)
+        load.assert_called_once_with("key_store", "aws-secrets-manager")
+        store = run.call_args[0][1]
+        self.assertIsInstance(store, jw.KeyStoreJwks)
+        self.assertEqual((store.store, store.where), (keys, "jwks"))

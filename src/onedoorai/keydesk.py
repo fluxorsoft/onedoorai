@@ -232,16 +232,22 @@ async def _answer(send, code, body):
 
 
 def key_reader(name=None):
-    """(team, project, handle) -> the newest key: the VM's members folder (files) or the member's secret (Google)."""
+    """(team, project, handle) -> the newest key: the VM's members folder (files), or the member's secret, llm-key-<handle>
+    in the team's place (Secret Manager on Google Cloud; any other installed key store, e.g. aws-secrets-manager)."""
     name = name or os.environ.get("KEY_STORE") or "secret-manager"
     if name == "files":
         from .adapters.key_store.files import Files
 
         store = Files(root=os.environ.get("KEY_STORE_DIR"))
         return lambda team, project, handle: store.read("members", f"{team}.{handle}")
-    from .adapters.key_store.secret_manager import SecretManager
+    if name == "secret-manager":
+        from .adapters.key_store.secret_manager import SecretManager
 
-    store = SecretManager()
+        store = SecretManager()
+    else:
+        from .core.adapters import load
+
+        store = load("key_store", name)
     return lambda team, project, handle: store.read(project, f"llm-key-{handle}")
 
 

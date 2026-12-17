@@ -1,0 +1,4 @@
+# model_provider/bedrock: written by scripts/levels.py from live results; never by hand
+level: certified
+records:
+  - {"release": "1.1.8", "date": "2026-12-16", "result": "pass", "test": "live/checks/aws_adapters.py", "region": "eu-north-1", "run": "aws-live-test-4,2026-12-16,eu-north-1,LiteLLM-1.110.3", "edition": "aws"}
