@@ -56,7 +56,7 @@ key from the key desk by signing in.
 
 ## Adapters and their levels
 
-Certified: a live pass against the real service for this release. Tested: a live pass for an earlier release only.
+Certified: a live pass against the real service for this release, or an earlier live pass with the adapter's code unchanged since (`scripts/levels.py carry`; the table shows the real last live pass, and changing the adapter needs a new one). Tested: a live pass for an earlier release, the code changed since.
 Community: documented and unit-tested against the provider's published behaviour, with no live guarantee
 (conformance tests with pretend services on every change). A pass says what it was tested against (for example
 `against keycloak-26.4`), and only that is claimed. The table is written by `scripts/levels.py table` from
@@ -68,19 +68,19 @@ Community: documented and unit-tested against the provider's published behaviour
 | model_provider | `bedrock` | Certified | 1.1.8 (2026-12-16) |
 | model_provider | `gemini` | Certified | 1.1.7 (2026-12-04) |
 | model_provider | `ollama` | Certified | 1.1.7 (2026-12-04) |
-| model_provider | `vertex` | Tested | 1.1.6 (2026-12-03) |
+| model_provider | `vertex` | Certified | 1.1.6 (2026-12-03) |
 | model_provider | `vllm` | Certified | 1.1.7 (2026-12-04, against vllm-0.34.0-cpu) |
 | guardrail | `bedrock-guardrails` | Certified | 1.1.8 (2026-12-16) |
 | guardrail | `classifier` | Certified | 1.1.7 (2026-12-04) |
-| guardrail | `model-armor` | Tested | 1.1.6 (2026-12-03) |
+| guardrail | `model-armor` | Certified | 1.1.6 (2026-12-03) |
 | guardrail | `presidio` | Certified | 1.1.7 (2026-12-04) |
 | guardrail | `rules` | Certified | 1.1.7 (2026-12-04) |
-| identity | `google` | Tested | 1.1.6 (2026-12-03) |
+| identity | `google` | Certified | 1.1.6 (2026-12-03) |
 | identity | `oidc` | Certified | 1.1.7 (2026-12-04, against keycloak-26.4.7) |
-| cost_sink | `bigquery` | Tested | 1.1.6 (2026-12-03) |
+| cost_sink | `bigquery` | Certified | 1.1.6 (2026-12-03) |
 | cost_sink | `postgres` | Certified | 1.1.8 (2026-12-16) |
 | evidence_store | `files` | Certified | 1.1.7 (2026-12-04) |
-| evidence_store | `gcs` | Tested | 1.1.6 (2026-12-03) |
+| evidence_store | `gcs` | Certified | 1.1.6 (2026-12-03) |
 | evidence_store | `s3` | Certified | 1.1.8 (2026-12-16) |
 | key_store | `aws-secrets-manager` | Certified | 1.1.8 (2026-12-16) |
 | key_store | `files` | Certified | 1.1.7 (2026-12-04) |

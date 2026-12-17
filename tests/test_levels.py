@@ -57,7 +57,7 @@ class LevelsTest(unittest.TestCase):
         levels.record(self.results(), root=self.root)                        # model-armor: a live pass for 1.1.3
         src = levels.source(self.root / "adapters" / "guardrail" / "model-armor" / "level.yaml", self.root)
         same = src.read_bytes()
-        done, kept = levels.carry("1.1.3", "1.1.4", root=self.root, show=lambda rel: same, today="2026-12-17")
+        done, kept = levels.carry("1.1.3", "1.1.4", root=self.root, show=lambda rel, release: same, today="2026-12-17")
         self.assertEqual([p.parent.name for p in done], ["model-armor"])
         self.assertEqual(self.level()["level"], "certified")
         self.assertEqual(levels.check("1.1.4", root=self.root), [])
@@ -67,9 +67,19 @@ class LevelsTest(unittest.TestCase):
         self.assertTrue(any("changed after it was carried forward" in p for p in problems))
         self.assertTrue(any("records show 'tested' for 1.1.4" in p for p in problems))
 
+    def test_without_from_each_adapter_is_carried_from_its_own_last_live_pass(self):
+        levels.record(self.results(), root=self.root)                        # last live pass 1.1.3
+        asked = []
+        done, _ = levels.carry(None, "1.1.5", root=self.root, show=lambda rel, release: asked.append(release) or
+                               levels.source(self.root / "adapters" / "guardrail" / "model-armor" / "level.yaml", self.root).read_bytes(),
+                               today="2026-12-17")
+        self.assertEqual(asked, ["1.1.3"])                                   # compared with v1.1.3, its own release
+        self.assertEqual(self.level()["records"][-1]["carried_from"], "1.1.3")
+        self.assertEqual(levels.check("1.1.5", root=self.root), [])
+
     def test_an_adapter_changed_since_the_tag_is_not_carried(self):
         levels.record(self.results(), root=self.root)
-        done, kept = levels.carry("1.1.3", "1.1.4", root=self.root, show=lambda rel: b"older code", today="2026-12-17")
+        done, kept = levels.carry("1.1.3", "1.1.4", root=self.root, show=lambda rel, release: b"older code", today="2026-12-17")
         self.assertEqual(done, [])
         self.assertEqual([p.parent.name for p in kept], ["model-armor"])
         self.assertTrue(levels.check("1.1.4", root=self.root))

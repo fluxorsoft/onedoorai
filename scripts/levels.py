@@ -29,9 +29,10 @@ as before). identity/oidc and model_provider/vllm entries say `against` (the pro
 against, for example keycloak-26.4 or vllm-0.34.0-cpu): refused without it. `against` and `edition` are kept in the
 record, and the table shows `against`.
 
-Carried forward (founder decision, 1.1.8): `carry --from 1.1.7 --to 1.1.8` adds, for each adapter with a live pass in
-1.1.7 and none in 1.1.8 whose source (src/onedoorai/adapters/<kind>/<name>.py) is byte for byte the one at the v1.1.7
-tag, a record {"release": "1.1.8", "result": "pass", "carried_from": "1.1.7", "source_sha256": ...}. It counts as a
+Carried forward (founder decision, 1.1.8): `carry --to 1.1.8` adds, for each adapter with no pass for 1.1.8 whose source
+(src/onedoorai/adapters/<kind>/<name>.py) is byte for byte the one at the tag of its last live pass (v1.1.7, or v1.1.6
+for the Google adapters; `--from` limits it to one release), a record {"release": "1.1.8", "result": "pass",
+"carried_from": "<that release>", "source_sha256": ...}. It counts as a
 pass for 1.1.8 only while the source still has that hash: change the adapter and `check` fails until a new live pass.
 Tables and the dashboard still show the last real live pass (1.1.7), never a carried one.
 
@@ -219,26 +220,30 @@ def carry(frm, to, root=ROOT, show=None, today=None):
     import subprocess
 
     if show is None:
-        def show(rel):
-            out = subprocess.run(["git", "-C", str(root), "show", f"v{frm}:{rel}"], capture_output=True)
+        def show(path, release):
+            out = subprocess.run(["git", "-C", str(root), "show", f"v{release}:{path}"], capture_output=True)
             return out.stdout if out.returncode == 0 else None
     today = today or datetime.date.today().isoformat()
     done, kept = [], []
     for p in files(root):
         v = read(p)
         records = list(v.get("records") or [])
-        if not any(r.get("release") == frm for r in live(records)) or any(r.get("release") == frm and r.get("result") == "fail" for r in records):
+        passes = live(records)
+        if not passes:
+            continue  # never passed live: nothing to carry
+        rel = frm or passes[-1].get("release")  # the last real live pass, unless --from names one
+        if not any(r.get("release") == rel for r in passes) or any(r.get("release") == rel and r.get("result") == "fail" for r in records):
             continue
         if any(r.get("release") == to and r.get("result") == "pass" for r in records):
             continue  # a live (or carried) pass for the new release already
         src = source(p, root)
-        then = show(src.relative_to(root).as_posix())
+        then = show(src.relative_to(root).as_posix(), rel)
         if then is None or not src.exists() or digest(then) != digest(src.read_bytes()):
             kept.append(p)  # changed since frm: needs its own live pass
             continue
-        last = [r for r in live(records) if r.get("release") == frm][-1]
-        records.append({"release": to, "date": today, "result": "pass", "test": last.get("test"), "carried_from": frm,
-                        "source_sha256": digest(src.read_bytes()), "run": f"carried forward from {frm}: adapter code unchanged"})
+        last = [r for r in passes if r.get("release") == rel][-1]
+        records.append({"release": to, "date": today, "result": "pass", "test": last.get("test"), "carried_from": rel,
+                        "source_sha256": digest(src.read_bytes()), "run": f"carried forward from {rel}: adapter code unchanged"})
         write(p, {"level": level(records, to), "records": records})
         done.append(p)
     return done, kept
@@ -253,7 +258,7 @@ def main(argv=None):
     r.add_argument("--results", required=True)
     sub.add_parser("table")
     k = sub.add_parser("carry")
-    k.add_argument("--from", dest="frm", required=True)
+    k.add_argument("--from", dest="frm")
     k.add_argument("--to", required=True)
     a = p.parse_args(argv)
     if a.command == "carry":
@@ -261,7 +266,7 @@ def main(argv=None):
         for path in done:
             print("carried", path.relative_to(ROOT).as_posix())
         for path in kept:
-            print("changed since", a.frm + ", needs a live pass:", path.relative_to(ROOT).as_posix())
+            print("changed since its last live pass, needs a new one:", path.relative_to(ROOT).as_posix())
         return 0
     if a.command == "table":
         readme = ROOT / "README.md"
