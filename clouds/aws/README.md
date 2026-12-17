@@ -149,6 +149,12 @@ service and the second region's door take the new door image (`canary_door`) whi
 runner checks LiteLLM still accepts the way keys are made (`MODE=probe`) and applies the settings. Only then does the
 first region's door move. A failure stops the lane with the first region untouched. It needs `second_region`.
 
+Tested live (2026-12-17): with a good image, the second door moved first and the first door six minutes later, after
+the probe and the settings passed. With an image that could not start, the probe failed and the lane stopped; the first
+door kept serving on the old image throughout, and ECS's deployment circuit breaker rolled the second door back by
+itself. The admin service stays on the new image, restarting, so keys cannot be changed until you put things right:
+fix the image, or go back to the earlier LiteLLM digest, and run `deploy.sh all` (or the workflow with `deploy`).
+
 ## What it costs (list prices, EU (Stockholm), checked 2026-12-16)
 
 While it is up, at the defaults, about **US$0.35 an hour** (about US$8.40 a day), before model tokens:
