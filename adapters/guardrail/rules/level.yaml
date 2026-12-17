@@ -1,5 +1,5 @@
 # guardrail/rules: written by scripts/levels.py from live results; never by hand
-level: certified
+level: tested
 records:
   - {"release": "1.1.5", "date": "2026-12-02", "result": "pass", "test": "live/test_open_edition.py", "region": "europe-west2", "run": "live acceptance of 1.1.5, open edition, 2 December 2026: one e2-standard-4 VM (Compose, door-classifier with every layer on, SeaweedFS 4.56, Ollama qwen3-0.6b), live/test_open_edition.py in the runner image"}
   - {"release": "1.1.6", "date": "2026-12-03", "result": "pass", "test": "live/checks/open_edition.py", "region": "europe-west2", "run": "1.1.6 live test, open edition, VM odai-116-vm (n2-standard-8), release-1.1.6 b995948, 2026-12-03", "edition": "open"}
