@@ -31,7 +31,10 @@ locals {
   default_guardrail2 = !local.guardrail_on ? null : (var.bedrock_guardrail != null ? (local.cross ? try(var.second_region.bedrock_guardrail, null) : var.bedrock_guardrail) : {
     id = local.guardrails2[var.name].id, version = local.guardrails2[var.name].version
   })
-  team_guardrails2 = { for t, n in module.settings.team_safety : t => "${local.guardrails2["${var.name}-${n}"].id}:${local.guardrails2["${var.name}-${n}"].version}" if local.guardrail_on }
+  team_guardrails2 = merge(
+    { for t, n in module.settings.team_safety : t => "${local.guardrails2["${var.name}-${n}"].id}:${local.guardrails2["${var.name}-${n}"].version}" if local.guardrail_on },
+    local.judge_key != null ? { (local.judge_key) = "${local.guardrails2["${var.name}-judge"].id}:${local.guardrails2["${var.name}-judge"].version}" } : {},
+  )
   # the first door's settings, with the second region's Redis, region and guardrails
   door_env2 = [for e in local.door_env : (
     e.name == "REDIS_HOST" ? { name = e.name, value = try(aws_elasticache_replication_group.second[0].primary_endpoint_address, "") } :

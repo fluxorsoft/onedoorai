@@ -420,6 +420,27 @@ run "the_platform_makes_its_bedrock_guardrails_as_google_cloud_makes_model_armor
   }
 }
 
+run "the_judge_key_gets_a_guardrail_without_the_prompt_attack_filter" {
+  command = apply
+  variables {
+    settings_dir = "../../../settings/aws-evals-example"
+    guardrails   = "rules,bedrock-guardrails"
+    eval_gate    = true
+  }
+  assert {
+    condition     = one([for f in module.guardrails.filters["onedoorai-judge"] : f.input_strength if f.type == "PROMPT_ATTACK"]) == "NONE" && one([for f in module.guardrails.filters["onedoorai-judge"] : f.input_strength if f.type == "VIOLENCE"]) == "MEDIUM"
+    error_message = "the judge's guardrail has no prompt-attack filter and keeps the others"
+  }
+  assert {
+    condition     = one([for f in module.guardrails.filters["onedoorai"] : f.input_strength if f.type == "PROMPT_ATTACK"]) == "MEDIUM"
+    error_message = "the default guardrail keeps its prompt-attack filter"
+  }
+  assert {
+    condition     = keys(jsondecode([for e in jsondecode(aws_ecs_task_definition.door.container_definitions)[0].environment : e.value if e.name == "BEDROCK_GUARDRAILS"][0])) == ["evals_judge"]
+    error_message = "the door asks the judge's guardrail for the judge key only"
+  }
+}
+
 run "your_own_key_everywhere" {
   command = apply
   variables {

@@ -256,6 +256,15 @@ class BedrockGuardrailsTest(unittest.TestCase):
         self.run_check(g, team="research")
         self.assertIn("/guardrail/gr999/version/5/apply", self.http.calls[0]["url"])
 
+    def test_the_judge_key_has_its_own_guardrail_and_no_other_key_does(self):
+        g = self.make(guardrail_answer("NONE"), teams={"evals_judge": "grjudge:1", "support": "gr2:1"})
+        self.assertTrue(g.keyed("evals_judge"))
+        self.assertFalse(g.keyed("support"))  # a team's name is not a key
+        self.assertFalse(g.keyed("evals_candidate"))
+        self.assertFalse(g.keyed(None or ""))
+        self.run_check(g, team="evals_judge")
+        self.assertIn("/guardrail/grjudge/version/1/apply", self.http.calls[0]["url"])
+
     def test_a_draft_or_missing_guardrail_is_refused_at_start(self):
         with self.assertRaises(ValueError):
             BedrockGuardrails(environ=dict(STATIC, BEDROCK_GUARDRAIL_ID="gr1", BEDROCK_GUARDRAIL_VERSION="DRAFT"))

@@ -32,7 +32,7 @@ from litellm.integrations.custom_guardrail import CustomGuardrail
 from litellm.types.guardrails import GuardrailEventHooks
 
 from ..core.adapters import GUARD_SECONDS, guard, load, refusal
-from .text import MAX_TEXT, caller, everything, team_of
+from .text import MAX_TEXT, caller, everything, key_of, team_of
 
 UNAVAILABLE = "guardrail_unavailable"
 CLASSIFIERS = ("qwen3guard-gen", "prompt-guard-2")
@@ -113,7 +113,7 @@ class DoorGuardrail(CustomGuardrail):
     async def check(self, door_text, caller_text, direction, data):
         """Every layer for this direction, together; the first refusal in layer order, or None. In order (O1): the
         classifier only when the other layers passed."""
-        team = team_of(data) or ""
+        team, key = team_of(data) or "", key_of(data)
         asked = [g for g in self.layers if direction in getattr(g, "directions", ("request", "response"))]
         groups = [asked]
         if getattr(self, "in_order", False):
@@ -122,8 +122,10 @@ class DoorGuardrail(CustomGuardrail):
             # a layer that reads the caller's words only gets them on a request; an answer is the model's, read whole
             texts = [caller_text if getattr(g, "reads", "door") == "caller" and direction == "request" else door_text
                      for g in group]
-            verdicts = await asyncio.gather(*(guard(g, t, direction=direction, team=team, timeout=getattr(g, "seconds", GUARD_SECONDS))
-                                              if t.strip() else _allowed() for g, t in zip(group, texts)))
+            # a layer with rules of its own for one key (Bedrock: the eval team's judge) is asked as that key
+            whom = [key if key and getattr(g, "keyed", None) and g.keyed(key) else team for g in group]
+            verdicts = await asyncio.gather(*(guard(g, t, direction=direction, team=w, timeout=getattr(g, "seconds", GUARD_SECONDS))
+                                              if t.strip() else _allowed() for g, t, w in zip(group, texts, whom)))
             for g, v in zip(group, verdicts):
                 if not (v.allowed and v.complete):
                     return g, v

@@ -148,6 +148,20 @@ class DoorGuardrailTest(unittest.TestCase):
             run(g.async_post_call_success_hook(dict(REQUEST), None, SimpleNamespace(choices=[SimpleNamespace(message=msg)])))
         self.assertEqual(Layer.seen[-1][:2], ("bedrock-guardrails", "response"))
 
+    def test_a_keyed_layer_is_asked_as_the_key_and_the_others_as_the_team(self):
+        # Bedrock Guardrails: the eval team's judge key has its own guardrail (no prompt-attack filter)
+        cloud = Layer("bedrock-guardrails", reads="caller")
+        cloud.keyed = lambda key: key == "evals_judge"
+        rules = Layer("rules")
+        g = make([rules, cloud])
+        judged = {**REQUEST, "metadata": {"user_api_key_team_alias": "evals", "user_api_key_alias": "evals_judge"}}
+        run(g.async_pre_call_hook(None, None, judged, "completion"))
+        self.assertEqual(sorted((n, t) for n, _, _, t in Layer.seen), [("bedrock-guardrails", "evals_judge"), ("rules", "evals")])
+        Layer.seen.clear()
+        other = {**REQUEST, "metadata": {"user_api_key_team_alias": "evals", "user_api_key_alias": "evals_candidate"}}
+        run(g.async_pre_call_hook(None, None, other, "completion"))
+        self.assertEqual(sorted((n, t) for n, _, _, t in Layer.seen), [("bedrock-guardrails", "evals"), ("rules", "evals")])
+
     def test_answers_are_checked_by_the_layers_that_read_answers(self):
         msg = SimpleNamespace(content="Your card CARDWORD", reasoning_content=None, thinking_blocks=None, tool_calls=None)
         with self.assertRaises(HTTPException):

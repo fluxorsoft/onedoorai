@@ -16,7 +16,8 @@ checks) is made by the AWS platform module or by the platform team; this adapter
   is on ANONYMIZE, and an answer holding one is refused. To refuse a type in questions too, put it on BLOCK (live test
   on AWS, 2026-12-16).
 - Per team: BEDROCK_GUARDRAILS, a JSON map {team: "<id>:<version>"}; a team not named uses BEDROCK_GUARDRAIL_ID and
-  BEDROCK_GUARDRAIL_VERSION (default "1"; DRAFT is refused: a published version only).
+  BEDROCK_GUARDRAIL_VERSION (default "1"; DRAFT is refused: a published version only). The map may also name the eval
+  team's judge key (`<team>_judge`): the door asks that guardrail for the judge's calls (see keyed()).
 - Text longer than max_characters (BEDROCK_GUARDRAIL_MAX_CHARACTERS, default 100,000) is refused before the call.
 """
 import asyncio
@@ -89,6 +90,12 @@ class BedrockGuardrails:
         self._creds = credentials or CredentialSource(environ=env, http=http)
         self._http = http
         self._env = env
+
+    def keyed(self, key):
+        """True when BEDROCK_GUARDRAILS names this key itself: the eval team's judge key (`<team>_judge`), whose
+        guardrail has no prompt-attack filter (Inspect's grading instructions are the gate's own words, sent as the
+        user's message; founder decision, live test 4). Every other filter still applies."""
+        return key in self.teams and key.endswith("_judge")
 
     def ref(self, team):
         if team in self.teams:
