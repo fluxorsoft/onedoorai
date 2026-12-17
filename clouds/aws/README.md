@@ -14,10 +14,10 @@ on AWS's own services. One region, two availability zones, private subnets only;
 | Database | RDS PostgreSQL 16: LiteLLM's keys, teams and spend, and the usage records (`postgres` cost sink) |
 | Limits | ElastiCache Redis (TLS, AUTH), shared by the door's copies |
 | Evidence, admin record | S3 with Object Lock (`s3` adapter), write-once |
-| Schedules | EventBridge Scheduler: the drift check, budget levels, the admin record |
+| Schedules | EventBridge Scheduler: the drift check, budget levels, the admin record, the price check (`price_check`), the issuers' keys (agents by OIDC) |
 | Alarms | CloudWatch: 5xx, an unhealthy door copy, database storage, a team at 80% of its budget |
 | No internet route | no internet gateway, no NAT; VPC endpoints for Bedrock, Secrets Manager, Logs, ECR, STS and S3 |
-| Deploys | `deploy-aws.yml` with GitHub's OIDC (no stored keys), from the settings repository's `gateway` environment |
+| Deploys | `deploy-aws.yml` with GitHub's OIDC (no stored keys), from the settings repository's `gateway` environment (or its main branch, where the GitHub plan has no environments) |
 | Dashboard (off unless `dashboard` is set) | the read-only dashboard in the private subnets, behind oauth2-proxy (`proxy` sign-in) and the customer's identity provider at `dashboard.<domain>`; the proxy alone runs in egress subnets with one NAT gateway |
 
 OneDoorAI owns the door, not the roads to it: teams' apps may run in other VPCs, accounts or regions, and reach the door
@@ -26,7 +26,7 @@ call it (`app_cidrs`); what an app needs is the door's address, its CA (`door_ca
 
 ### Bedrock Guardrails
 
-Since this branch the platform makes its guardrails itself, as the Google Cloud edition makes its Model Armor templates:
+Since 1.1.8 the platform makes its guardrails itself, as the Google Cloud edition makes its Model Armor templates:
 a default one (when `guardrails` names `bedrock-guardrails` and no `bedrock_guardrail` of your own is given: medium
 filters, prompt attacks on input, financial and government numbers and credentials blocked) and one per catalogue
 `safety` rule set a team uses (the team's `safety:`), each published as version 1. Levels map from Model Armor's:
@@ -39,6 +39,13 @@ listed and the first refusal wins, so a prompt the rules know is refused before 
 refuses the call, even where Bedrock would only mask the text: the door never passes on words it did not write. Bedrock
 masks (ANONYMIZE) sensitive information in model answers only, so a question holding, say, an email address passes;
 put a type on BLOCK to refuse it in questions as well.
+
+On requests, Bedrock reads only the caller's words: the end user's and tools' messages, not the app's own system or
+developer prompt (Bedrock's prompt-attack filter otherwise flags ordinary system prompts such as "You answer for
+Example Retail"). The open guards still read everything, and answers are read whole. The eval gate's judge key
+(`<team>_judge`) gets a guardrail of its own without the prompt-attack filter, because Inspect sends its grading
+instructions as the user's message; every other filter still applies to it, and the candidate and scorecard calls stay
+fully guarded, so the scorecard measures what apps get.
 
 ### Agents by OIDC
 

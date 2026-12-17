@@ -107,7 +107,7 @@ LiteLLM stays at 1.110.3.
 - **Everything the Google Cloud edition has:** agents by OIDC, the key desk and the developers' door, keeping the words
   (encrypted, deleted after the days you set, readable by named readers only), cost reports as PostgreSQL views
   ([docs/reports](docs/reports)), per-team safety rules (one Bedrock guardrail per rule set), MCP tool servers and
-  provider tools, your own KMS keys everywhere (`kms_key`), a data perimeter on the VPC endpoints (`perimeter`), the
+  provider tools, your own KMS keys everywhere (`kms_keys`), a data perimeter on the VPC endpoints (`data_perimeter`), the
   read-only dashboard behind your own OIDC provider, and a second region with DNS failover and an upgrade lane
   (`second_region`, `deploy.sh upgrade`).
 - **Deploy from GitHub with no stored keys:** the `deploy-aws` workflow signs in with GitHub's OIDC; the account number
