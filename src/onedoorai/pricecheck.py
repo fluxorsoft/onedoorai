@@ -2,11 +2,15 @@
 
   onedoorai pricecheck --usage <project.dataset> --billing <project.dataset.table> [--above 10]     (Google Cloud)
   onedoorai pricecheck --cloud aws [--above 10]                                                       (AWS)
+  onedoorai pricecheck --cloud azure [--above 10]                                                     (Azure)
 
 Google Cloud: per team project, the usage record in BigQuery against the billing export. AWS: the account's Amazon
 Bedrock cost in Cost Explorer (usage only, before credits) against the usage records in PostgreSQL (COST_SINK_DSN, the
 read-only user); one line for the account, since every team's calls are made by the door's own role. Cost Explorer
-lags about a day: use the last full week.
+lags about a day: use the last full week. Azure: the Azure OpenAI resources' cost in Cost Management (AZURE_COST_SCOPE,
+the resource group that holds them, and AZURE_OPENAI_RESOURCE_IDS, their ids as JSON; actual cost in USD, before
+credits) against the same usage records; one line for the subscription. The runner's identity reads costs with Cost
+Management Reader on that resource group.
 
 Writes one line per project: {"message": "llm price check", "project", "gateway_usd", "billed_usd", "difference_percent", "level"}.
 level is "drift" when the two differ by more than --above per cent, else "ok". The bill counts every Vertex AI use in the
@@ -113,17 +117,50 @@ def main_aws(above, window, dsn=None, gateway=aws_gateway, billed=aws_billed):
     return compare({"account": g}, {"account": billed(start, end)}, above)
 
 
+# ---- Azure ----------------------------------------------------------------------------------------------------------------
+def azure_billed(start, end, call=None, environ=None):
+    """The Azure OpenAI resources' actual cost in USD in the window, from Cost Management's query API."""
+    env = os.environ if environ is None else environ
+    scope = env["AZURE_COST_SCOPE"].strip("/")
+    ids = [i.lower() for i in json.loads(env.get("AZURE_OPENAI_RESOURCE_IDS") or "[]")]
+    if not ids:
+        raise ValueError("AZURE_OPENAI_RESOURCE_IDS names no resource")
+    if call is None:
+        from .adapters._azure import MANAGEMENT, TokenSource, call as azure_call
+        tokens = TokenSource(environ=env)
+        url = f"{MANAGEMENT}/{scope}/providers/Microsoft.CostManagement/query?api-version=2023-11-01"
+        call = lambda body: azure_call("POST", url, resource=MANAGEMENT, tokens=tokens, body=body)[1]  # noqa: E731
+    got = call({"type": "ActualCost", "timeframe": "Custom",
+                "timePeriod": {"from": f"{start.isoformat()}T00:00:00Z", "to": f"{end.isoformat()}T00:00:00Z"},
+                "dataset": {"granularity": "None", "aggregation": {"total": {"name": "CostUSD", "function": "Sum"}},
+                            "filter": {"dimensions": {"name": "ResourceId", "operator": "In", "values": ids}}}})
+    props = got.get("properties") or {}
+    cols = [c.get("name") for c in props.get("columns") or []]
+    if "total" not in cols:
+        return 0.0
+    return sum(float(r[cols.index("total")] or 0) for r in props.get("rows") or [])
+
+
+def main_azure(above, window, dsn=None, gateway=aws_gateway, billed=azure_billed):
+    # the window excludes the last day: Cost Management's figures for it are not complete
+    start, end = _aws_window(window)
+    g = gateway(dsn or os.environ.get("COST_SINK_DSN") or os.environ["USAGE_READER_DSN"], start, end)
+    if not g:
+        return [{"message": "llm price check", "level": "ok", "why": f"no gateway use in the window ({window})"}]
+    return compare({"subscription": g}, {"subscription": billed(start, end)}, above)
+
+
 def main(argv=None):
     import argparse
     p = argparse.ArgumentParser(prog="onedoorai pricecheck")
-    p.add_argument("--cloud", choices=["google", "aws"], default=os.environ.get("PRICE_CHECK_CLOUD", "google"))
+    p.add_argument("--cloud", choices=["google", "aws", "azure"], default=os.environ.get("PRICE_CHECK_CLOUD", "google"))
     p.add_argument("--usage", help="Google Cloud: the usage dataset, project.dataset")
     p.add_argument("--billing", help="Google Cloud: the billing export table, project.dataset.table")
     p.add_argument("--above", type=float, default=float(os.environ.get("PRICE_CHECK_ABOVE", "10")))
     p.add_argument("--window", choices=sorted(WINDOWS), default=os.environ.get("PRICE_CHECK_WINDOW", "last_week"))
     a = p.parse_args(argv)
-    if a.cloud == "aws":
-        for line in main_aws(a.above, a.window):
+    if a.cloud in ("aws", "azure"):
+        for line in (main_aws if a.cloud == "aws" else main_azure)(a.above, a.window):
             print(json.dumps(line), flush=True)
         return 0
     if not a.usage or not a.billing:

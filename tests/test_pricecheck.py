@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import datetime  # noqa: E402
+import json  # noqa: E402
 
 from onedoorai import pricecheck  # noqa: E402
 from onedoorai.pricecheck import compare  # noqa: E402
@@ -62,6 +63,31 @@ class AwsPriceCheckTest(unittest.TestCase):
         self.assertEqual(got, 2.5)
         self.assertIn("WHERE ok", seen["sql"])
         self.assertEqual(seen["params"], ("2026-12-07", "2026-12-14"))
+
+    def test_azure_asks_the_openai_resources_actual_cost_in_usd(self):
+        asked = []
+
+        def call(body):
+            asked.append(body)
+            return {"properties": {"columns": [{"name": "total"}, {"name": "Currency"}], "rows": [[0.4, "USD"], [0.35, "USD"]]}}
+        env = {"AZURE_COST_SCOPE": "/subscriptions/s/resourceGroups/rg/",
+               "AZURE_OPENAI_RESOURCE_IDS": json.dumps(["/subscriptions/s/resourceGroups/rg/providers/Microsoft.CognitiveServices/accounts/OD-SE"])}
+        got = pricecheck.azure_billed(datetime.date(2026, 12, 7), datetime.date(2026, 12, 14), call=call, environ=env)
+        self.assertAlmostEqual(got, 0.75)
+        q = asked[0]
+        self.assertEqual((q["type"], q["dataset"]["aggregation"]["total"]["name"]), ("ActualCost", "CostUSD"))
+        self.assertEqual(q["dataset"]["filter"]["dimensions"]["values"],
+                         ["/subscriptions/s/resourcegroups/rg/providers/microsoft.cognitiveservices/accounts/od-se"])
+        self.assertEqual(q["timePeriod"], {"from": "2026-12-07T00:00:00Z", "to": "2026-12-14T00:00:00Z"})
+        self.assertEqual(pricecheck.azure_billed(datetime.date(2026, 12, 7), datetime.date(2026, 12, 14),
+                                                 call=lambda b: {"properties": {"columns": [], "rows": []}}, environ=env), 0.0)
+        with self.assertRaises(ValueError):
+            pricecheck.azure_billed(datetime.date(2026, 12, 7), datetime.date(2026, 12, 14), call=call,
+                                    environ={"AZURE_COST_SCOPE": "x", "AZURE_OPENAI_RESOURCE_IDS": "[]"})
+
+    def test_azure_one_line_for_the_subscription(self):
+        lines = pricecheck.main_azure(10, "last_week", dsn="x", gateway=lambda *a: 1.0, billed=lambda *a: 1.05)
+        self.assertEqual((lines[0]["project"], lines[0]["level"]), ("subscription", "ok"))
 
 
 if __name__ == "__main__":

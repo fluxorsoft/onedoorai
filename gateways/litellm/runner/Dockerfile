@@ -10,9 +10,11 @@ ARG BASE=python:3.13-alpine
 FROM hashicorp/terraform:1.16.5 AS terraform
 FROM ${BASE}
 ARG GATE=off
-# AWS=on (the AWS edition): the PostgreSQL client library, for MODE=dbinit (the usage records' database on RDS), and
-# PostgreSQL's own client (pg_dump, psql) for MODE=dbcopy (db_failback.sh copies the databases back)
+# AWS=on (the AWS edition) or AZURE=on (the Azure edition): the PostgreSQL client library, for MODE=dbinit (the usage
+# records' database on RDS or Azure Database for PostgreSQL), and PostgreSQL's own client (pg_dump, psql) for MODE=dbcopy
+# (the failback scripts copy the databases back)
 ARG AWS=off
+ARG AZURE=off
 ARG GATE_PACKAGES=""
 ARG INSPECT_VERSION=0.3.294
 COPY --from=terraform /bin/terraform /bin/terraform
@@ -27,7 +29,7 @@ COPY src/onedoorai /build/src/onedoorai
 RUN if [ "$GATE" = on ]; then pip install --no-cache-dir -q "/build[inspect]" "inspect_ai==$INSPECT_VERSION" openai==3.60.0 pyyaml==6.0.2 $GATE_PACKAGES \
       && python -c "import inspect_ai, sys; sys.exit(inspect_ai.__version__ != '$INSPECT_VERSION')" \
       && python -c "from importlib.metadata import entry_points as e; assert [x for x in e(group='inspect_ai') if x.name == 'onedoorai']"; \
-    fi && if [ "$AWS" = on ]; then pip install --no-cache-dir -q "psycopg[binary]==3.3.9" \
+    fi && if [ "$AWS" = on ] || [ "$AZURE" = on ]; then pip install --no-cache-dir -q "psycopg[binary]==3.3.9" \
       && { if command -v apk >/dev/null; then apk add --no-cache -q postgresql17-client; \
            else apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client >/dev/null && rm -rf /var/lib/apt/lists/*; fi; } \
       && pg_dump --version; fi && rm -rf /build

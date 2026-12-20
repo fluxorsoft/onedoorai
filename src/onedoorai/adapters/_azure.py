@@ -29,6 +29,7 @@ IMDS = "http://169.254.169.254/metadata/identity/oauth2/token"
 VAULT = "https://vault.azure.net"
 STORAGE = "https://storage.azure.com"
 COGNITIVE = "https://cognitiveservices.azure.com"
+MANAGEMENT = "https://management.azure.com"
 
 
 class AzureError(AdapterError):
@@ -185,3 +186,60 @@ def call(method, url, *, resource, tokens, body=None, headers=None, http=None, r
     if raw:
         return status, answer
     return status, json.loads(answer) if answer else {}
+
+
+# ---- a local token endpoint for Terraform ---------------------------------------------------------------------------------
+def token_server(port=9001, environ=None, http=None):
+    """An HTTP server on 127.0.0.1:<port> that answers a token request as the instance metadata service does (GET
+    ?resource=...&api-version=...), with a token this identity has (TokenSource). For Terraform's azurerm state backend
+    in a Container Apps job: Terraform 1.16 calls a managed identity in the VM way only (no X-IDENTITY-HEADER), and takes
+    `msi_endpoint`, which is pointed here. Only the loopback address; no value is logged."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    tokens = TokenSource(environ=environ, http=http)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            resource = (q.get("resource") or [""])[0].rstrip("/")
+            if not resource.startswith("https://"):
+                self.send_error(400, "resource is needed")
+                return
+            try:
+                value = tokens.get(resource)
+                expires = tokens._cache[resource].expires
+            except AdapterError as e:
+                self.send_error(502, str(e))
+                return
+            left = max(int((expires - tokens._clock()).total_seconds()), 0)
+            body = json.dumps({"access_token": value, "token_type": "Bearer", "resource": resource,
+                               "expires_in": str(left), "expires_on": str(int(expires.timestamp()))}).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):  # no request lines: the query names only a resource, but keep the log quiet
+            pass
+
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+
+
+def main(argv=None):
+    """python -m onedoorai.adapters._azure token-server [port]: the local token endpoint (see token_server)."""
+    import sys
+
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv or argv[0] != "token-server":
+        print("usage: python -m onedoorai.adapters._azure token-server [port]", file=sys.stderr)
+        return 2
+    server = token_server(int(argv[1]) if len(argv) > 1 else 9001)
+    print(json.dumps({"message": "azure token server", "port": server.server_address[1], "how": TokenSource().how()}),
+          flush=True)
+    server.serve_forever()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

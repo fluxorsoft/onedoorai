@@ -113,6 +113,28 @@ class TokenSourceTest(unittest.TestCase):
         self.assertEqual((x.code, x.message), ("BlobAlreadyExists", "The specified blob already exists."))
 
 
+class TokenServerTest(unittest.TestCase):
+    def test_terraform_gets_this_identitys_token_the_vm_way_on_loopback_only(self):
+        import threading
+        import urllib.request
+        http = Recorder(lambda *a: ok({"access_token": "abc", "expires_in": 3600}))
+        server = _azure.token_server(0, environ=CONTAINER, http=http)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            host, port = server.server_address
+            self.assertEqual(host, "127.0.0.1")
+            url = f"http://127.0.0.1:{port}/token?api-version=2018-02-01&resource=https%3A%2F%2Fstorage.azure.com%2F"
+            got = json.loads(urllib.request.urlopen(urllib.request.Request(url, headers={"Metadata": "true"})).read())
+            self.assertEqual((got["access_token"], got["token_type"], got["resource"]), ("abc", "Bearer", "https://storage.azure.com"))
+            self.assertGreater(int(got["expires_in"]), 3000)
+            self.assertEqual(http.calls[0]["headers"]["X-IDENTITY-HEADER"], "hdr")  # asked the Container Apps way
+            with self.assertRaises(urllib.error.HTTPError):
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/token?resource=storage")
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
 class PretendKeyVault:
     """Secrets with versions, as Key Vault keeps them."""
 
