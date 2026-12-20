@@ -1,6 +1,6 @@
-"""One live suite for every edition (1.1.6, D9; the AWS edition since 1.1.8).
+"""One live suite for every edition (1.1.6, D9; the AWS edition since 1.1.8, the Azure edition since 1.1.9).
 
-  python live/run.py --edition google|open|aws [groups or checks...] [--simulated] [--list]
+  python live/run.py --edition google|open|aws|azure [groups or checks...] [--simulated] [--list]
 
 Runs the checks for the edition (all of them, or the groups and checks named), one JSON line each, and writes
 live/results/<release>-<edition>.json (LIVE_RESULTS_DIR to write elsewhere): every check's entry, and one entry per
@@ -29,7 +29,7 @@ sys.path.insert(0, str(HERE))
 
 GROUPS = ("authentication", "team isolation", "guardrails", "model routing", "usage and cost", "database",
           "failure handling")
-EDITIONS = ("google", "open", "aws")
+EDITIONS = ("google", "open", "aws", "azure")
 NEEDS_AGAINST = {("identity", "oidc"), ("model_provider", "vllm")}
 ONLY_WHEN_NAMED = {"vllm-fallback", "oidc-logs"}
 
@@ -81,6 +81,12 @@ CHECKS = [
     ("aws-secrets-manager", ("aws",), "authentication", ("key_store", "aws-secrets-manager"), "aws_adapters", _fn("aws_adapters", "key_store")),
     ("s3-aws", ("aws",), "database", ("evidence_store", "s3"), "aws_adapters", _fn("aws_adapters", "evidence_store")),
     ("postgres-rds", ("aws",), "usage and cost", ("cost_sink", "postgres"), "aws_adapters", _fn("aws_adapters", "cost_sink")),
+    # the Azure edition (azure_adapters.py): the first two as the door's identity (door image), the rest as the runner's
+    ("azure-openai", ("azure",), "model routing", ("model_provider", "azure-openai"), "azure_adapters", _fn("azure_adapters", "model_provider")),
+    ("azure-content-safety", ("azure",), "guardrails", ("guardrail", "azure-content-safety"), "azure_adapters", _fn("azure_adapters", "guardrail")),
+    ("azure-key-vault", ("azure",), "authentication", ("key_store", "azure-key-vault"), "azure_adapters", _fn("azure_adapters", "key_store")),
+    ("azure-blob", ("azure",), "database", ("evidence_store", "azure-blob"), "azure_adapters", _fn("azure_adapters", "evidence_store")),
+    ("postgres-azure", ("azure",), "usage and cost", ("cost_sink", "postgres"), "azure_adapters", _fn("azure_adapters", "cost_sink")),
     ("vllm-doctor", ("open",), "model routing", ("model_provider", "vllm"), "vllm", _fn("vllm", "check_doctor")),
     ("vllm-answer", EDITIONS, "model routing", ("model_provider", "vllm"), "vllm", _fn("vllm", "check_answer")),
     ("vllm-stream", EDITIONS, "model routing", ("model_provider", "vllm"), "vllm", _fn("vllm", "check_stream")),
