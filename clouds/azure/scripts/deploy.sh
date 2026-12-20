@@ -192,7 +192,9 @@ destroy() {
   # the state first, so the destroy does not fail on blobs still under their retention. It stays as it is until the
   # retention ends; then delete it by hand (README, Tear down).
   local kept
-  kept=$($TF state list 2>/dev/null | grep -E '^azurerm_storage_(account|container|container_immutability_policy)\.records\[' || true)
+  # the records account only (records["records"] and its containers): the words account, which holds real questions
+  # and answers, goes with the platform (live test 2026-12-20: it was kept too)
+  kept=$($TF state list 2>/dev/null | grep -E '^azurerm_storage_(account\.records\["records"\]|container\.records\[|container_immutability_policy\.records\[)' || true)
   if [ -n "$kept" ]; then
     # shellcheck disable=SC2086
     $TF state rm $kept >/dev/null
