@@ -112,6 +112,8 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "this" {
   window_duration      = each.value.window
   severity             = 2
   tags                 = local.tags
+  # the table exists once the first job has logged: a rule made on a new platform is not checked against it
+  skip_query_validation = true
   criteria {
     query                   = each.value.query
     time_aggregation_method = "Count"

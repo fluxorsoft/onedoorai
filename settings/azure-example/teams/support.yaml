@@ -5,7 +5,7 @@ cloud: azure
 owner: support-leads@example.com
 residency: eu
 models:
-  chat: {model: gpt-4o-mini, locations: [swedencentral]}
+  chat: {model: gpt-4.1-mini, locations: [swedencentral]}
 budget_monthly_usd: 5
 limits: {rpm: 60, tpm: 100000}
 keys: [1]

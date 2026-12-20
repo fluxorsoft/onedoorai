@@ -87,6 +87,12 @@ images() {
   say "\"step\": \"images\", \"tag\": \"$tag\""
 }
 
+# this machine's public address (the vaults' firewall lets it write the platform's secrets); DEPLOY_CIDR to name it
+here() {
+  [ -n "${DEPLOY_CIDR:-}" ] && { printf '%s' "$DEPLOY_CIDR"; return; }
+  printf '%s/32' "$(curl -fsS --max-time 10 https://api.ipify.org)"
+}
+
 init() {
   $TF init -input=false -no-color -reconfigure -backend-config="storage_account_name=$STATE" \
     -backend-config="container_name=tfstate" -backend-config="key=platform.tfstate" -backend-config="use_azuread_auth=true" >/dev/null
@@ -97,8 +103,8 @@ out() { $TF output -raw "$1" | tr -d '\r'; }
 vars() {
   # no fresh build in this run: the images the platform runs now (its output), for a platform-only apply or a destroy
   [ -s "$IMAGES" ] || $TF output -json images > "$IMAGES" || { echo "no images: run deploy.sh images first" >&2; exit 1; }
-  printf -- '-var=name=%s -var=region=%s -var=subscription_id=%s -var=registry=%s -var=state_account=%s -var=settings_dir=%s -var=images=%s' \
-    "$NAME" "$REGION" "$SUB" "$ACR" "$STATE" "../../../$SETTINGS_DIR" "$(tr -d '\n ' < "$IMAGES")"
+  printf -- '-var=name=%s -var=region=%s -var=subscription_id=%s -var=registry=%s -var=state_account=%s -var=settings_dir=%s -var=images=%s -var=deploy_cidr=%s' \
+    "$NAME" "$REGION" "$SUB" "$ACR" "$STATE" "../../../$SETTINGS_DIR" "$(tr -d '\n ' < "$IMAGES")" "$(here)"
   [ -n "${PLATFORM_TFVARS:-}" ] && printf ' -var-file=%s' "$PLATFORM_TFVARS"
   return 0
 }

@@ -80,6 +80,12 @@ variable "admin_cidrs" {
   description = "The public addresses of the machines that run this Terraform and push images (a build machine, a self-hosted runner): the only addresses allowed through the firewalls of Key Vault, the registry and the records storage. Empty: those services take no public traffic at all (then run Terraform from inside the network)."
 }
 
+variable "deploy_cidr" {
+  type        = string
+  default     = null
+  description = "The address this apply runs from (deploy.sh sets it): the two vaults' firewall lets it in, as admin_cidrs, so the build can write the platform's secrets. Ignored with data_perimeter (deploy from inside the network then)"
+}
+
 variable "domain" {
   type        = string
   default     = "onedoorai.internal"
@@ -167,7 +173,7 @@ variable "models" {
     sku     = optional(string, "Standard") # Standard (regional), DataZoneStandard, GlobalStandard...
     tpm_k   = optional(number, 10)         # capacity, thousands of tokens a minute
   }))
-  default     = { "gpt-4o-mini" = { model = "gpt-4o-mini", version = "2024-07-18" } }
+  default     = { "gpt-4.1-mini" = { model = "gpt-4.1-mini", version = "2025-04-14", sku = "GlobalStandard" } }
   description = "The deployments to make in each Azure OpenAI resource (the catalogue's deployment name => the model). The catalogue names them by `deployment` (or the model's name)."
 }
 
@@ -374,7 +380,7 @@ locals {
   ca_pem         = tls_self_signed_cert.ca.cert_pem
   cmk            = try(var.cmk_keys[var.region], null)
   # a firewall's public addresses: the build machines', unless the data perimeter is on
-  admin_ips = var.data_perimeter ? [] : var.admin_cidrs
+  admin_ips = var.data_perimeter ? [] : distinct(concat(var.admin_cidrs, var.deploy_cidr == null ? [] : [var.deploy_cidr]))
   tags      = { project = var.name, "onedoorai-edition" = "azure" }
   # LiteLLM's switches, laid over its config when the door starts (onedoorai.litellm.guard), as on the other clouds
   general_settings = merge(

@@ -97,7 +97,7 @@ While it is up, at the defaults (one region), about **£0.35 an hour**, before m
 | PostgreSQL Flexible B1ms | £0.015/h | General Purpose D2ds v5 (standby or a copy) £0.143/h each |
 | Azure Managed Redis B0 | £0.013/h | |
 | Key Vault, Blob, Log Analytics | pennies at test volumes | |
-| Models | gpt-4o-mini (regional) $0.165 / $0.66 per million input / output tokens | pennies for tests |
+| Models | gpt-4.1-mini (Global Standard) $0.40 / $1.60 per million input / output tokens | pennies for tests |
 
 The dashboard, when on, adds a NAT gateway (£0.034/h plus £0.034 per GB) and two small apps. A second region adds a
 second environment, Redis and door, and its database copy (General Purpose). Tear it down the same day after a test.

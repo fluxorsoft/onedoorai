@@ -53,13 +53,12 @@ resource "azurerm_postgresql_flexible_server" "this" {
   administrator_login               = "litellm"
   administrator_password_wo         = ephemeral.random_password.db.result
   administrator_password_wo_version = var.db_password_round
-  zone                              = "1"
+  zone                              = null # Azure picks a zone with room (a pinned zone was refused for capacity, live 1)
   tags                              = local.tags
   dynamic "high_availability" {
     for_each = var.db_high_availability ? [1] : []
     content {
-      mode                      = "ZoneRedundant"
-      standby_availability_zone = "2"
+      mode = "ZoneRedundant" # the standby in another zone, chosen by Azure
     }
   }
   dynamic "identity" {
