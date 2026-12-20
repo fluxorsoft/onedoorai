@@ -180,7 +180,9 @@ Then on the VM:
 - The door writes one line per question and per answer of that team to `open/words/` (closed to every other user of the
   VM), never to its console: the Docker log is readable by anyone in the docker group.
 - The `words` service moves them every 10 seconds into the team's own bucket `words-<team>` on SeaweedFS, written once.
-  Its S3 identity may only write to those buckets: it cannot read, list or delete.
+  Its S3 identity may only write to those buckets: it cannot read or list anything. (SeaweedFS's write permission
+  also allows a delete there, so the shipper could delete a team's words, never read them; it runs the door's own
+  image beside the door, which sees every word anyway.)
 - The daily job `words keep` deletes them after `capture.days`. A words bucket no longer in the settings is reported,
   never deleted: delete it by hand once its words may go.
 - Each named reader gets an S3 identity that may read and list the buckets of the teams that name it, nothing else.

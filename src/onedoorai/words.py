@@ -41,7 +41,7 @@ class Shipper:
         self._http = http
         self._clock = clock or (lambda: datetime.datetime.now(datetime.timezone.utc))
         self._made = set()
-        self.dropped = 0
+        self.dropped, self.dropped_teams = 0, set()
 
     def _call(self, method, url, body=None, extra=None):
         return call(method, url, resource=STORAGE, tokens=self._tokens, body=body,
@@ -79,6 +79,7 @@ class Shipper:
         for team, got in sorted(by_team.items()):
             if not self.store(team, now, "".join(got).encode()):
                 self.dropped += len(got)  # a team that does not keep its words here: never sent elsewhere
+                self.dropped_teams.add(team)
         return sum(len(v) for v in by_team.values())
 
     def store(self, team, now, data):
@@ -125,8 +126,9 @@ def main(argv=None):
         try:
             sent = s.once()
             if sent or s.dropped:
-                print(json.dumps({"message": "words shipped", "lines": sent, "dropped": s.dropped}), flush=True)
-                s.dropped = 0
+                print(json.dumps({"message": "words shipped", "lines": sent, "dropped": s.dropped,
+                                  "dropped_teams": sorted(s.dropped_teams)}), flush=True)
+                s.dropped, s.dropped_teams = 0, set()
         except Exception as e:  # never the words: only what went wrong
             print(json.dumps({"message": "words not shipped", "severity": "ERROR",
                               "why": f"{type(e).__name__}: {getattr(e, 'code', '') or e}"[:300]}), flush=True)

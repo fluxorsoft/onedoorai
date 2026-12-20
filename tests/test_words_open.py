@@ -90,6 +90,22 @@ class ShipperTest(unittest.TestCase):
         self.assertEqual(set(self.store.objects), {"words-support"})
         self.assertNotIn(b"secret", b"".join(b for b, _ in self.store.objects["words-support"].values()))
 
+    def test_a_team_the_shipper_may_not_write_to_is_dropped_and_named(self):
+        # SeaweedFS answers 403 before it looks for the bucket (live test 2026-12-20): one such team must not stop
+        # the others' words
+        real = self.store
+
+        def refuse_orders(method, url, body=None, headers=None, timeout=60):
+            if "/words-orders/" in url:
+                raise HttpError(403, b"<Error><Code>AccessDenied</Code></Error>")
+            return real(method, url, body, headers, timeout)
+        self.shipper.client._http = refuse_orders
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write(line("orders", "x") + "\n" + line("support", "hi") + "\n")
+        self.shipper.once()
+        self.assertEqual((self.shipper.dropped, self.shipper.dropped_teams), (1, {"orders"}))
+        self.assertEqual(len(self.store.objects["words-support"]), 1)
+
     def test_the_file_stays_when_the_store_is_down(self):
         with open(self.path, "w", encoding="utf-8") as f:
             f.write(line("support", "hello") + "\n")

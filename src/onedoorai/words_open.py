@@ -8,7 +8,8 @@ readable by its named readers only. On the VM:
                 Docker log is readable by anyone on the docker group, and the words must never be there
   the shipper   (compose profile words) moves them every few seconds into the bucket words-<team>, one object per
                 round and replica (<yyyy>/<mm>/<dd>/<replica>-<time>.jsonl), written once (If-None-Match: *). Its S3
-                identity may write to the teams' words buckets only: it cannot read, list or delete anything
+                identity may write to the teams' words buckets only: it cannot read or list anything (SeaweedFS's
+                Write also allows a delete in those buckets: live test 2026-12-20)
   the runner    `onedoorai words keep` makes each team's bucket and deletes its objects older than capture.days
                 (the daily jobs); a words bucket no longer in the settings is reported, never deleted
   open/words-access.sh   gives the shipper and each named reader their S3 identity (secrets/seaweedfs-s3.json): a
@@ -129,7 +130,7 @@ class S3Shipper(Shipper):
         self.prefix = prefix or env.get("WORDS_PREFIX") or PREFIX
         self.replica = replica or socket.gethostname()
         self._clock = clock or (lambda: datetime.datetime.now(datetime.timezone.utc))
-        self.dropped = 0
+        self.dropped, self.dropped_teams = 0, set()
 
     def store(self, team, now, data):
         key = f"{now:%Y/%m/%d}/{self.replica}-{now:%H%M%S%f}.jsonl"
@@ -137,8 +138,11 @@ class S3Shipper(Shipper):
             self.client.call("PUT", f"{self.prefix}-{team}", key, body=data,
                              extra={"If-None-Match": "*", "Content-Type": "application/x-ndjson"})
         except HttpError as e:
-            if e.code == 404 and _code(e) in ("NoSuchBucket", ""):
-                return False  # a team without a words bucket: its lines are never sent elsewhere
+            # a team without a words bucket (404), or one the shipper may not write to (403: SeaweedFS answers so
+            # before it looks for the bucket, as when a team stopped keeping its words while its lines were waiting):
+            # its lines are dropped, never sent elsewhere, and named in the shipper's log
+            if (e.code == 404 and _code(e) in ("NoSuchBucket", "")) or e.code == 403:
+                return False
             raise
         return True
 

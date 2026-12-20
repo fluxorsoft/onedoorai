@@ -181,7 +181,7 @@ services:
 
   # 1.1.9: keeping the words (profile words, when a team's settings have capture:). Every few seconds it moves the
   # door's words file into each team's own bucket words-<team> on SeaweedFS, written once. Its S3 identity may only
-  # write to those buckets (open/words-access.sh). The runner's daily `words keep` deletes them after capture.days.
+  # write to those buckets, never read or list (open/words-access.sh; SeaweedFS's Write also allows a delete there). The runner's daily `words keep` deletes them after capture.days.
   words:
     image: ghcr.io/fluxorsoft/onedoorai/door:1.1.8
     profiles: [words]
