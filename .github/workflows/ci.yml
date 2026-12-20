@@ -57,7 +57,7 @@ jobs:
       - name: Terraform is formatted and valid
         run: |
           terraform fmt -check -recursive core clouds gateways
-          for d in core/settings clouds/gcp/team clouds/gcp/platform gateways/litellm/config clouds/gcp/apps clouds/vm clouds/vm/files clouds/aws/team clouds/aws/platform; do
+          for d in core/settings clouds/gcp/team clouds/gcp/platform gateways/litellm/config clouds/gcp/apps clouds/vm clouds/vm/files clouds/aws/team clouds/aws/platform clouds/azure/team clouds/azure/platform; do
             terraform -chdir=$d init -backend=false -input=false > /dev/null
             terraform -chdir=$d validate -no-color
           done
@@ -69,6 +69,8 @@ jobs:
         run: terraform -chdir=gateways/litellm/config test -no-color
       - name: The AWS edition's platform with every switch off and on (pretend providers)
         run: terraform -chdir=clouds/aws/platform test -no-color
+      - name: The Azure edition's platform with every switch off and on (pretend providers)
+        run: terraform -chdir=clouds/azure/platform test -no-color
       - name: The open edition's files from the settings (clouds/vm), with and without a pretend local provider
         run: |
           terraform -chdir=clouds/vm/files test -no-color

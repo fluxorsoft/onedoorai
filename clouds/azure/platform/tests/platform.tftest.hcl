@@ -1,0 +1,331 @@
+# The Azure edition's platform, planned offline with a mock azurerm provider: what each switch adds, what is refused,
+# and the guarantees (no internet route from the door's subnet, the doors' Azure OpenAI sign-in by identity only, a
+# team's key read by its own app only, region 2's failover).
+mock_provider "azurerm" {
+  mock_data "azurerm_client_config" {
+    defaults = { tenant_id = "00000000-0000-0000-0000-000000000001", object_id = "00000000-0000-0000-0000-000000000002" }
+  }
+  mock_data "azurerm_resource_group" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-mock", location = "swedencentral" }
+  }
+  mock_data "azurerm_container_registry" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-shared/providers/Microsoft.ContainerRegistry/registries/onedoorairegistry", login_server = "onedoorairegistry.azurecr.io", sku = "Premium" }
+  }
+  mock_data "azurerm_storage_account" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-shared/providers/Microsoft.Storage/storageAccounts/onedoorstate" }
+  }
+  mock_resource "azurerm_user_assigned_identity" {
+    defaults = {
+      id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-region1/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mock"
+      principal_id = "00000000-0000-0000-0000-00000000000a"
+      client_id    = "00000000-0000-0000-0000-00000000000b"
+    }
+  }
+  mock_resource "azurerm_container_app_environment" {
+    defaults = {
+      id                = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-region1/providers/Microsoft.App/managedEnvironments/mock"
+      static_ip_address = "10.90.0.10"
+      default_domain    = "mock.swedencentral.azurecontainerapps.io"
+    }
+  }
+  mock_resource "azurerm_container_app" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-region1/providers/Microsoft.App/containerApps/mock" }
+  }
+  mock_resource "azurerm_container_app_environment_certificate" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-region1/providers/Microsoft.App/managedEnvironments/mock/certificates/mock" }
+  }
+  mock_resource "azurerm_key_vault" {
+    defaults = {
+      id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-shared/providers/Microsoft.KeyVault/vaults/mock"
+      vault_uri = "https://mock.vault.azure.net/"
+    }
+  }
+  mock_resource "azurerm_key_vault_secret" {
+    defaults = {
+      id                      = "https://mock.vault.azure.net/secrets/mock/0123456789abcdef0123456789abcdef"
+      versionless_id          = "https://mock.vault.azure.net/secrets/mock"
+      resource_versionless_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-shared/providers/Microsoft.KeyVault/vaults/mock/secrets/mock"
+    }
+  }
+  mock_resource "azurerm_private_dns_zone" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-shared/providers/Microsoft.Network/privateDnsZones/example.internal" }
+  }
+  mock_resource "azurerm_virtual_network" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-region1/providers/Microsoft.Network/virtualNetworks/mock" }
+  }
+  mock_resource "azurerm_subnet" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-region1/providers/Microsoft.Network/virtualNetworks/mock/subnets/mock" }
+  }
+  mock_resource "azurerm_storage_account" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-shared/providers/Microsoft.Storage/storageAccounts/mock" }
+  }
+  mock_resource "azurerm_storage_container" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-shared/providers/Microsoft.Storage/storageAccounts/mock/blobServices/default/containers/mock" }
+  }
+  mock_resource "azurerm_postgresql_flexible_server" {
+    defaults = {
+      id   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-region1/providers/Microsoft.DBforPostgreSQL/flexibleServers/mock"
+      fqdn = "mock.postgres.database.azure.com"
+    }
+  }
+  mock_resource "azurerm_managed_redis" {
+    defaults = {
+      id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-region1/providers/Microsoft.Cache/redisEnterprise/mock"
+      hostname = "mock.swedencentral.redis.azure.net"
+    }
+  }
+  mock_resource "azurerm_cognitive_account" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-region1/providers/Microsoft.CognitiveServices/accounts/mock" }
+  }
+  mock_resource "azurerm_log_analytics_workspace" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-region1/providers/Microsoft.OperationalInsights/workspaces/mock" }
+  }
+  mock_resource "azurerm_network_security_group" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-region1/providers/Microsoft.Network/networkSecurityGroups/mock" }
+  }
+  mock_resource "azurerm_monitor_action_group" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-region1/providers/Microsoft.Insights/actionGroups/mock" }
+  }
+  mock_resource "azurerm_container_app_job" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-region1/providers/Microsoft.App/jobs/mock" }
+  }
+  mock_resource "azurerm_public_ip" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-region1/providers/Microsoft.Network/publicIPAddresses/mock" }
+  }
+  mock_resource "azurerm_nat_gateway" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/onedoorai-region1/providers/Microsoft.Network/natGateways/mock" }
+  }
+}
+
+variables {
+  subscription_id = "00000000-0000-0000-0000-000000000000"
+  settings_dir    = "../../../core/settings/testdata/azure"
+  domain          = "example.internal"
+  registry        = "onedoorairegistry"
+  state_account   = "onedoorstate"
+  openai_regions  = ["swedencentral", "northeurope"]
+  models = {
+    "gpt-4o-mini" = { model = "gpt-4o-mini", version = "2024-07-18" }
+    "nano"        = { model = "gpt-4.1-nano", version = "2025-04-14" }
+  }
+  images = {
+    door   = "onedoorairegistry.azurecr.io/onedoorai/door@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    runner = "onedoorairegistry.azurecr.io/onedoorai/runner@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+  }
+  deletion_protection = false
+}
+
+run "the_defaults" {
+  command = apply
+  assert {
+    condition     = length(azurerm_cognitive_account.openai) == 2 && alltrue([for a in azurerm_cognitive_account.openai : !a.local_auth_enabled && !a.public_network_access_enabled])
+    error_message = "one Azure OpenAI resource per model region, signed into by identity only, with no public access"
+  }
+  assert {
+    condition     = length(azurerm_cognitive_deployment.this) == 4 && alltrue([for d in azurerm_cognitive_deployment.this : d.version_upgrade_option == "NoAutoUpgrade"])
+    error_message = "each model deployed in each region, never upgraded by Azure (a new version goes through the gate)"
+  }
+  assert {
+    condition     = one([for r in azurerm_network_security_group.core.security_rule : r if r.name == "no-internet"]).access == "Deny"
+    error_message = "the door's subnet has no internet route"
+  }
+  assert {
+    condition     = azurerm_container_app_environment.this["core"].internal_load_balancer_enabled && azurerm_container_app_environment.this["core"].public_network_access == "Disabled"
+    error_message = "the door's environment is private"
+  }
+  assert {
+    condition = (
+      one([for e in azurerm_container_app.door["primary"].template[0].container[0].env : e.value if e.name == "AZURE_CREDENTIAL"]) == "ManagedIdentityCredential"
+      && length([for e in azurerm_container_app.door["primary"].template[0].container[0].env : e if can(regex("API_KEY", e.name))]) == 0
+    )
+    error_message = "the door signs into Azure OpenAI with its own identity; no API key anywhere"
+  }
+  assert {
+    condition     = length(azurerm_container_app.door) == 1 && length(azurerm_virtual_network.second) == 0 && length(azurerm_container_app_job.watch) == 0
+    error_message = "one region unless second_region is set"
+  }
+  assert {
+    condition     = length(module.team) == 1 && alltrue([for t, m in module.team : contains(m.secrets, "llm-gateway-key")])
+    error_message = "each Azure team gets its key secrets"
+  }
+  assert {
+    condition     = length(azurerm_container_app.dashboard) == 0 && length(azurerm_container_app.signin) == 0 && length(azurerm_nat_gateway.this) == 0
+    error_message = "no dashboard, and no internet way out, unless asked"
+  }
+  assert {
+    condition     = length(azurerm_cognitive_account.safety) == 0
+    error_message = "Azure AI Content Safety is off unless the door's guardrails name it"
+  }
+}
+
+run "content_safety_when_chosen" {
+  command = apply
+  variables {
+    guardrails = "rules,azure-content-safety"
+  }
+  assert {
+    condition     = length(azurerm_cognitive_account.safety) == 1 && !azurerm_cognitive_account.safety[0].local_auth_enabled
+    error_message = "one AI Services resource for Content Safety and Language, identity only"
+  }
+  assert {
+    condition     = contains([for e in azurerm_container_app.door["primary"].template[0].container[0].env : e.name], "AZURE_CONTENT_SAFETY_ENDPOINT")
+    error_message = "the door is told where Content Safety is"
+  }
+}
+
+run "the_eval_gate_adds_its_evidence_container_locked" {
+  command = apply
+  variables {
+    eval_gate    = true
+    lock_records = true
+  }
+  assert {
+    condition     = contains(keys(azurerm_storage_container.records), "evidence") && azurerm_storage_container_immutability_policy.records["evidence"].locked
+    error_message = "the evidence container is write-once and locked"
+  }
+  assert {
+    condition     = one([for e in azurerm_container_app_job.runner["runner"].template[0].container[0].env : e.value if e.name == "EVIDENCE_STORE"]) == "azure-blob"
+    error_message = "the gate writes its evidence to Blob"
+  }
+}
+
+run "every_switch_off_adds_nothing" {
+  command = plan
+  variables {
+    drift_check   = false
+    budget_alerts = false
+    audit_record  = false
+    price_check   = false
+  }
+  assert {
+    condition     = keys(azurerm_container_app_job.runner) == ["runner"] && length(azurerm_monitor_scheduled_query_rules_alert_v2.this) == 0
+    error_message = "no schedules and no log alerts with every switch off"
+  }
+}
+
+run "images_not_pinned_by_digest_are_refused" {
+  command = plan
+  variables {
+    images = { door = "onedoorairegistry.azurecr.io/onedoorai/door:latest", runner = "onedoorairegistry.azurecr.io/onedoorai/runner:latest" }
+  }
+  expect_failures = [var.images]
+}
+
+run "the_dashboard_behind_its_sign_in_proxy" {
+  command = apply
+  variables {
+    images = {
+      door      = "onedoorairegistry.azurecr.io/onedoorai/door@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      runner    = "onedoorairegistry.azurecr.io/onedoorai/runner@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      dashboard = "onedoorairegistry.azurecr.io/onedoorai/dashboard@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+      signin    = "onedoorairegistry.azurecr.io/onedoorai/signin@sha256:4444444444444444444444444444444444444444444444444444444444444444"
+    }
+    dashboard = { oidc_issuer = "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/v2.0", client_id = "00000000-0000-0000-0000-0000000000cc", email_domains = ["example.com"] }
+  }
+  assert {
+    condition     = azurerm_container_app.signin[0].container_app_environment_id == azurerm_container_app_environment.this["edge"].id && azurerm_container_app.dashboard[0].container_app_environment_id == azurerm_container_app_environment.this["core"].id
+    error_message = "the sign-in proxy in the edge environment (it reaches the provider), the dashboard beside the door"
+  }
+  assert {
+    condition     = azurerm_container_app.dashboard[0].ingress[0].ip_security_restriction[0].ip_address_range == azurerm_subnet.edge.address_prefixes[0]
+    error_message = "the dashboard takes the sign-in proxy's subnet only"
+  }
+  assert {
+    condition     = length(azurerm_nat_gateway.this) == 1
+    error_message = "the edge subnet gets its way out for the sign-in"
+  }
+}
+
+run "the_dashboard_needs_its_images" {
+  command = plan
+  variables {
+    dashboard = { oidc_issuer = "https://login.microsoftonline.com/x/v2.0", client_id = "c", email_domains = ["example.com"] }
+  }
+  expect_failures = [azurerm_container_app.dashboard]
+}
+
+run "litellm_switches_reach_the_door" {
+  command = apply
+  variables {
+    spend_log_days   = 30
+    db_pool_per_task = 5
+  }
+  assert {
+    condition     = jsondecode(one([for e in azurerm_container_app.door["primary"].template[0].container[0].env : e.value if e.name == "GATEWAY_SETTINGS"])).general_settings.maximum_spend_logs_retention_period == "30d"
+    error_message = "LiteLLM's settings are laid over its config, as on the other clouds"
+  }
+}
+
+run "a_second_region_with_its_watcher" {
+  command = apply
+  variables {
+    db_sku        = "GP_Standard_D2ds_v5"
+    second_region = { region = "northeurope" }
+  }
+  assert {
+    condition     = length(azurerm_container_app.door) == 2 && azurerm_container_app.door["second"].resource_group_name == "onedoorai-region2"
+    error_message = "a door in each region"
+  }
+  assert {
+    condition     = length(azurerm_virtual_network_peering.second) == 2 && length(azurerm_managed_redis.second) == 1 && length(azurerm_postgresql_flexible_server.replica) == 1
+    error_message = "region 2: a peered network, its own Redis, the database's copy"
+  }
+  assert {
+    condition     = azurerm_container_app_job.watch[0].schedule_trigger_config[0].cron_expression == "* * * * *"
+    error_message = "the watcher checks every minute"
+  }
+  assert {
+    condition     = one([for e in azurerm_container_app.door["second"].template[0].container[0].env : e.value if e.name == "REDIS_HOST"]) == azurerm_managed_redis.second[0].hostname
+    error_message = "region 2's door counts its limits in its own Redis"
+  }
+  assert {
+    condition     = length(azurerm_private_dns_cname_record.db) == 1
+    error_message = "every app reaches the database as db.<domain>"
+  }
+}
+
+run "a_database_copy_needs_general_purpose" {
+  command = plan
+  variables {
+    second_region = { region = "northeurope" }
+  }
+  expect_failures = [azurerm_postgresql_flexible_server.this]
+}
+
+run "the_upgrade_lane_takes_region_2_first" {
+  command = apply
+  variables {
+    db_sku        = "GP_Standard_D2ds_v5"
+    second_region = { region = "northeurope", db_replica = false }
+    canary_door   = "onedoorairegistry.azurecr.io/onedoorai/door@sha256:5555555555555555555555555555555555555555555555555555555555555555"
+  }
+  assert {
+    condition = (
+      endswith(azurerm_container_app.door["second"].template[0].container[0].image, "5555555555555555555555555555555555555555555555555555555555555555")
+      && endswith(azurerm_container_app.door["primary"].template[0].container[0].image, "1111111111111111111111111111111111111111111111111111111111111111")
+    )
+    error_message = "the canary door runs in region 2; region 1 keeps its door until the checks pass"
+  }
+}
+
+run "a_team_keeps_its_words_in_its_own_container" {
+  command = apply
+  variables {
+    settings_dir = "../../../core/settings/testdata/azure-capture"
+  }
+  assert {
+    condition     = length(azurerm_storage_container.words) > 0 && length(azurerm_container_app.door["primary"].template[0].container) == 2
+    error_message = "the words container and the door's words sidecar"
+  }
+}
+
+run "a_deploy_identity_from_the_gateway_environment_only" {
+  command = plan
+  variables {
+    github_repository = "example/settings"
+  }
+  assert {
+    condition     = azurerm_federated_identity_credential.deploy[0].subject == "repo:example/settings:environment:gateway"
+    error_message = "the deploy identity is accepted from the gateway environment only"
+  }
+}

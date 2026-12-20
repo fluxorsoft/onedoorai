@@ -266,6 +266,8 @@ class BlobTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             AzureBlob(account="Not_An_Account", tokens=Tokens(), environ={})
         self.assertTrue(os.path.isdir(self.ev.log_dir("support-chat", "run9")))
+        audit = AzureBlob(account="odevidence", bucket="audit", tokens=Tokens(), http=self.store, environ={})
+        self.assertTrue(audit.uri("audit", "x").startswith("https://odevidence.blob.core.windows.net/audit/"))
 
 
 class AzureOpenAITest(unittest.TestCase):

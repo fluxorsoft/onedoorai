@@ -15,7 +15,8 @@ log_dir() is a local folder, as for the other stores: Inspect writes its .eval f
 them, so every stored file went through the one write-once path.
 
 Settings: `account` (EVIDENCE_ACCOUNT: the storage account's name or its blob URL), `container` (EVIDENCE_CONTAINER,
-default evidence), `prefix` (default evidence). The identity needs Storage Blob Data Contributor on the container; the
+default evidence; `bucket` is taken as the container, as the admin record and the key desk pass AUDIT_BUCKET), `prefix`
+(default evidence). The identity needs Storage Blob Data Contributor on the container; the
 dashboard reads with Storage Blob Data Reader.
 """
 import os
@@ -46,13 +47,14 @@ class AzureBlob:
     cloud = "azure"
 
     def __init__(self, account=None, container=None, prefix="evidence", http=None, staging=None, tokens=None,
-                 environ=None):
+                 environ=None, bucket=None):
         env = os.environ if environ is None else environ
         account = account or env.get("EVIDENCE_ACCOUNT")
         if not account:
             raise ValueError("the evidence storage account is needed (EVIDENCE_ACCOUNT)")
         self.endpoint = account_url(account)
-        self.container = container or env.get("EVIDENCE_CONTAINER") or "evidence"
+        # bucket: the container's name, as the admin record and the key desk name a store's place (AUDIT_BUCKET)
+        self.container = container or bucket or env.get("EVIDENCE_CONTAINER") or "evidence"
         if not re.fullmatch(r"[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){2,62}", self.container):
             raise ValueError(f"'{self.container}' is not a container name")
         self.prefix = prefix.strip("/")
