@@ -43,6 +43,9 @@ SIGNIN_IMAGE=quay.io/oauth2-proxy/oauth2-proxy:v7.7.1@sha256:f6a4aa83a27e316114b
 TF="${TERRAFORM:-terraform} -chdir=clouds/azure/platform" # TERRAFORM: another command (a container) where providers cannot run
 COSIGN=${COSIGN:-cosign} # another command (a container) where cosign is not installed
 PY=$(command -v python3 || command -v python)
+# az and Python on Windows end their lines with CR (stripped here), and Git Bash rewrites /subscriptions/... arguments
+# as Windows paths (MSYS_NO_PATHCONV): both off, so every value is the same as on Linux
+az() { MSYS_NO_PATHCONV=1 command az "$@" | tr -d '\r'; }
 say() { printf '{"message": "deploy", %s}\n' "$1"; }
 job() { "$PY" clouds/azure/scripts/job.py "$@"; }
 
@@ -89,7 +92,7 @@ init() {
     -backend-config="container_name=tfstate" -backend-config="key=platform.tfstate" -backend-config="use_azuread_auth=true" >/dev/null
 }
 
-out() { $TF output -raw "$1"; }
+out() { $TF output -raw "$1" | tr -d '\r'; }
 
 vars() {
   # no fresh build in this run: the images the platform runs now (its output), for a platform-only apply or a destroy
@@ -139,7 +142,7 @@ client_secret() {
   say "\"step\": \"dashboard client secret\""
 }
 
-rg1() { $TF output -json resource_groups | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["region1"])'; }
+rg1() { $TF output -json resource_groups | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["region1"])' | tr -d '\r'; }
 
 platform() {
   not_failed_over
@@ -166,7 +169,7 @@ tasks() {
 
 # the second region's door, when there is one: "<resource group>"
 second_group() {
-  $TF output -json second_region 2>/dev/null | "$PY" -c 'import json,sys; v=json.load(sys.stdin); print(v["resource"]) if v else None'
+  $TF output -json second_region 2>/dev/null | "$PY" -c 'import json,sys; v=json.load(sys.stdin); print(v["resource"]) if v else None' | tr -d '\r'
 }
 
 roll_second() {

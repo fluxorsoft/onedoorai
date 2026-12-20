@@ -19,13 +19,16 @@ RG=${SHARED_GROUP:-$NAME-shared}
 HEX=$(printf '%s' "$SUB" | sha256sum | cut -c1-8)
 STATE="${NAME}st${HEX}"
 ACR="${NAME}acr${HEX}"
+# az and Python on Windows end their lines with CR (stripped here), and Git Bash rewrites /subscriptions/... arguments
+# as Windows paths (MSYS_NO_PATHCONV): both off, so every value is the same as on Linux
+az() { MSYS_NO_PATHCONV=1 command az "$@" | tr -d '\r'; }
 say() { printf '{"message": "bootstrap", "step": "%s", "name": "%s"}\n' "$1" "$2"; }
 # the signed-in identity's object ID and kind, from its own token (no directory read needed)
 read -r oid kind <<< "$(az account get-access-token --subscription "$SUB" --query accessToken -o tsv | python3 -c '
 import base64, json, sys
 p = sys.stdin.read().strip().split(".")[1]
 c = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
-print(c["oid"], "ServicePrincipal" if c.get("idtyp") == "app" else "User")')"
+print(c["oid"], "ServicePrincipal" if c.get("idtyp") == "app" else "User")' | tr -d '\r')"
 
 if ! az storage account show -n "$STATE" -g "$RG" --subscription "$SUB" >/dev/null 2>&1; then
   az storage account create -n "$STATE" -g "$RG" --subscription "$SUB" -l "$REGION" --sku Standard_ZRS --kind StorageV2 \

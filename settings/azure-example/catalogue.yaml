@@ -1,0 +1,22 @@
+# Example settings for the Azure edition (clouds/azure): Azure OpenAI's gpt-4o-mini, a Standard (regional) deployment
+# in Sweden Central; the Azure adapters chosen. Price: Azure retail prices API, Sweden Central, regional, USD per
+# million tokens, checked 2026-12-20 (check them on the day: https://azure.microsoft.com/pricing/details/cognitive-services/openai-service/).
+schema: 3
+key_maker: litellm
+adapters:
+  model_provider: azure-openai
+  guardrail: rules
+  identity: oidc
+  cost_sink: postgres
+  evidence_store: azure-blob
+  key_store: azure-key-vault
+models:
+  gpt-4o-mini:
+    provider: azure-openai
+    locations: [swedencentral]
+    review_by: "2027-06-30"
+    timeout_seconds: 30
+    price: {input: 0.165, output: 0.66}
+residency:
+  eu: {locations: [swedencentral]}
+limits: {max_monthly_usd: 100, max_key_days: 90}

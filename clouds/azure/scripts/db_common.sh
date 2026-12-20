@@ -2,6 +2,9 @@
 # Shared by db_failover.sh and db_failback.sh: reads the platform's db_failover output (on stdin), points db.<domain>,
 # restarts the doors. Every az call names the subscription (AZURE_SUBSCRIPTION_ID).
 SUB=${AZURE_SUBSCRIPTION_ID:?AZURE_SUBSCRIPTION_ID: the subscription to use (every az call names it)}
+# az and Python on Windows end their lines with CR (stripped here), and Git Bash rewrites /subscriptions/... arguments
+# as Windows paths (MSYS_NO_PATHCONV): both off, so every value is the same as on Linux
+az() { MSYS_NO_PATHCONV=1 command az "$@" | tr -d '\r'; }
 py="$(command -v python3 || command -v python || true)"
 get() { "$py" -c "import json,sys; v=json.load(sys.stdin).get(sys.argv[1]); print('null' if v is None else v)" "$1" <<< "$in" | tr -d '\r'; }
 list() { "$py" -c "import json,sys; print('\n'.join(json.load(sys.stdin)[sys.argv[1]]))" "$1" <<< "$in" | tr -d '\r'; }

@@ -1,0 +1,12 @@
+# A team on the Azure edition: no project or service account (its keys live in the keys vault as
+# onedoorai--support--llm-gateway-key); its app reads that secret with the managed identity the team module makes (or
+# the one whose object ID is named in app_role).
+cloud: azure
+owner: support-leads@example.com
+residency: eu
+models:
+  chat: {model: gpt-4o-mini, locations: [swedencentral]}
+budget_monthly_usd: 5
+limits: {rpm: 60, tpm: 100000}
+keys: [1]
+key_days: 30

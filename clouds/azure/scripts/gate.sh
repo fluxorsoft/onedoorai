@@ -12,6 +12,9 @@ set -euo pipefail
 NAME=${NAME:-onedoorai}
 SUB=${AZURE_SUBSCRIPTION_ID:?AZURE_SUBSCRIPTION_ID: the subscription to use (every az call names it)}
 GROUP=${GROUP:-$NAME-region1}
+# az and Python on Windows end their lines with CR (stripped here), and Git Bash rewrites /subscriptions/... arguments
+# as Windows paths (MSYS_NO_PATHCONV): both off, so every value is the same as on Linux
+az() { MSYS_NO_PATHCONV=1 command az "$@" | tr -d '\r'; }
 PY=$(command -v python3 || command -v python)
 # the records' account: <name>rec<suffix>, the only one in the shared group with the evidence container
 account() {
