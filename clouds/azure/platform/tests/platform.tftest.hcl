@@ -188,6 +188,10 @@ run "the_eval_gate_adds_its_evidence_container_locked" {
     error_message = "the evidence container is write-once and locked"
   }
   assert {
+    condition     = azurerm_storage_account.records["records"].public_network_access == "Enabled" && !azurerm_storage_account.records["records"].shared_access_key_enabled
+    error_message = "the records are reached by identity from anywhere (the gate workflow), with no shared keys, as S3 and GCS"
+  }
+  assert {
     condition     = one([for e in azurerm_container_app_job.runner["runner"].template[0].container[0].env : e.value if e.name == "EVIDENCE_STORE"]) == "azure-blob"
     error_message = "the gate writes its evidence to Blob"
   }
@@ -320,6 +324,10 @@ run "a_team_keeps_its_words_in_its_own_container" {
   assert {
     condition     = length(azurerm_storage_container.words) > 0 && length(azurerm_container_app.door["primary"].template[0].container) == 2
     error_message = "the words container and the door's words sidecar"
+  }
+  assert {
+    condition     = azurerm_storage_account.records["words"].public_network_access == "Disabled"
+    error_message = "the words account is always private"
   }
 }
 

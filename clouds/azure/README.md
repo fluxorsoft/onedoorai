@@ -13,7 +13,7 @@ failover when `second_region` is set.
 | Keys | Azure Key Vault (`azure-key-vault`): `<name>--<team>--llm-gateway-key`; the team's app reads its own secret only |
 | Database | Azure Database for PostgreSQL (Flexible Server 16, private access): LiteLLM's keys, teams and spend, and the usage records (`postgres` cost sink) |
 | Limits | Azure Managed Redis (TLS, password), shared by the door's copies |
-| Evidence, admin record | Blob Storage with container immutability (`azure-blob` adapter), write-once |
+| Evidence, admin record | Blob Storage with container immutability (`azure-blob` adapter), write-once; reached by Entra ID from anywhere (the gate workflow lists and copies the evidence), no shared keys, as S3 and GCS; private with `data_perimeter` |
 | Schedules | Container Apps scheduled jobs: the drift check, budget levels, the admin record, the price check (`price_check`), the issuers' keys (agents by OIDC) |
 | Alerts | Azure Monitor: 5xx, fewer door copies than asked for, database storage, a team at 80% of its budget, the price check's drift |
 | No internet route | the door's subnet denies the internet; private endpoints for Key Vault, Azure OpenAI, Content Safety, Redis, Blob and the registry |
@@ -59,7 +59,8 @@ them with its own managed identity (`python -m onedoorai.words ship`): the door'
 
 `cmk_keys = { swedencentral = "https://<vault>.vault.azure.net/keys/<key>" }` puts your own key (Key Vault, in the
 shared resource group) on the database and the storage accounts. `data_perimeter = true` closes every public network
-path the platform has (the vaults' firewall included) and the edge environment's way out.
+path the platform has (the vaults' firewall and the records account included) and the edge environment's way out; the
+gate workflow then needs a runner inside the network to read the evidence.
 
 ### A second region with failover (`second_region`)
 

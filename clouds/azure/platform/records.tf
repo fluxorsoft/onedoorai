@@ -26,7 +26,11 @@ resource "azurerm_storage_account" "records" {
   min_tls_version                 = "TLS1_2"
   shared_access_key_enabled       = false # Entra ID only
   allow_nested_items_to_be_public = false
-  public_network_access           = "Disabled"
+  # the records as on AWS (S3) and Google Cloud (GCS): reached by identity from anywhere (the gate workflow on a
+  # GitHub-hosted runner lists and copies the evidence; live test 2026-12-20), Entra ID only, no shared keys, readable by
+  # those with a role on it only. Private with data_perimeter (the gate then runs on a runner inside the network). The
+  # words account is always private: it holds real questions and answers.
+  public_network_access           = each.key == "records" && !var.data_perimeter ? "Enabled" : "Disabled"
   default_to_oauth_authentication = true
   tags                            = local.tags
   blob_properties {
