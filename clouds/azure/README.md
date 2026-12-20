@@ -167,14 +167,20 @@ with Storage Blob Data Reader. The door's subnet keeps no route out.
 1. `github_repository = "<owner>/<repository>"` in `platform.tfvars`, then one `deploy.sh platform` from a laptop: it
    makes the managed identity `<name>-deploy` with a federated credential that only that repository's `gateway`
    environment matches (set `github_subject_prefix` for a repository with immutable subjects, as on AWS), and gives it
-   Contributor on the three groups and AcrPush on the registry.
+   Contributor on the three groups, AcrPush on the registry, Storage Blob Data Contributor on the state container,
+   Key Vault Secrets Officer on the two vaults and Storage Blob Data Reader on the evidence container.
 2. The subscription's owner gives that identity the same limited role-assignment right as the build identity
    (output `deploy_identity` has its principal ID): Terraform never gives that right itself.
 3. In the repository: an environment named `gateway` (with required reviewers), the secrets `AZURE_CLIENT_ID` (output
    `deploy_identity`), `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`, and the variables `SETTINGS_DIR`,
    `PLATFORM_TFVARS`, `AZURE_REGION`. Where your GitHub plan has no environments: `github_environment = ""` (main branch
    only), as on AWS.
-4. Run `deploy-azure`. Tear down from a laptop: a destroy run by the deploy identity would delete it partway through.
+4. Run `deploy-azure`. A GitHub-hosted runner's address is not in the vaults' firewall: `deploy.sh` adds the runner's
+   address for the run and takes it out again at the end (a machine already in `admin_cidrs` is left as it is). Tear
+   down from a laptop: a destroy run by the deploy identity would delete it partway through.
+
+Tested live (2026-12-20): `deploy-azure` from a GitHub-hosted runner (sign-in by OIDC, images, apply, jobs, both
+doors restarted) and the `gate` workflow (the gate job inside the network, the evidence listed and copied from Blob).
 
 ## Tear down
 
