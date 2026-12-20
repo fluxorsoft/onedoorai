@@ -7,7 +7,7 @@
 <form class="filter" method="get" action="/runs">
 <label>Subject <input name="subject" value="{{ subject }}"></label>
 <label>Status <select name="status"><option value="">any</option>{% for s in ["passed", "failed", "error", "incomplete", "cancelled"] %}<option{% if status == s %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
-<label>Cloud <select name="cloud"><option value="">any</option>{% for c in r.clouds %}<option{% if cloud == c %} selected{% endif %}>{{ c }}</option>{% endfor %}{% if cloud and cloud not in r.clouds %}<option selected>{{ cloud }}</option>{% endif %}</select></label>
+<label>Cloud <select name="cloud"><option value="">any</option>{% for c in r.clouds %}<option value="{{ c }}"{% if cloud == c %} selected{% endif %}>{{ c | cloud_label }}</option>{% endfor %}{% if cloud and cloud not in r.clouds %}<option selected>{{ cloud }}</option>{% endif %}</select></label>
 <button>Show</button></form>
 </div>
 <div id="runs">{% include "runs_rows.html" %}</div>

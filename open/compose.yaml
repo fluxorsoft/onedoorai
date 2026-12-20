@@ -152,6 +152,7 @@ services:
     entrypoint: ["python", "-m", "onedoorai"]
     environment:
       PYTHONPATH: ""
+      GATEWAY_CLOUD: vm  # 1.1.9: the gate's evidence says where it ran
       ADMIN_PROXY: http://door-admin:8080
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
       KEY_STORE: files

@@ -80,6 +80,8 @@ def create_app(data, auth, *, title="OneDoorAI dashboard", gbp_per_usd=None, vie
 
     app = FastAPI(title=title, docs_url=None, redoc_url=None, openapi_url=None)
     env = Environment(loader=FileSystemLoader(str(HERE / "templates")), autoescape=select_autoescape(["html"]))
+    # 1.1.9: the open edition runs on any machine; its records say cloud "vm" (the contract), shown as "open"
+    env.filters["cloud_label"] = lambda v: {"vm": "open"}.get(v, v)
     env.filters["usd"] = lambda v: "unknown" if v is None else f"${v:,.4f}"
     env.filters["gbp"] = lambda v: "" if v is None or not gbp_per_usd else f"£{v * gbp_per_usd:,.4f}"
     env.filters["num"] = lambda v, n=3: "-" if v is None else (f"{v:.{n}f}" if isinstance(v, float) else str(v))

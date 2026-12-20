@@ -13,6 +13,7 @@ locals {
     GATE_DOOR       = "https://${var.domain}/v1"
     GATE_SETTINGS   = "/repo/settings/current"
     LLM_CA_PEM      = local.ca_pem # empty with a public certificate
+    GATEWAY_CLOUD   = "gcp"        # 1.1.9: the evidence says where the gate ran
   } : {}
 }
 

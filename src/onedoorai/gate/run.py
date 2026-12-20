@@ -319,6 +319,8 @@ class Gate:
             "provider_model": subject.provider_model, "door": self.door,
             "settings_digest": self.settings.fingerprint(), "suite_digest": subject.digest, "commit": self.commit,
             "gateway_version": __version__, "litellm_version": self.litellm_version,
+            # 1.1.9: where the gate ran (gcp, aws, azure or vm, from the deployment's GATEWAY_CLOUD); absent when not set
+            **({"cloud": os.environ["GATEWAY_CLOUD"]} if os.environ.get("GATEWAY_CLOUD") else {}),
             "inspect_version": inspect_version, "guardrail": self.guardrail, "judge": judge,
             "keys": {"model": f"{team}_{subject.role}", "judge": f"{team}_judge"},  # names, never values
             **self.provenance(subject), **model_facts, "when": when, "status": status, "failure_category": failure,
