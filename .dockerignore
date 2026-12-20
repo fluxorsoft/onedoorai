@@ -1,0 +1,4 @@
+# Never in an image: Terraform's working folders (provider binaries, links) and any local state
+**/.terraform
+**/*.tfstate
+**/*.tfstate.*
