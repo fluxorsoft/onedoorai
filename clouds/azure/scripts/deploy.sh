@@ -228,6 +228,13 @@ destroy() {
     $TF state rm $kept >/dev/null
     say "\"step\": \"records\", \"kept\": \"$(echo "$kept" | tr '\n' ' ' | tr -d '"')\""
   fi
+  # The apps' custom addresses go with their apps: deleting one on its own makes Container Apps provision a new revision
+  # of the app, which never becomes ready once the destroy has taken what it needs (live test 2026-12-20: 20 minutes,
+  # then "Operation expired"). They leave the state, and the apps' deletion removes them.
+  local domains
+  domains=$($TF state list 2>/dev/null | grep -E '^azurerm_container_app_custom_domain\.' || true)
+  # shellcheck disable=SC2086
+  [ -z "$domains" ] || $TF state rm $domains >/dev/null
   # shellcheck disable=SC2046
   $TF destroy -input=false -no-color -auto-approve $(vars)
   say "\"step\": \"destroy\""
