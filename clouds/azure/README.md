@@ -111,10 +111,13 @@ second environment, Redis and door, and its database copy (General Purpose). Tea
    OperationalInsights).
 2. Once per subscription, as the build identity: `AZURE_SUBSCRIPTION_ID=<id> clouds/azure/scripts/bootstrap.sh` (the
    state account and the registry, named from the subscription's ID).
+   Check the subscription's Container Apps quota first (Quotas, Azure Container Apps, Managed Environment Count): the
+   platform needs 2 environments in its region (core and edge), plus 1 in the second region. New subscriptions may
+   start at 1 per region; raise it there before the first deploy.
 3. Settings: a folder like `settings/azure-example` (teams with `cloud: azure`, Azure OpenAI models, the Azure adapters).
 4. `clouds/azure/scripts/deploy.sh all` (signed in with `az login`, and `ARM_*` for Terraform): verifies LiteLLM's image
-   signature (cosign), builds and pushes the door and runner images, applies `clouds/azure/platform`, runs LiteLLM's
-   migration, makes the usage database (`MODE=dbinit`), applies the settings and keys (`MODE=apply`), then restarts the
+   signature (cosign 3 or newer: 2.x cannot read the new signature format), builds and pushes the door and runner
+   images, applies `clouds/azure/platform`, runs LiteLLM's migration, makes the usage database (`MODE=dbinit`), applies the settings and keys (`MODE=apply`), then restarts the
    doors. Or run the `deploy-azure` workflow, which does the same with the deploy identity.
 5. An app calls `https://door.<domain>/v1` with its team's key, read from its secret with its managed identity.
 
