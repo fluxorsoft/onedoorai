@@ -1,7 +1,7 @@
 # The AWS edition
 
-OneDoorAI on AWS: the same door, rules, keys, usage records and eval gate as the Google Cloud and open editions, built
-on AWS's own services. One region, two availability zones, private subnets only; a second region with failover when
+OneDoorAI on AWS: the same door, rules, keys, usage records and eval gate as the Google Cloud, Azure and open editions,
+built on AWS's own services. One region, two availability zones, private subnets only; a second region with failover when
 `second_region` is set.
 
 | Piece | On AWS |

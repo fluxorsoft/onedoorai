@@ -1,7 +1,7 @@
 # The open edition: OneDoorAI on one VM
 
-OneDoorAI without a Google Cloud project, on one Linux machine with Docker Compose. It is protected from the first call
-and uses the same settings files and rules as the Google Cloud edition:
+OneDoorAI on one Linux machine with Docker Compose: on premises, or a VM on any cloud. No cloud account is needed. It is
+protected from the first call and uses the same settings files and rules as the Google Cloud, AWS and Azure editions:
 
 - **the door**: the request filter and LiteLLM, with the [open guardrail](GUARDRAILS.md) on every question and answer,
   streamed answers held;
@@ -10,7 +10,7 @@ and uses the same settings files and rules as the Google Cloud edition:
 - the eval gate with Inspect, and write-once evidence in S3-compatible storage (SeaweedFS on the VM, or Cloudflare R2);
 - the read-only dashboard behind OIDC sign-in.
 
-Models: Gemini through the Gemini API, and local models through Ollama.
+Models: Gemini through the Gemini API, local models through Ollama, and your own vLLM server.
 
 - [What runs](#what-runs)
 - [Before you start](#before-you-start)
