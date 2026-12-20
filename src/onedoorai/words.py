@@ -13,6 +13,8 @@ cannot be reached the renamed file stays and is sent first next time: a line is 
 the replica runs. A line for a team without a container is dropped and counted, never sent elsewhere.
 
   python -m onedoorai.words ship     (WORDS_ACCOUNT, CAPTURE_FILE, WORDS_PREFIX default words)
+
+The open edition ships to S3 buckets instead (WORDS_STORE=s3): onedoorai.words_open.
 """
 import datetime
 import json
@@ -73,16 +75,21 @@ class Shipper:
                 self.dropped += 1
                 continue
             by_team.setdefault(team, []).append(raw.rstrip("\n") + "\n")
-        day = self._clock().date()
+        now = self._clock()
         for team, got in sorted(by_team.items()):
-            try:
-                self._append(self.blob_url(team, day), "".join(got).encode())
-            except AzureError as e:
-                if e.status == 404 and e.code == "ContainerNotFound":
-                    self.dropped += len(got)  # a team that does not keep its words here: never sent elsewhere
-                    continue
-                raise
+            if not self.store(team, now, "".join(got).encode()):
+                self.dropped += len(got)  # a team that does not keep its words here: never sent elsewhere
         return sum(len(v) for v in by_team.values())
+
+    def store(self, team, now, data):
+        """Appends to the team's blob of the day. False when the team has no container."""
+        try:
+            self._append(self.blob_url(team, now.date()), data)
+        except AzureError as e:
+            if e.status == 404 and e.code == "ContainerNotFound":
+                return False
+            raise
+        return True
 
     def once(self):
         """One round: ships a file left from before, then the current one. The number of lines sent."""
@@ -101,10 +108,17 @@ class Shipper:
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] in (["keep"], ["access"], ["read"]):  # the open edition's words buckets (onedoorai.words_open)
+        from .words_open import main as words_open
+        return words_open(argv)
     if argv != ["ship"]:
-        print("usage: python -m onedoorai.words ship", file=sys.stderr)
+        print("usage: python -m onedoorai.words ship | keep | access | read", file=sys.stderr)
         return 2
-    s = Shipper()
+    if (os.environ.get("WORDS_STORE") or "azure") == "s3":  # the open edition: each team's bucket on SeaweedFS
+        from .words_open import S3Shipper
+        s = S3Shipper()
+    else:
+        s = Shipper()
     every = float(os.environ.get("SHIP_SECONDS") or 10)
     print(json.dumps({"message": "words shipper", "account": s.endpoint, "every_seconds": every}), flush=True)
     while True:

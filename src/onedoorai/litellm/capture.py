@@ -5,7 +5,8 @@ platform routes them to a BigQuery dataset in the team's own project, deleted af
 only by its named readers, and keeps them out of the gateway project's own logs. Without CAPTURE_TEAMS this does nothing.
 
 CAPTURE_FILE (the Azure edition): the lines go to that file instead of the console, as Container Apps sends every console
-line to Log Analytics; the words sidecar (onedoorai.words) moves them to the team's own Blob container.
+line to Log Analytics; the words sidecar (onedoorai.words) moves them to the team's own Blob container. The open edition does the same, into the team's
+own bucket on SeaweedFS (onedoorai.words_open), with the teams in CAPTURE_TEAMS_FILE.
 """
 import json
 import os
@@ -14,7 +15,18 @@ from litellm.integrations.custom_logger import CustomLogger
 
 from .text import everything, team_of
 
-TEAMS = set(json.loads(os.environ.get("CAPTURE_TEAMS") or "[]"))
+
+def _teams(environ=None):
+    """CAPTURE_TEAMS, or the file CAPTURE_TEAMS_FILE (the open edition: written from the settings by clouds/vm)."""
+    env = os.environ if environ is None else environ
+    path = env.get("CAPTURE_TEAMS_FILE")
+    if path and os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            return set(json.load(f))
+    return set(json.loads(env.get("CAPTURE_TEAMS") or "[]"))
+
+
+TEAMS = _teams()
 FILE = os.environ.get("CAPTURE_FILE") or None
 LIMIT = 100_000  # characters per line: Cloud Logging takes up to 256 KB an entry
 

@@ -40,6 +40,10 @@ if ! grep -q '"name": "keydesk"' secrets/seaweedfs-s3.json; then
 fi
 # the members folder: the key step writes each key-desk member's key there, the key desk reads it (read-only)
 mkdir -p keys/members
+# 1.1.9: the words folder, where the door writes a team's kept words for the words service to ship (closed to every
+# other user of the VM), and the shipper's S3 key (its identity is written by words-access.sh, from the settings)
+[ -d words ] || mkdir words
+[ -f secrets/words-shipper-access-key ] || { printf '%s' "$(rand)" > secrets/words-shipper-access-key; printf '%s' "$(rand)" > secrets/words-shipper-secret-key; }
 # the folder is closed to every other user of the VM; its files are mounted one by one into the containers, which run as
 # their own users, so the files themselves are readable (0644) inside the closed folder
 chmod 600 .env
@@ -49,4 +53,6 @@ chown "${SUDO_UID:-0}:${SUDO_GID:-0}" .env
 chmod 700 secrets keys
 chmod 644 secrets/*
 chown -R 65532:65532 keys 2>/dev/null || echo "keys/: run as root to give it to the containers' user (65532)" >&2
+chmod 700 words
+chown 65532:65532 words 2>/dev/null || echo "words/: run as root to give it to the containers' user (65532)" >&2
 echo "done: .env, secrets/ and keys/ (values not shown). Next: only if a catalogue row uses Gemini, its API key into the key store (docs/KEY-STORE.md)."

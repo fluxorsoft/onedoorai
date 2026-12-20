@@ -1,6 +1,7 @@
 # OneDoorAI, the open edition, on one Linux VM (docs/OPEN-EDITION.md). No Google Cloud project: the door (LiteLLM behind
 # the request filter, with the open guardrail on every question and answer), PostgreSQL for LiteLLM and the usage records,
-# SeaweedFS for write-once evidence, the runner's jobs, and (profiles) Ollama and the read-only dashboard.
+# SeaweedFS for write-once evidence (and the teams' kept words), the runner's jobs, and (profiles) Ollama, the read-only
+# dashboard and the words shipper.
 #
 #   ./setup.sh                                  once: .env, secrets/ and keys/ with random values (never printed)
 #   terraform -chdir=../clouds/vm apply -var settings_dir=$PWD/../settings/open-example     the door's config, from the settings
@@ -20,6 +21,7 @@ x-door: &door
     - {type: bind, source: ./generated/door/config.yaml, target: /etc/litellm/config.yaml, read_only: true, bind: {create_host_path: false}}
     - {type: bind, source: ./generated/door, target: /etc/onedoorai/door, read_only: true, bind: {create_host_path: false}}  # 1.1.6: agent-issuers.json (OIDC agents)
     - ./keys:/srv/keys:ro
+    - ./words:/srv/words   # 1.1.9: a team's kept words, written here (never to the Docker log); the words service ships them
   secrets: [usage-writer-dsn]
   environment: &door-env
     GATEWAY_ROLE: gateway
@@ -39,6 +41,8 @@ x-door: &door
     URL_ALLOW: ${URL_ALLOW:-}
     DOOR_LAYERS_IN_ORDER: ${DOOR_LAYERS_IN_ORDER:-}   # 1.1.6 (O1): 1 runs the classifier only after the other layers pass
     DOOR_GUARDRAILS: rules,presidio
+    CAPTURE_TEAMS_FILE: /etc/onedoorai/door/capture.json   # 1.1.9: the teams that keep their words (from the settings)
+    CAPTURE_FILE: /srv/words/words.jsonl
   ports: ["127.0.0.1:4001:8080"]
   restart: unless-stopped
   networks: [door]
@@ -175,6 +179,28 @@ services:
       - ./keys:/srv/keys
     networks: [door]
 
+  # 1.1.9: keeping the words (profile words, when a team's settings have capture:). Every few seconds it moves the
+  # door's words file into each team's own bucket words-<team> on SeaweedFS, written once. Its S3 identity may only
+  # write to those buckets (open/words-access.sh). The runner's daily `words keep` deletes them after capture.days.
+  words:
+    image: ghcr.io/fluxorsoft/onedoorai/door:1.1.8
+    profiles: [words]
+    entrypoint: ["/app/.venv/bin/python", "-m", "onedoorai.words", "ship"]
+    environment:
+      WORDS_STORE: s3
+      CAPTURE_FILE: /srv/words/words.jsonl
+      WORDS_S3_ENDPOINT: ${EVIDENCE_S3_ENDPOINT:-http://seaweedfs:8333}
+      WORDS_S3_REGION: ${EVIDENCE_S3_REGION:-us-east-1}
+      WORDS_S3_ACCESS_KEY_FILE: /run/secrets/words-shipper-access-key
+      WORDS_S3_SECRET_KEY_FILE: /run/secrets/words-shipper-secret-key
+    secrets: [words-shipper-access-key, words-shipper-secret-key]
+    volumes: [./words:/srv/words]
+    read_only: true
+    tmpfs: [/tmp]
+    depends_on: [seaweedfs]
+    restart: unless-stopped
+    networks: [door]
+
   # the key desk (profile keydesk, 1.1.6): a signed-in person gets their own key, nothing else (docs/KEY-STORE.md). It
   # holds no master key, no database address, no admin address; it is not on the door network, so door-admin is not
   # reachable from it. It reads only the members folder, read-only, and writes only its audit objects (an S3 identity
@@ -261,6 +287,8 @@ secrets:
   dashboard-evidence-secret-key: {file: ./secrets/dashboard-evidence-secret-key}
   keydesk-evidence-access-key: {file: ./secrets/keydesk-evidence-access-key}
   keydesk-evidence-secret-key: {file: ./secrets/keydesk-evidence-secret-key}
+  words-shipper-access-key: {file: ./secrets/words-shipper-access-key}
+  words-shipper-secret-key: {file: ./secrets/words-shipper-secret-key}
 
 volumes:
   postgres-data: {}
