@@ -344,6 +344,10 @@ run "a_deploy_identity_from_the_gateway_environment_only" {
     condition     = azurerm_role_assignment.deploy["state"].role_definition_name == "Storage Blob Data Contributor" && endswith(azurerm_role_assignment.deploy["state"].scope, "/containers/tfstate")
     error_message = "the deploy identity reads and writes Terraform's state (the state container only)"
   }
+  assert {
+    condition     = azurerm_role_assignment.deploy["vault-keys"].role_definition_name == "Key Vault Secrets Officer" && azurerm_role_assignment.deploy["vault-platform"].role_definition_name == "Key Vault Secrets Officer"
+    error_message = "the deploy identity reads and writes the platform's secrets in both vaults, as the build identity"
+  }
 }
 
 run "the_gate_workflow_reads_the_evidence" {

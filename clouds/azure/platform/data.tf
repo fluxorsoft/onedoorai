@@ -141,6 +141,11 @@ resource "azurerm_role_assignment" "builder_secrets" {
   scope                = each.value.id
   role_definition_name = "Key Vault Secrets Officer"
   principal_id         = data.azurerm_client_config.this.object_id
+  lifecycle {
+    # the identity of the first apply (a laptop: the build identity) keeps it; a later apply by the GitHub deploy
+    # identity (its own assignment: github.tf) must not move it away and back (live test 2026-12-20)
+    ignore_changes = [principal_id]
+  }
 }
 
 resource "time_sleep" "vault_rights" {
