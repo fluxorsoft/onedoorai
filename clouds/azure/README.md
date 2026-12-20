@@ -84,8 +84,8 @@ Tested live (2026-12-20, Sweden Central and North Europe, a call every two secon
 door stopped, the watcher moved `door.<domain>` to region 2 in about 70 seconds and calls failed for about
 1 minute 50 seconds in all (the watcher's two failed checks, then the record's 60-second TTL); moving back when region
 1 answered again lost no call. The door-down alert e-mailed about 7 minutes after the stop (Azure Monitor's metric
-delay). The database failover (promote, point, restart) and the failback (copy back, point, restart, delete the copy)
-each lost no call; the failback took under 3 minutes.
+delay). The database failover (promote, point, restart) lost no call; the failback (copy back, point, restart,
+delete the copy) took under 3 minutes, and region 1's database then held exactly the promoted copy's records.
 
 ### The upgrade lane (`deploy.sh upgrade`)
 
