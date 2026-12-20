@@ -94,6 +94,16 @@ class OidcIdentityTest(unittest.TestCase):
         self.ok(self.idp.token(iat=now - 300, exp=now - 30))
         self.refused(self.idp.token(nbf=now + 120))
 
+    def test_entra_issuers_allow_ninety_minutes_and_no_more(self):
+        from onedoorai.adapters.identity.oidc import OidcIdentity
+
+        entra = OidcIdentity([{**SETTINGS[0], "kind": "entra"}], fetch=self.idp.fetch)
+        entra.verify(self.idp.token(lifetime=3900), "door")  # 65 minutes: an Entra default
+        entra.verify(self.idp.token(lifetime=5400), "door")
+        with self.assertRaises(Unauthenticated):
+            entra.verify(self.idp.token(lifetime=5500), "door")
+        self.refused(self.idp.token(lifetime=3900))  # any other issuer keeps the one-hour cap
+
     def test_a_changed_signature_byte_is_refused(self):
         t = self.idp.token()
         head, body, sig = t.split(".")

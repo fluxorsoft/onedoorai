@@ -71,7 +71,7 @@ Every check is required; any failure is a 401.
 - `iss` is exactly one allow-listed issuer (no trailing-slash or case folding).
 - `alg` is in the issuer's `algorithms`, and the signature verifies against the issuer's keys.
 - `aud` contains the issuer's `door_audience`.
-- `exp` and `iat` are present, and the token lives at most one hour (`exp - iat`, plus the leeway).
+- `exp` and `iat` are present, and the token lives at most one hour (`exp - iat`, plus the leeway; 90 minutes for `kind: entra`).
 - `exp` and `nbf` are within the leeway.
 - `sub` is present, and `(issuer, sub)` is an agent in the agents' map. A stopped agent is refused.
 
@@ -114,7 +114,7 @@ scheduled GitHub Actions workflow instead: `python -m onedoorai jwks` with `JWKS
 | Provider | What to set | The agent's `sub` |
 |---|---|---|
 | Keycloak | an **audience mapper** on the client, adding `door_audience` (else `aud` is `account` or absent). Access tokens last 5 minutes by default | the client's service-account user id |
-| Microsoft Entra ID | an app registration exposing an application ID URI used as `door_audience`; `kind: entra`. Access tokens last 60 to 90 minutes by default, more than the one-hour limit: set a token lifetime policy of one hour or less for the app | the service principal's object id |
+| Microsoft Entra ID | an app registration exposing an application ID URI used as `door_audience`; `kind: entra`. Access tokens last 60 to 90 minutes by default, so for `kind: entra` the door accepts tokens living up to 90 minutes (every other issuer: one hour) | the service principal's object id |
 | Okta | a **custom authorisation server**: access tokens from the org authorisation server cannot be validated by anyone but Okta | the client id |
 | Auth0 | an API whose identifier is `door_audience`, and `audience` on every token request: without it Auth0 issues an opaque token | `<client id>@clients` |
 
