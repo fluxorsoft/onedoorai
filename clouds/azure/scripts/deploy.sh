@@ -108,7 +108,8 @@ open_vaults() {
   [ -n "$OPENED" ] && return 0
   local ip v
   ip=$(here); ip=${ip%/32}
-  for v in $($TF output -json vaults 2>/dev/null | "$PY" -c 'import json,sys; print(" ".join(json.load(sys.stdin).values()))' 2>/dev/null | tr -d '\r'); do
+  # the vaults in the state (not the outputs: a destroy cut off halfway has removed those, live test 2026-12-20)
+  for v in $($TF state pull 2>/dev/null | "$PY" -c 'import json,sys; print(" ".join(i["attributes"]["name"] for r in json.load(sys.stdin).get("resources", []) if r.get("type") == "azurerm_key_vault" and r.get("mode") == "managed" for i in r["instances"]))' 2>/dev/null | tr -d '\r'); do
     [ "$(az keyvault show -n "$v" --subscription "$SUB" --query properties.publicNetworkAccess -o tsv 2>/dev/null)" = Enabled ] || continue
     az keyvault show -n "$v" --subscription "$SUB" --query "properties.networkAcls.ipRules[].value" -o tsv |
       grep -qxE "$ip(/32)?" && continue # let in already (admin_cidrs, or the last apply from here)
