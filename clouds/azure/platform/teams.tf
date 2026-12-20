@@ -29,3 +29,12 @@ check "teams_are_on_azure" {
     error_message = "teams not on Azure are ignored by this platform: ${join(", ", [for t, v in module.settings.teams : "${t} (cloud: ${v.cloud})" if v.cloud != "azure"])}"
   }
 }
+
+# 1.1.9: settings with evals need the eval gate's evidence store (eval_gate): without it the gate has nowhere to write
+# (found in the Azure live test, 2026-12-20). A warning, so an apply already running keeps working.
+check "evals_need_the_gate" {
+  assert {
+    condition     = module.settings.evals == null || var.eval_gate
+    error_message = "the settings have evals (catalogue evals:) but eval_gate is off: the gate cannot keep its evidence. Set eval_gate = true."
+  }
+}
