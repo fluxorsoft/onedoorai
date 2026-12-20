@@ -192,6 +192,8 @@ locals {
     }, { for r, a in azurerm_cognitive_account.openai : "openai-${r}" => { id = a.id, group = "account", zone = "openai" } },
     local.guardrail_on ? { safety = { id = azurerm_cognitive_account.safety[0].id, group = "account", zone = "cognitve" } } : {},
     { for k, a in azurerm_storage_account.records : "records-${k}" => { id = a.id, group = "blob", zone = "blob" } },
+    # the state account (scripts/bootstrap.sh): the runner's config step keeps its state there, from inside the network
+    { state = { id = data.azurerm_storage_account.state.id, group = "blob", zone = "blob" } },
     var.registry_sku == "Premium" ? { acr = { id = data.azurerm_container_registry.this.id, group = "registry", zone = "acr" } } : {},
   )
 }

@@ -360,10 +360,16 @@ output "second_region" {
 
 output "db_failover" {
   value = local.second_on ? {
-    primary = azurerm_postgresql_flexible_server.this.name
-    replica = try(azurerm_postgresql_flexible_server.replica[0].name, null)
-    record  = "${azurerm_private_dns_zone.this["door"].id}/CNAME/db"
-    groups  = [local.rg1, local.rg2]
+    name          = var.name
+    primary       = azurerm_postgresql_flexible_server.this.name
+    primary_fqdn  = azurerm_postgresql_flexible_server.this.fqdn
+    replica       = try(azurerm_postgresql_flexible_server.replica[0].name, null)
+    replica_fqdn  = try(azurerm_postgresql_flexible_server.replica[0].fqdn, null)
+    record        = "${azurerm_private_dns_zone.this["door"].id}/CNAME/db"
+    group         = local.rg1
+    group2        = local.rg2
+    state_account = var.state_account
+    apps          = concat(["${var.name}-door"], local.dev_on ? ["${var.name}-developer"] : [])
   } : null
   description = "What scripts/db_failover.sh and db_failback.sh act on"
 }

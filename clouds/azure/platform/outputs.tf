@@ -18,6 +18,8 @@ output "resource_groups" {
 }
 
 output "environment" { value = local.envs.core.name }
+output "log_workspace" { value = azurerm_log_analytics_workspace.this.workspace_id }
+output "platform_vault" { value = azurerm_key_vault.this["platform"].name }
 output "runner_job" { value = azurerm_container_app_job.runner["runner"].name }
 output "migrate_job" { value = azurerm_container_app_job.migrate.name }
 output "door_app" { value = azurerm_container_app.door["primary"].name }

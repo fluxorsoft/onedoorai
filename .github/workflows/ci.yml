@@ -53,7 +53,7 @@ jobs:
       - name: Python and shell are well formed
         run: |
           python3 -m compileall -q src gateways apps
-          bash -n scripts/*.sh clouds/gcp/scripts/*.sh && sh -n gateways/litellm/runner/run.sh
+          bash -n scripts/*.sh clouds/gcp/scripts/*.sh clouds/aws/scripts/*.sh clouds/azure/scripts/*.sh && python3 -m py_compile clouds/azure/scripts/job.py && sh -n gateways/litellm/runner/run.sh
       - name: Terraform is formatted and valid
         run: |
           terraform fmt -check -recursive core clouds gateways

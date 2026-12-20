@@ -34,7 +34,7 @@ locals {
   dash_on = var.dashboard != null
 }
 
-# the cookie secret, made here (write-only); the client secret is put by deploy.sh (DASHBOARD_CLIENT_SECRET), never in state
+# the cookie secret, made here (write-only)
 resource "azurerm_key_vault_secret" "cookie" {
   count            = local.dash_on ? 1 : 0
   name             = "dashboard-cookie-secret"
@@ -42,6 +42,20 @@ resource "azurerm_key_vault_secret" "cookie" {
   value_wo         = ephemeral.random_password.cookie.result
   value_wo_version = 1
   depends_on       = [time_sleep.vault_rights]
+}
+
+# the OIDC client's secret: made here with a placeholder (write-only, never replaced by Terraform); deploy.sh puts the
+# real value in as a new version (DASHBOARD_CLIENT_SECRET) and restarts the sign-in proxy, so it is never in a plan or state
+resource "azurerm_key_vault_secret" "client" {
+  count            = local.dash_on ? 1 : 0
+  name             = "dashboard-client-secret"
+  key_vault_id     = azurerm_key_vault.this["platform"].id
+  value_wo         = "unset"
+  value_wo_version = 1
+  depends_on       = [time_sleep.vault_rights]
+  lifecycle {
+    ignore_changes = [content_type, tags, not_before_date, expiration_date]
+  }
 }
 
 # the core environment's own names (<app>.<default domain>), resolved inside the networks: the proxy's way to the dashboard
@@ -163,7 +177,7 @@ resource "azurerm_container_app" "signin" {
   }
   secret {
     name                = "client-secret"
-    key_vault_secret_id = "${azurerm_key_vault.this["platform"].vault_uri}secrets/dashboard-client-secret"
+    key_vault_secret_id = azurerm_key_vault_secret.client[0].versionless_id
     identity            = local.ids["dashboard"].id
   }
   secret {

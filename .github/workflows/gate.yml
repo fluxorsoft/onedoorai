@@ -1,5 +1,5 @@
 # The eval gate, started from GitHub; it runs inside the network, as a mode of the runner job (MODE=gate), with the eval
-# keys the runner reads from its key store (Secret Manager; Secrets Manager with cloud: aws). GitHub holds no key: it starts the job, copies the summaries the gate wrote
+# keys the runner reads from its key store (Secret Manager; Secrets Manager with cloud: aws; Key Vault with cloud: azure). GitHub holds no key: it starts the job, copies the summaries the gate wrote
 # next to its evidence, and opens the bot pull request with its own token. Every outcome is committed (passed, failed,
 # error, incomplete, cancelled); only passed supports approval.
 #
@@ -25,9 +25,9 @@ on:
         type: string
         default: ""
       cloud:
-        description: "Where the platform runs: gcp, or aws (the runner task in ECS, the evidence in S3)"
+        description: "Where the platform runs: gcp, aws (the runner task in ECS, the evidence in S3) or azure (the runner job in Container Apps, the evidence in Blob)"
         type: choice
-        options: [gcp, aws]
+        options: [gcp, aws, azure]
         default: gcp
   workflow_call:
     inputs:
@@ -60,7 +60,7 @@ on:
       cloud:
         type: string
         default: gcp
-        description: "gcp, or aws: the runner task in ECS and the evidence in S3, signed in with the gateway environment's AWS_DEPLOY_ROLE (OIDC)"
+        description: "gcp; aws: the runner task in ECS and the evidence in S3, signed in with the gateway environment's AWS_DEPLOY_ROLE (OIDC); azure: the runner job in Container Apps and the evidence in Blob, signed in with AZURE_CLIENT_ID (OIDC)"
     outputs:
       run_id:
         description: "The gate's run id: gs://<project>-<name>-evidence/evidence/<subject>/<run id>/"
@@ -82,8 +82,9 @@ concurrency:
 env:
   CLOUD: ${{ inputs.cloud || 'gcp' }}
   PROJECT: ${{ vars.GCP_PROJECT }}
-  NAME: ${{ inputs.cloud == 'aws' && (vars.ONEDOORAI_NAME || 'onedoorai') || 'llmgw' }}
-  REGION: ${{ inputs.cloud == 'aws' && (vars.AWS_REGION || 'eu-north-1') || (vars.GCP_REGION || 'europe-west2') }}
+  NAME: ${{ (inputs.cloud == 'aws' || inputs.cloud == 'azure') && (vars.ONEDOORAI_NAME || 'onedoorai') || 'llmgw' }}
+  REGION: ${{ inputs.cloud == 'aws' && (vars.AWS_REGION || 'eu-north-1') || inputs.cloud == 'azure' && (vars.AZURE_REGION || 'swedencentral') || (vars.GCP_REGION || 'europe-west2') }}
+  AZURE_SUBSCRIPTION_ID: ${{ inputs.cloud == 'azure' && (secrets.AZURE_SUBSCRIPTION_ID || vars.AZURE_SUBSCRIPTION_ID) || '' }}
   SETTINGS: ${{ inputs.version && 'org' || '.' }}
 jobs:
   gate:
@@ -124,12 +125,12 @@ jobs:
           echo "root=$root" >> "$GITHUB_OUTPUT"
           echo "settings=$settings" >> "$GITHUB_OUTPUT"
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
-        if: steps.plan.outputs.aliases != '' && env.CLOUD != 'aws'
+        if: steps.plan.outputs.aliases != '' && env.CLOUD == 'gcp'
         with:
           workload_identity_provider: ${{ vars.GCP_PROVIDER }}
           service_account: ${{ vars.GCP_IDENTITY }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
-        if: steps.plan.outputs.aliases != '' && env.CLOUD != 'aws'
+        if: steps.plan.outputs.aliases != '' && env.CLOUD == 'gcp'
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         if: steps.plan.outputs.aliases != '' && env.CLOUD == 'aws'
         with:
@@ -137,6 +138,12 @@ jobs:
           aws-region: ${{ vars.AWS_REGION || 'eu-north-1' }}
           role-session-name: onedoorai-gate-${{ github.run_id }}
           mask-aws-account-id: true
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        if: steps.plan.outputs.aliases != '' && env.CLOUD == 'azure'
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID || vars.AZURE_SUBSCRIPTION_ID }}
       - name: The gate, inside the network (the runner job, MODE=gate)
         id: gate
         if: steps.plan.outputs.aliases != ''
@@ -147,8 +154,8 @@ jobs:
         run: |
           # ^@^ makes @ the separator, so the comma-separated list stays one value
           code=0
-          if [ "$CLOUD" = aws ]; then
-            COMMIT="$GITHUB_SHA" gw/clouds/aws/scripts/gate.sh run || code=$?
+          if [ "$CLOUD" != gcp ]; then
+            COMMIT="$GITHUB_SHA" "gw/clouds/$CLOUD/scripts/gate.sh" run || code=$?
           else
             gcloud run jobs execute "$NAME-config" --project="$PROJECT" --region="$REGION" --task-timeout=3600s --wait \
               --update-env-vars="^@^MODE=gate@GATE_ALIASES=$ALIASES@GATE_TASKS=$TASKS@GATE_RUN_ID=$RUN_ID@GATE_COMMIT=$GITHUB_SHA" || code=$?
@@ -160,10 +167,10 @@ jobs:
           RUN_ID: ${{ steps.plan.outputs.run_id }}
         run: |
           mkdir -p summaries
-          if [ "$CLOUD" = aws ]; then
-            for u in $(gw/clouds/aws/scripts/gate.sh list "/$RUN_ID/summary/"); do
+          if [ "$CLOUD" != gcp ]; then
+            for u in $("gw/clouds/$CLOUD/scripts/gate.sh" list "/$RUN_ID/summary/"); do
               rel="evidence/${u#*/evidence/}"
-              mkdir -p "summaries/$(dirname "$rel")" && gw/clouds/aws/scripts/gate.sh cp "$u" "summaries/$rel"
+              mkdir -p "summaries/$(dirname "$rel")" && "gw/clouds/$CLOUD/scripts/gate.sh" cp "$u" "summaries/$rel"
             done
           else
             bucket="$PROJECT-$NAME-evidence"
@@ -191,10 +198,10 @@ jobs:
           REPORT: ${{ inputs.report }}
         run: |
           bucket="$PROJECT-$NAME-evidence"
-          # the cloud's copy command: gcloud storage, or the AWS script (s3:// addresses)
-          get() { if [ "$CLOUD" = aws ]; then "$GITHUB_WORKSPACE/gw/clouds/aws/scripts/gate.sh" cp "$1" "$2"; else gcloud storage cp -q "$1" "$2"; fi; }
+          # the cloud's copy command: gcloud storage, or the AWS or Azure script (s3:// or azblob:// addresses)
+          get() { if [ "$CLOUD" != gcp ]; then "$GITHUB_WORKSPACE/gw/clouds/$CLOUD/scripts/gate.sh" cp "$1" "$2"; else gcloud storage cp -q "$1" "$2"; fi; }
           mkdir -p runs
-          if [ "$CLOUD" = aws ]; then found=$(gw/clouds/aws/scripts/gate.sh list "/$RUN_ID/evidence.json$"); else found=$(gcloud storage ls "gs://$bucket/evidence/**" | grep "/$RUN_ID/evidence.json$" || true); fi
+          if [ "$CLOUD" != gcp ]; then found=$("gw/clouds/$CLOUD/scripts/gate.sh" list "/$RUN_ID/evidence.json$"); else found=$(gcloud storage ls "gs://$bucket/evidence/**" | grep "/$RUN_ID/evidence.json$" || true); fi
           for u in $found; do
             d="runs/$(basename "$(dirname "$(dirname "$u")")")" && mkdir -p "$d" && get "$u" "$d/evidence.json"
           done

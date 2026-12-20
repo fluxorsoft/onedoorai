@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+# Deploys the Azure edition, in order: the images, the platform, LiteLLM's schema, the usage database, the settings and
+# keys, then a new door. Run from the repository's root, signed in (az login, and ARM_* for Terraform) as an identity
+# that may do all of it (the build identity, or the GitHub deploy identity through deploy-azure.yml). Every az call
+# names the subscription.
+#
+#   AZURE_SUBSCRIPTION_ID=<id> NAME=onedoorai REGION=swedencentral SETTINGS_DIR=settings/azure-example \
+#     PLATFORM_TFVARS=platform.tfvars clouds/azure/scripts/deploy.sh [images|plan|platform|tasks|all|upgrade|destroy]
+#
+#   images     build the door and runner images, push them to the registry, write their digests to /tmp/<name>-images.json;
+#              with DASHBOARD=on also the dashboard (the settings and their Git history baked in) and the sign-in proxy
+#              (oauth2-proxy, copied from its pinned digest into this registry). A team that keeps its words needs no
+#              image of its own: the door's image ships them (onedoorai.words)
+#   plan       terraform plan of clouds/azure/platform with the images it runs now: what a deploy would change
+#   platform   terraform apply of clouds/azure/platform (state in the bootstrap's account)
+#   tasks      migrate, dbinit, then the runner's apply (the config step and the key step), then the doors restart
+#   all        the three above
+#   destroy    terraform destroy of the platform (the records' account is kept until its retention ends)
+#   upgrade    the upgrade lane (needs second_region): new images; the migration, the admin service and the second
+#              region's door take the new door image first (canary_door), the key probe and the settings run; only then
+#              does the first region's door move. A failure stops the lane with the first region untouched.
+#
+# After scripts/db_failover.sh, plan, platform, tasks and upgrade refuse until scripts/db_failback.sh has run.
+#
+# The dashboard (platform variable dashboard): DASHBOARD=on, and DASHBOARD_CLIENT_SECRET (the app registration's client
+# secret) on the first deploy or to change it: deploy.sh puts it in the platform's vault itself (the machine must be in
+# admin_cidrs), so it is never in a plan or the state.
+set -euo pipefail
+NAME=${NAME:-onedoorai}
+REGION=${REGION:-swedencentral}
+SETTINGS_DIR=${SETTINGS_DIR:-settings/azure-example}
+WHAT=${1:-all}
+SUB=${AZURE_SUBSCRIPTION_ID:?AZURE_SUBSCRIPTION_ID: the subscription to use (every az call names it)}
+export AZURE_SUBSCRIPTION_ID ARM_SUBSCRIPTION_ID=$SUB
+HEX=$(printf '%s' "$SUB" | sha256sum | cut -c1-8)
+STATE=${STATE_ACCOUNT:-${NAME}st${HEX}}
+ACR=${REGISTRY:-${NAME}acr${HEX}}
+LOGIN="$ACR.azurecr.io"
+IMAGES=/tmp/${NAME}-images.json
+LITELLM_IMAGE=$(tr -d '\r\n' < gateways/litellm/LITELLM_IMAGE)
+# the open edition's sign-in proxy (local/compose.yaml): v7.7.1 by its multi-platform index digest
+SIGNIN_IMAGE=quay.io/oauth2-proxy/oauth2-proxy:v7.7.1@sha256:f6a4aa83a27e316114bf79664302b1ffb2cc8ce697fb479273af4feb3fb16fe3
+TF="${TERRAFORM:-terraform} -chdir=clouds/azure/platform" # TERRAFORM: another command (a container) where providers cannot run
+COSIGN=${COSIGN:-cosign} # another command (a container) where cosign is not installed
+PY=$(command -v python3 || command -v python)
+say() { printf '{"message": "deploy", %s}\n' "$1"; }
+job() { "$PY" clouds/azure/scripts/job.py "$@"; }
+
+# LiteLLM's image is built from only when its signature is BerriAI's release workflow's (as on the other clouds): on
+# 21 October 2026 LiteLLM's latest and main-stable tags briefly carried malware.
+verify() {
+  $COSIGN verify "$LITELLM_IMAGE" \
+    --certificate-identity="https://github.com/BerriAI/project-releaser/.github/workflows/release.yml@refs/heads/main" \
+    --certificate-oidc-issuer="https://token.actions.githubusercontent.com" >/dev/null
+  say "\"step\": \"signature\", \"verified\": true"
+}
+
+digest() { docker inspect --format '{{index .RepoDigests 0}}' "$1"; }
+
+images() {
+  verify
+  az acr login -n "$ACR" --subscription "$SUB" >/dev/null
+  tag=$(git rev-parse --short=12 HEAD)$( [ -z "$(git status --porcelain)" ] || echo "-dirty-$(date +%s)")
+  docker build -q -f gateways/litellm/open/Dockerfile --target door --build-arg "LITELLM_IMAGE=$LITELLM_IMAGE" \
+    -t "$LOGIN/$NAME/door:$tag" . >/dev/null
+  docker build -q -f gateways/litellm/runner/Dockerfile --build-arg AZURE=on --build-arg GATE=on --build-arg BASE=python:3.13-slim \
+    --build-arg "SETTINGS_DIR=$SETTINGS_DIR" -t "$LOGIN/$NAME/runner:$tag" . >/dev/null
+  for r in door runner; do docker push -q "$LOGIN/$NAME/$r:$tag" >/dev/null; done
+  extra=""
+  if [ "${DASHBOARD:-off}" = on ]; then
+    mkdir -p .dashboard
+    PYTHONPATH=src "$PY" -m onedoorai dashboard history --settings "$SETTINGS_DIR" --out .dashboard/history.json >&2 ||
+      cp dashboard/no-history.json .dashboard/history.json
+    docker build -q -f dashboard/Dockerfile --build-arg "SETTINGS_DIR=$SETTINGS_DIR" --build-arg HISTORY=.dashboard/history.json \
+      -t "$LOGIN/$NAME/dashboard:$tag" . >/dev/null
+    docker push -q "$LOGIN/$NAME/dashboard:$tag" >/dev/null
+    docker pull -q --platform linux/amd64 "$SIGNIN_IMAGE" >/dev/null
+    docker tag "$SIGNIN_IMAGE" "$LOGIN/$NAME/signin:v7.7.1"
+    docker push -q "$LOGIN/$NAME/signin:v7.7.1" >/dev/null
+    signin=$(az acr repository show -n "$ACR" --image "$NAME/signin:v7.7.1" --subscription "$SUB" --query digest -o tsv)
+    extra=$(printf ', "dashboard": "%s", "signin": "%s"' "$(digest "$LOGIN/$NAME/dashboard:$tag")" "$LOGIN/$NAME/signin@$signin")
+  fi
+  printf '{"door": "%s", "runner": "%s"%s}\n' "$(digest "$LOGIN/$NAME/door:$tag")" "$(digest "$LOGIN/$NAME/runner:$tag")" "$extra" > "$IMAGES"
+  say "\"step\": \"images\", \"tag\": \"$tag\""
+}
+
+init() {
+  $TF init -input=false -no-color -reconfigure -backend-config="storage_account_name=$STATE" \
+    -backend-config="container_name=tfstate" -backend-config="key=platform.tfstate" -backend-config="use_azuread_auth=true" >/dev/null
+}
+
+out() { $TF output -raw "$1"; }
+
+vars() {
+  # no fresh build in this run: the images the platform runs now (its output), for a platform-only apply or a destroy
+  [ -s "$IMAGES" ] || $TF output -json images > "$IMAGES" || { echo "no images: run deploy.sh images first" >&2; exit 1; }
+  printf -- '-var=name=%s -var=region=%s -var=subscription_id=%s -var=registry=%s -var=state_account=%s -var=settings_dir=%s -var=images=%s' \
+    "$NAME" "$REGION" "$SUB" "$ACR" "$STATE" "../../../$SETTINGS_DIR" "$(tr -d '\n ' < "$IMAGES")"
+  [ -n "${PLATFORM_TFVARS:-}" ] && printf ' -var-file=%s' "$PLATFORM_TFVARS"
+  return 0
+}
+
+# restarts an app's running revision (new replicas read the newest secrets and keys) and waits for it to run again
+restart() {
+  local group=$1 app=$2 rev state
+  rev=$(az containerapp show -g "$group" -n "$app" --subscription "$SUB" --query properties.latestRevisionName -o tsv)
+  az containerapp revision restart -g "$group" -n "$app" --revision "$rev" --subscription "$SUB" >/dev/null
+  for _ in $(seq 1 60); do
+    sleep 10
+    state=$(az containerapp revision show -g "$group" -n "$app" --revision "$rev" --subscription "$SUB" --query properties.runningState -o tsv)
+    case "$state" in Running|RunningAtMaxScale) break ;; esac
+  done
+  say "\"step\": \"restart\", \"app\": \"$app\", \"state\": \"$state\""
+}
+
+# waits until an app's newest revision is the one that serves (after an apply changed it)
+ready() {
+  local group=$1 app=$2 latest ok
+  for _ in $(seq 1 90); do
+    latest=$(az containerapp show -g "$group" -n "$app" --subscription "$SUB" --query properties.latestRevisionName -o tsv)
+    ok=$(az containerapp show -g "$group" -n "$app" --subscription "$SUB" --query properties.latestReadyRevisionName -o tsv)
+    [ "$latest" = "$ok" ] && { say "\"step\": \"ready\", \"app\": \"$app\", \"revision\": \"$ok\""; return 0; }
+    sleep 10
+  done
+  echo "$app: revision $latest is not ready after 15 minutes" >&2
+  return 1
+}
+
+# the OIDC client's secret, straight into the platform's vault (after the apply has made its placeholder)
+client_secret() {
+  [ -n "${DASHBOARD_CLIENT_SECRET:-}" ] || return 0
+  local f
+  f=$(mktemp)
+  printf '%s' "$DASHBOARD_CLIENT_SECRET" > "$f"
+  az keyvault secret set --vault-name "$(out platform_vault)" -n dashboard-client-secret --file "$f" --encoding utf-8 \
+    --subscription "$SUB" >/dev/null
+  rm -f "$f"
+  restart "$(rg1)" "$NAME-signin"
+  say "\"step\": \"dashboard client secret\""
+}
+
+rg1() { $TF output -json resource_groups | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["region1"])'; }
+
+platform() {
+  not_failed_over
+  init
+  # shellcheck disable=SC2046
+  $TF apply -input=false -no-color -auto-approve $(vars)
+  say "\"step\": \"platform\""
+  client_secret
+}
+
+tasks() {
+  not_failed_over
+  init
+  local g
+  g=$(rg1)
+  job "$g" "$NAME-migrate"
+  job "$g" "$NAME-runner" MODE=dbinit
+  job "$g" "$NAME-runner" MODE=apply
+  # the door, and the developers' door when there is one (both read the keys the apply just made)
+  restart "$g" "$NAME-door"
+  az containerapp show -g "$g" -n "$NAME-developer" --subscription "$SUB" >/dev/null 2>&1 && restart "$g" "$NAME-developer"
+  roll_second
+}
+
+# the second region's door, when there is one: "<resource group>"
+second_group() {
+  $TF output -json second_region 2>/dev/null | "$PY" -c 'import json,sys; v=json.load(sys.stdin); print(v["resource"]) if v else None'
+}
+
+roll_second() {
+  local g
+  g=$(second_group || true)
+  [ -n "$g" ] || return 0
+  restart "$g" "$NAME-door"
+}
+
+destroy() {
+  init
+  # The records' account (the evidence and audit containers, whose blobs are kept for evidence_retention_days) leaves
+  # the state first, so the destroy does not fail on blobs still under their retention. It stays as it is until the
+  # retention ends; then delete it by hand (README, Tear down).
+  local kept
+  kept=$($TF state list 2>/dev/null | grep -E '^azurerm_storage_(account|container|container_immutability_policy)\.records\[' || true)
+  if [ -n "$kept" ]; then
+    # shellcheck disable=SC2086
+    $TF state rm $kept >/dev/null
+    say "\"step\": \"records\", \"kept\": \"$(echo "$kept" | tr '\n' ' ' | tr -d '"')\""
+  fi
+  # shellcheck disable=SC2046
+  $TF destroy -input=false -no-color -auto-approve $(vars)
+  say "\"step\": \"destroy\""
+}
+
+# refuses while the database's copy is promoted (db_failover.sh writes the mark, db_failback.sh removes it)
+not_failed_over() {
+  if [ "$(az storage blob exists --account-name "$STATE" -c tfstate -n failover/promoted --auth-mode login \
+    --subscription "$SUB" --query exists -o tsv 2>/dev/null)" = true ]; then
+    echo "the database's copy is promoted (scripts/db_failover.sh): run scripts/db_failback.sh first" >&2
+    exit 1
+  fi
+}
+
+# The upgrade lane, as on the other clouds: the runner image and canary_door are new, the first region's door keeps the
+# image it runs now; the migration, the admin service and the second region's door take the new one; the probe and the
+# settings run; then the first region's door moves too.
+upgrade() {
+  not_failed_over
+  init
+  [ -n "$(second_group)" ] || { echo "the upgrade lane needs second_region (a door to try the new image on first)" >&2; exit 1; }
+  local now new lane g
+  now=$($TF output -json images)
+  images
+  new=$(tr -d '\n' < "$IMAGES")
+  lane=$("$PY" -c 'import json,sys; n=json.loads(sys.argv[1]); o=json.loads(sys.argv[2]); n["door"]=o["door"]; print(json.dumps(n))' "$new" "$now")
+  printf '%s\n' "$lane" > "$IMAGES"
+  # shellcheck disable=SC2046
+  $TF apply -input=false -no-color -auto-approve $(vars) \
+    "-var=canary_door=$("$PY" -c 'import json,sys; print(json.loads(sys.argv[1])["door"])' "$new")"
+  say "\"step\": \"lane\", \"first region\": \"kept\""
+  g=$(rg1)
+  job "$g" "$NAME-migrate"
+  ready "$g" "$NAME-admin"
+  ready "$(second_group)" "$NAME-door"
+  job "$g" "$NAME-runner" MODE=probe
+  job "$g" "$NAME-runner" MODE=apply
+  say "\"step\": \"lane\", \"second region\": \"passed\""
+  printf '%s\n' "$new" > "$IMAGES"
+  platform
+  ready "$g" "$NAME-door"
+  tasks
+}
+
+plan() {
+  not_failed_over
+  init
+  # shellcheck disable=SC2046
+  $TF plan -input=false -no-color $(vars)
+}
+
+case "$WHAT" in
+  plan) plan ;;
+  images) images ;;
+  platform) platform ;;
+  tasks) tasks ;;
+  all) images; platform; tasks ;; # one after another, not a && chain: bash ignores set -e inside a function called in one
+  destroy) destroy ;;
+  upgrade) upgrade ;;
+  *) echo "usage: deploy.sh plan|images|platform|tasks|all|upgrade|destroy" >&2; exit 2 ;;
+esac

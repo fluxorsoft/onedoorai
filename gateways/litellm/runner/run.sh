@@ -39,7 +39,7 @@ if [ "${MODE:-plan}" = pricecheck ]; then
   exit 0
 fi
 if [ "${MODE:-plan}" = dbcopy ]; then
-  # the AWS edition's failback (clouds/aws/scripts/db_failback.sh): both databases (LiteLLM's and the usage records')
+  # the AWS and Azure editions' failback (clouds/<cloud>/scripts/db_failback.sh): both databases (LiteLLM's and the usage records')
   # from the promoted copy (DBCOPY_FROM, its address) into the first region's database (DBCOPY_TO), with the same user
   # and password; what is in the target is replaced. No admin service, no Terraform.
   [ -n "${DBCOPY_FROM:-}" ] && [ -n "${DBCOPY_TO:-}" ] || fail "DBCOPY_FROM and DBCOPY_TO are needed"
