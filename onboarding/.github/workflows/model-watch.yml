@@ -131,10 +131,10 @@ jobs:
       pull-requests: write
       issues: write
       id-token: write
-    uses: fluxorsoft/onedoorai/.github/workflows/gate.yml@v1.1.8
+    uses: fluxorsoft/onedoorai/.github/workflows/gate.yml@v1.1.9
     with:
-      version: v1.1.8
+      version: v1.1.9
       aliases: ${{ needs.retest.outputs.aliases }}
       report: ${{ needs.retest.outputs.report }}
-      cloud: ${{ vars.ONEDOORAI_CLOUD || 'gcp' }} # aws: the AWS edition (repository variable ONEDOORAI_CLOUD)
+      cloud: ${{ vars.ONEDOORAI_CLOUD || 'gcp' }} # aws or azure: that edition (repository variable ONEDOORAI_CLOUD)
     secrets: inherit
