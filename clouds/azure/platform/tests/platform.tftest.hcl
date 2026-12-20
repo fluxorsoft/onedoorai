@@ -341,3 +341,15 @@ run "a_deploy_identity_from_the_gateway_environment_only" {
     error_message = "the deploy identity is accepted from the gateway environment only"
   }
 }
+
+run "the_gate_workflow_reads_the_evidence" {
+  command = plan
+  variables {
+    github_repository = "example/settings"
+    eval_gate         = true
+  }
+  assert {
+    condition     = azurerm_role_assignment.deploy["records-evidence"].role_definition_name == "Storage Blob Data Reader"
+    error_message = "the deploy identity reads the evidence (gate.sh list and cp), nothing more"
+  }
+}
