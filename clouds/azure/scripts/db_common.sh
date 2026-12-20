@@ -35,6 +35,8 @@ restart_doors() {
   done
 }
 
-# the replica's role: Replica while it copies, None once promoted
+# the replica's role: Replica (or AsyncReplica, GeoAsyncReplica) while it copies; once promoted, None or Primary
+# (Azure answered Primary in the live test of 2026-12-20; older answers were None)
 role_of() { az postgres flexible-server show -g "$group2" -n "$(get replica)" --subscription "$SUB" --query replicationRole -o tsv; }
+promoted() { case "$(role_of)" in None | Primary) return 0 ;; *) return 1 ;; esac; }
 mark() { az storage blob "$@" --account-name "$state" -c tfstate -n "$marker" --auth-mode login --subscription "$SUB"; }

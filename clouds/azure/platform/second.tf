@@ -369,7 +369,10 @@ output "db_failover" {
     group         = local.rg1
     group2        = local.rg2
     state_account = var.state_account
-    apps          = concat(["${var.name}-door"], local.dev_on ? ["${var.name}-developer"] : [])
+    # every app with a database connection (as on AWS): the doors, the admin service, the developers' door, the
+    # dashboard (the usage reader). Region 2 has the door only; db_common.sh skips the rest there.
+    apps = concat(["${var.name}-door", "${var.name}-admin"], local.dev_on ? ["${var.name}-developer"] : [],
+    local.dash_on ? ["${var.name}-dashboard"] : [])
   } : null
   description = "What scripts/db_failover.sh and db_failback.sh act on"
 }

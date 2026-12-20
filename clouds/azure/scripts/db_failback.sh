@@ -8,7 +8,7 @@ set -euo pipefail
 in="$(cat)"
 # shellcheck source=SCRIPTDIR/db_common.sh
 . "$(dirname "$0")/db_common.sh"
-[ "$(role_of)" = None ] || { echo "$(get replica) is not promoted: nothing to fail back" >&2; exit 1; }
+promoted || { echo "$(get replica) is not promoted: nothing to fail back" >&2; exit 1; }
 from="$(get replica_fqdn)" to="$(get primary_fqdn)"
 echo "copying the databases from $from to $to" >&2
 "$py" "$(dirname "$0")/job.py" "$group" "$name-runner" MODE=dbcopy "DBCOPY_FROM=$from" "DBCOPY_TO=$to" ||
