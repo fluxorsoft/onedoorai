@@ -112,6 +112,7 @@ jobs:
           ALIASES: ${{ inputs.aliases }}
           BASE: ${{ inputs.base }}
           TASKS: ${{ inputs.tasks }}
+          SETTINGS_DIR: ${{ vars.SETTINGS_DIR }} # run in this repository (no org/): the environment's settings folder
         run: |
           python3 -m venv /tmp/g && /tmp/g/bin/pip install -q pyyaml==6.0.2 && /tmp/g/bin/pip install -q --no-deps ./gw
           root="$( [ -d org ] && echo org || echo gw )"
