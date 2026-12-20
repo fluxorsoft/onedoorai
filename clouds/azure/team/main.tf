@@ -38,6 +38,11 @@ variable "keydesk_principal" {
   default     = null
   description = "The key desk's identity (object ID): it reads the keys of members with keydesk: true"
 }
+variable "keydesk_on" {
+  type        = bool
+  default     = false
+  description = "The key desk is on (known at plan time, unlike its identity's object ID, which decides nothing here)"
+}
 variable "tags" {
   type    = map(string)
   default = {}
@@ -48,7 +53,7 @@ locals {
   kv      = { for p in [var.name, var.place] : p => can(regex("^[A-Za-z0-9-]+$", p)) ? p : "${replace(p, "/[^A-Za-z0-9-]/", "-")}-x${substr(sha256(p), 0, 8)}" }
   prefix  = "${local.kv[var.name]}--${local.kv[var.place]}--"
   secrets = concat(["llm-gateway-key"], [for m in var.members : "llm-key-${m.handle}"], [for r in var.eval_roles : "llm-eval-key-${r}"])
-  desk    = var.keydesk_principal == null ? [] : [for m in var.members : "llm-key-${m.handle}" if m.keydesk]
+  desk    = var.keydesk_on ? [for m in var.members : "llm-key-${m.handle}" if m.keydesk] : []
 }
 
 resource "azurerm_key_vault_secret" "key" {
@@ -91,6 +96,11 @@ resource "azurerm_role_assignment" "desk" {
   role_definition_name = "Key Vault Secrets User"
   principal_id         = var.keydesk_principal
   principal_type       = "ServicePrincipal"
+}
+
+output "desk_grants" {
+  value       = sort(keys(azurerm_role_assignment.desk))
+  description = "The member keys the key desk may read"
 }
 
 output "app_role" {

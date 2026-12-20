@@ -351,6 +351,28 @@ run "the_upgrade_lane_takes_region_2_first" {
   }
 }
 
+# a fresh install with people on the key desk: the desk's grants are planned before its identity exists (live, 1.1.9)
+run "people_on_the_key_desk_plan_on_a_fresh_install" {
+  command = plan
+  variables {
+    settings_dir  = "../../../core/settings/testdata/azure-people"
+    agent_issuers = ["entra"]
+    eval_gate     = true
+  }
+  assert {
+    condition     = length(module.team["support"].desk_grants) == 1
+    error_message = "one grant: the member on the desk reads their own key"
+  }
+}
+
+run "the_key_desk_needs_the_eval_gate" {
+  command = plan
+  variables {
+    settings_dir = "../../../core/settings/testdata/azure-people"
+  }
+  expect_failures = [azurerm_role_assignment.keydesk_audit, azurerm_container_app.keydesk]
+}
+
 run "a_team_keeps_its_words_in_its_own_container" {
   command = apply
   variables {

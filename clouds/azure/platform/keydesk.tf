@@ -26,10 +26,16 @@ locals {
 
 resource "azurerm_role_assignment" "keydesk_audit" {
   count                = local.desk_on ? 1 : 0
-  scope                = azurerm_storage_container.records["evidence"].id
+  scope                = try(azurerm_storage_container.records["evidence"].id, "")
   role_definition_name = "Storage Blob Data Contributor"
   principal_id         = local.ids["keydesk"].principal_id
   principal_type       = "ServicePrincipal"
+  lifecycle {
+    precondition {
+      condition     = var.eval_gate
+      error_message = "the key desk keeps an audit object for every retrieval and refusal in the evidence container: set eval_gate (its immutability keeps them)."
+    }
+  }
 }
 
 resource "azurerm_container_app" "keydesk" {

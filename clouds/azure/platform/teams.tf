@@ -18,6 +18,7 @@ module "team" {
   eval_roles        = sort(keys(try(module.settings.eval_keys[each.key], {})))
   app_role          = try(each.value.app_role, null)
   keydesk_principal = local.desk_on ? local.ids["keydesk"].principal_id : null
+  keydesk_on        = local.desk_on
   tags              = local.tags
   depends_on        = [time_sleep.vault_rights]
 }
