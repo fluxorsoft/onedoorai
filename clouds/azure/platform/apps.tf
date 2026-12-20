@@ -104,8 +104,8 @@ resource "azurerm_log_analytics_workspace" "this" {
 resource "azurerm_container_app_environment" "this" {
   for_each                       = merge({ core = azurerm_subnet.core.id }, local.edge_on ? { edge = azurerm_subnet.edge.id } : {})
   name                           = "${var.name}-${each.key}"
-  resource_group_name            = local.rg1
-  location                       = var.region
+  resource_group_name            = each.key == "edge" ? local.edge_group : local.rg1
+  location                       = each.key == "edge" ? local.edge_where : var.region
   infrastructure_subnet_id       = each.value
   internal_load_balancer_enabled = true
   zone_redundancy_enabled        = each.key == "core" && var.zone_redundant
@@ -378,8 +378,8 @@ resource "azurerm_container_app_job" "migrate" {
 resource "azurerm_container_app_job" "runner" {
   for_each                     = merge({ runner = { mode = "plan", env = "core", cron = null } }, local.schedules)
   name                         = each.key == "runner" ? "${var.name}-runner" : "${var.name}-${each.key}"
-  resource_group_name          = local.rg1
-  location                     = var.region
+  resource_group_name          = each.value.env == "edge" ? local.edge_group : local.rg1
+  location                     = each.value.env == "edge" ? local.edge_where : var.region
   container_app_environment_id = local.envs[each.value.env].id
   workload_profile_name        = "Consumption"
   replica_timeout_in_seconds   = 3600

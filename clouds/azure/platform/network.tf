@@ -22,7 +22,40 @@ locals {
     postgres = "${var.name}.private.postgres.database.azure.com"
     door     = var.domain
   }, var.registry_sku == "Premium" ? { acr = "privatelink.azurecr.io" } : {})
-  vnets = merge({ region1 = azurerm_virtual_network.this.id }, local.second_on ? { region2 = azurerm_virtual_network.second[0].id } : {})
+  vnets = merge({ region1 = azurerm_virtual_network.this.id }, local.second_on ? { region2 = azurerm_virtual_network.second[0].id } : {},
+  local.edge_away ? { edge = azurerm_virtual_network.edge[0].id } : {})
+  # edge_region: the edge environment in its own network in another region (peered), else beside the core
+  edge_away   = var.edge_region != null && local.edge_on
+  edge_where  = local.edge_away ? var.edge_region.region : var.region
+  edge_group  = local.edge_away ? local.rg2 : local.rg1
+  edge_ranges = local.edge_away ? [var.edge_region.vnet_cidr] : []
+}
+
+resource "azurerm_virtual_network" "edge" {
+  count               = local.edge_away ? 1 : 0
+  name                = "${var.name}-vnet-edge"
+  resource_group_name = local.rg2
+  location            = var.edge_region.region
+  address_space       = [var.edge_region.vnet_cidr]
+  tags                = local.tags
+  lifecycle {
+    precondition {
+      condition     = !local.second_on || try(var.second_region.vnet_cidr != var.edge_region.vnet_cidr, true)
+      error_message = "edge_region.vnet_cidr must not overlap second_region.vnet_cidr"
+    }
+  }
+}
+
+resource "azurerm_virtual_network_peering" "edge" {
+  for_each = local.edge_away ? {
+    to-edge = { rg = local.rg1, vnet = azurerm_virtual_network.this.name, remote = azurerm_virtual_network.edge[0].id }
+    to-core = { rg = local.rg2, vnet = azurerm_virtual_network.edge[0].name, remote = azurerm_virtual_network.this.id }
+  } : {}
+  name                      = "${var.name}-${each.key}"
+  resource_group_name       = each.value.rg
+  virtual_network_name      = each.value.vnet
+  remote_virtual_network_id = each.value.remote
+  allow_forwarded_traffic   = false
 }
 
 resource "azurerm_virtual_network" "this" {
@@ -50,9 +83,9 @@ resource "azurerm_subnet" "core" {
 
 resource "azurerm_subnet" "edge" {
   name                            = "edge"
-  resource_group_name             = local.rg1
-  virtual_network_name            = azurerm_virtual_network.this.name
-  address_prefixes                = [cidrsubnet(var.vnet_cidr, 7, 1)] # /23
+  resource_group_name             = local.edge_group
+  virtual_network_name            = local.edge_away ? azurerm_virtual_network.edge[0].name : azurerm_virtual_network.this.name
+  address_prefixes                = [local.edge_away ? cidrsubnet(var.edge_region.vnet_cidr, 7, 0) : cidrsubnet(var.vnet_cidr, 7, 1)] # /23
   default_outbound_access_enabled = false
   delegation {
     name = "apps"
@@ -103,7 +136,7 @@ resource "azurerm_network_security_group" "core" {
     protocol                   = "Tcp"
     source_port_range          = "*"
     destination_port_ranges    = ["443", "80"]
-    source_address_prefixes    = concat([var.vnet_cidr], local.second_on ? [var.second_region.vnet_cidr] : [], var.app_cidrs)
+    source_address_prefixes    = concat([var.vnet_cidr], local.second_on ? [var.second_region.vnet_cidr] : [], local.edge_ranges, var.app_cidrs)
     destination_address_prefix = "*"
   }
   security_rule {
@@ -169,8 +202,8 @@ resource "azurerm_network_security_group" "core" {
 # edge: out to the internet on 443 only (the sign-in, issuers' keys, Cost Management), unless the data perimeter is on
 resource "azurerm_network_security_group" "edge" {
   name                = "${var.name}-edge"
-  resource_group_name = local.rg1
-  location            = var.region
+  resource_group_name = local.edge_group
+  location            = local.edge_where
   tags                = local.tags
   security_rule {
     name                       = "from-the-networks"
@@ -180,7 +213,7 @@ resource "azurerm_network_security_group" "edge" {
     protocol                   = "Tcp"
     source_port_range          = "*"
     destination_port_ranges    = ["443", "80"]
-    source_address_prefixes    = concat([var.vnet_cidr], local.second_on ? [var.second_region.vnet_cidr] : [], var.app_cidrs)
+    source_address_prefixes    = concat([var.vnet_cidr], local.second_on ? [var.second_region.vnet_cidr] : [], local.edge_ranges, var.app_cidrs)
     destination_address_prefix = "*"
   }
   security_rule {
@@ -257,8 +290,8 @@ resource "azurerm_subnet_network_security_group_association" "this" {
 resource "azurerm_public_ip" "nat" {
   count               = local.nat_on ? 1 : 0
   name                = "${var.name}-nat"
-  resource_group_name = local.rg1
-  location            = var.region
+  resource_group_name = local.edge_group
+  location            = local.edge_where
   allocation_method   = "Static"
   sku                 = "Standard"
   zones               = ["1"]
@@ -268,8 +301,8 @@ resource "azurerm_public_ip" "nat" {
 resource "azurerm_nat_gateway" "this" {
   count               = local.nat_on ? 1 : 0
   name                = "${var.name}-nat"
-  resource_group_name = local.rg1
-  location            = var.region
+  resource_group_name = local.edge_group
+  location            = local.edge_where
   sku_name            = "Standard"
   zones               = ["1"]
   tags                = local.tags

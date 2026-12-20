@@ -333,6 +333,19 @@ variable "second_region" {
   description = "Failover to a second region, as regions on Google Cloud: a second network peered to the first, its own Container Apps environment, Redis and door; door.<domain> fails over to it (a watcher job there points the private DNS record at it when region 1's door fails twice in a row, and back); the database's copy there (db_replica) is made the database by db_failover.sh and copied back by db_failback.sh. Null: one region"
 }
 
+variable "edge_region" {
+  type = object({
+    region    = string                           # another region for the edge environment
+    vnet_cidr = optional(string, "10.92.0.0/16") # must not overlap vnet_cidr (or second_region's): the networks are peered
+  })
+  default     = null
+  description = "Where the edge environment (the dashboard's sign-in, the key desk, the issuers' keys and the price check) runs. Null: in region 1's network beside the core, as usual. Set: in its own network in that region, peered to region 1's and linked to the same private DNS zones, with the NAT gateway there. For a subscription whose Container Apps quota allows one environment per region (the core takes region 1's). Uses resource_groups.region2"
+  validation {
+    condition     = var.edge_region == null || try(var.edge_region.vnet_cidr != var.vnet_cidr, true)
+    error_message = "edge_region.vnet_cidr must not overlap vnet_cidr: the two networks are peered"
+  }
+}
+
 variable "canary_door" {
   type        = string
   default     = null
@@ -359,7 +372,7 @@ data "azurerm_resource_group" "region1" {
 }
 
 data "azurerm_resource_group" "region2" {
-  count = var.second_region != null ? 1 : 0
+  count = var.second_region != null || var.edge_region != null ? 1 : 0
   name  = var.resource_groups.region2
 }
 

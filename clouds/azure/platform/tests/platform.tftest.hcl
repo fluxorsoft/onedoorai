@@ -244,6 +244,37 @@ run "the_dashboard_behind_its_sign_in_proxy" {
   }
 }
 
+run "the_edge_in_its_own_region" {
+  command = apply
+  variables {
+    images = {
+      door      = "onedoorairegistry.azurecr.io/onedoorai/door@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      runner    = "onedoorairegistry.azurecr.io/onedoorai/runner@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      dashboard = "onedoorairegistry.azurecr.io/onedoorai/dashboard@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+      signin    = "onedoorairegistry.azurecr.io/onedoorai/signin@sha256:4444444444444444444444444444444444444444444444444444444444444444"
+    }
+    dashboard   = { oidc_issuer = "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/v2.0", client_id = "00000000-0000-0000-0000-0000000000cc", email_domains = ["example.com"] }
+    price_check = true
+    edge_region = { region = "northeurope" }
+  }
+  assert {
+    condition     = azurerm_container_app_environment.this["edge"].location == "northeurope" && azurerm_container_app_environment.this["core"].location == "swedencentral" && azurerm_container_app_job.runner["pricecheck"].location == "northeurope"
+    error_message = "the edge environment and its jobs in edge_region, the core in region 1"
+  }
+  assert {
+    condition     = azurerm_subnet.edge.virtual_network_name == azurerm_virtual_network.edge[0].name && azurerm_subnet.edge.address_prefixes[0] == "10.92.0.0/23" && azurerm_nat_gateway.this[0].location == "northeurope"
+    error_message = "the edge subnet and its way out in the edge's own network"
+  }
+  assert {
+    condition     = length(azurerm_virtual_network_peering.edge) == 2 && length([for k, l in azurerm_private_dns_zone_virtual_network_link.this : k if endswith(k, "-edge")]) == length(azurerm_private_dns_zone.this)
+    error_message = "the two networks peered both ways, every private zone linked to the edge's network"
+  }
+  assert {
+    condition     = contains(azurerm_network_security_group.core.security_rule[*].source_address_prefixes[0], "10.92.0.0/16") || anytrue([for r in azurerm_network_security_group.core.security_rule : contains(coalesce(r.source_address_prefixes, []), "10.92.0.0/16")])
+    error_message = "the core takes the edge's network (the sign-in proxy reaches the dashboard)"
+  }
+}
+
 run "the_dashboard_needs_its_images" {
   command = plan
   variables {

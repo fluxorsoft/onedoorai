@@ -89,6 +89,15 @@ back, point, restart, delete the copy) took 3 minutes and lost one call in 300 (
 temporarily unreachable" while the name moved back; the next call, 11 seconds later, was answered), and region 1's
 database then held exactly the promoted copy's records.
 
+### The edge in another region (`edge_region`)
+
+The edge environment (the dashboard's sign-in, the key desk, the issuers' keys and the price check: what must reach the
+internet) normally sits in region 1's network beside the core. `edge_region = { region = "northeurope" }` puts it in
+its own network in that region instead, peered to region 1's and linked to the same private DNS zones, with the NAT
+gateway there: the sign-in proxy still reaches the dashboard, and the key desk the vaults, privately. Use it where the
+subscription's Container Apps quota allows one environment per region. It uses `resource_groups.region2`; its
+`vnet_cidr` (default `10.92.0.0/16`) must not overlap the others.
+
 ### The upgrade lane (`deploy.sh upgrade`)
 
 With a second region: the new images are built, the migration, the admin service and region 2's door take the new
