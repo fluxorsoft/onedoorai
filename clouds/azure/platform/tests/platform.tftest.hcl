@@ -340,6 +340,10 @@ run "a_deploy_identity_from_the_gateway_environment_only" {
     condition     = azurerm_federated_identity_credential.deploy[0].subject == "repo:example/settings:environment:gateway"
     error_message = "the deploy identity is accepted from the gateway environment only"
   }
+  assert {
+    condition     = azurerm_role_assignment.deploy["state"].role_definition_name == "Storage Blob Data Contributor" && endswith(azurerm_role_assignment.deploy["state"].scope, "/containers/tfstate")
+    error_message = "the deploy identity reads and writes Terraform's state (the state container only)"
+  }
 }
 
 run "the_gate_workflow_reads_the_evidence" {
