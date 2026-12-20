@@ -175,7 +175,8 @@ tasks() {
 
 # the second region's door, when there is one: "<resource group>"
 second_group() {
-  $TF output -json second_region 2>/dev/null | "$PY" -c 'import json,sys; v=json.load(sys.stdin); print(v["resource"]) if v else None' | tr -d '\r'
+  # empty (no output yet) or null (no second region): nothing
+  $TF output -json second_region 2>/dev/null | "$PY" -c 'import json,sys; t=sys.stdin.read().strip(); v=json.loads(t) if t else None; print(v["resource"]) if v else None' | tr -d '\r'
 }
 
 roll_second() {
