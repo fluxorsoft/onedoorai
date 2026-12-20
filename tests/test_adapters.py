@@ -137,7 +137,7 @@ class RegistryTest(unittest.TestCase):
         with self.assertRaisesRegex(core.SettingsError, "not a kind of adapter"):
             core.installed("vector_store")
         self.assertEqual(core.problems({"guardrail": "model-armor", "evidence_store": {"name": "gcs", "bucket": "b"}}), [])
-        reasons = core.problems({"guardrail": "content-safety", "evidence_store": {"name": "azure-blob"}, "vector_store": "x"})
+        reasons = core.problems({"guardrail": "content-safety", "evidence_store": {"name": "tape-library"}, "vector_store": "x"})
         self.assertEqual(len(reasons), 3, reasons)
         self.assertEqual(core.chosen({"evidence_store": {"name": "gcs", "bucket": "b"}})["evidence_store"], ("gcs", {"bucket": "b"}))
 

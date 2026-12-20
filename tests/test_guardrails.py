@@ -301,7 +301,7 @@ class RegistryTest(unittest.TestCase):
         self.assertIsInstance(core.load("guardrail", "rules"), core.Guardrail)
         self.assertIsInstance(pres.Presidio(analyzer=PretendAnalyzer([])), core.Guardrail)
         self.assertIsInstance(clf.Classifier(engine=PretendEngine()), core.Guardrail)
-        self.assertEqual(sorted(core.installed("guardrail")), ["bedrock-guardrails", "classifier", "model-armor", "presidio", "rules"])
+        self.assertEqual(sorted(core.installed("guardrail")), ["azure-content-safety", "bedrock-guardrails", "classifier", "model-armor", "presidio", "rules"])
 
 
 if __name__ == "__main__":

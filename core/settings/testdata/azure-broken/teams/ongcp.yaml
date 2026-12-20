@@ -1,0 +1,9 @@
+owner: a@example.com
+project: some-project
+app_service_account: llm-app
+residency: eu
+models: {chat: {model: gpt-4o-mini, locations: [swedencentral]}}
+budget_monthly_usd: 10
+limits: {rpm: 1, tpm: 1}
+keys: [1]
+key_days: 30

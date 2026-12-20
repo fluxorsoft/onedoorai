@@ -68,11 +68,13 @@ Community: documented and unit-tested against the provider's published behaviour
 <!-- adapter-levels:start -->
 | Kind | Adapter | Level | Release |
 |---|---|---|---|
+| model_provider | `azure-openai` | Community | none |
 | model_provider | `bedrock` | Certified | 1.1.8 |
 | model_provider | `gemini` | Certified | 1.1.8 |
 | model_provider | `ollama` | Certified | 1.1.8 |
 | model_provider | `vertex` | Certified | 1.1.8 |
 | model_provider | `vllm` | Certified | 1.1.8 |
+| guardrail | `azure-content-safety` | Community | none |
 | guardrail | `bedrock-guardrails` | Certified | 1.1.8 |
 | guardrail | `classifier` | Certified | 1.1.8 |
 | guardrail | `model-armor` | Certified | 1.1.8 |
@@ -82,10 +84,12 @@ Community: documented and unit-tested against the provider's published behaviour
 | identity | `oidc` | Certified | 1.1.8 |
 | cost_sink | `bigquery` | Certified | 1.1.8 |
 | cost_sink | `postgres` | Certified | 1.1.8 |
+| evidence_store | `azure-blob` | Community | none |
 | evidence_store | `files` | Certified | 1.1.8 |
 | evidence_store | `gcs` | Certified | 1.1.8 |
 | evidence_store | `s3` | Certified | 1.1.8 |
 | key_store | `aws-secrets-manager` | Certified | 1.1.8 |
+| key_store | `azure-key-vault` | Community | none |
 | key_store | `files` | Certified | 1.1.8 |
 | key_store | `secret-manager` | Community | none |
 <!-- adapter-levels:end -->

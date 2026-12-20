@@ -379,7 +379,7 @@ run "an_adapter_not_installed_is_refused" {
   }
   expect_failures = [output.teams, output.deployments]
   assert {
-    condition = alltrue([for w in ["adapters.guardrail 'content-safety' is not installed in this release", "adapters.evidence_store 'azure-blob' is not installed", "adapters.vector_store is not a kind of adapter"] :
+    condition = alltrue([for w in ["adapters.guardrail 'content-safety' is not installed in this release", "adapters.evidence_store 'tape-library' is not installed", "adapters.vector_store is not a kind of adapter"] :
     anytrue([for e in output.errors : strcontains(e, w)])]) && length(output.errors) == 3
     error_message = join("\n", output.errors)
   }
@@ -471,6 +471,60 @@ run "on_aws_a_capture_reader_is_an_iam_arn" {
   expect_failures = [output.teams, output.deployments]
   assert {
     condition     = anytrue([for e in output.errors : strcontains(e, "support: on AWS a capture reader is an IAM role or user ARN")]) && !anytrue([for e in output.errors : strcontains(e, "user:, group: or serviceAccount:")])
+    error_message = join("\n", output.errors)
+  }
+}
+
+# The Azure edition (1.1.9): a team with cloud: azure needs no Google project or service account either, and its Azure
+# OpenAI models make rows with the azure-openai provider, one per region in failover order
+run "an_azure_team_with_azure_openai_models" {
+  command = plan
+  variables {
+    dir = "./testdata/azure"
+  }
+  assert {
+    condition = (length(output.errors) == 0 && output.teams["support"].cloud == "azure" && output.teams["support"].project == "support"
+      && output.deployments["support/chat/swedencentral"].provider == "azure-openai" && output.deployments["support/chat/swedencentral"].order == 1
+      && output.deployments["support/chat/northeurope"].order == 2
+      && output.adapters.key_store == "azure-key-vault" && output.adapters.model_provider == "azure-openai" && output.adapters.evidence_store == "azure-blob"
+      && output.azure_openai_models["gpt-4o-mini"].deployment == "gpt-4o-mini" && output.azure_openai_models["gpt-4o-mini"].api_version == "2024-10-21"
+      && output.azure_openai_models["gpt-4o-mini"].input == 1.5e-07
+    && output.azure_openai_models["gpt-4.1-nano"].deployment == "nano" && output.azure_openai_models["gpt-4.1-nano"].input == null)
+    error_message = jsonencode([output.errors, output.deployments, output.azure_openai_models])
+  }
+}
+
+run "an_azure_openai_model_is_for_azure_teams_only" {
+  command = plan
+  variables {
+    dir = "./testdata/azure-broken"
+  }
+  expect_failures = [output.teams, output.deployments]
+  assert {
+    condition     = anytrue([for e in output.errors : strcontains(e, "ongcp/chat: model 'gpt-4o-mini' is an Azure OpenAI model, served only to a team with cloud: azure")])
+    error_message = join("\n", output.errors)
+  }
+}
+
+run "an_azure_team_keeps_its_words_for_entra_readers" {
+  command = plan
+  variables {
+    dir = "./testdata/azure-capture"
+  }
+  assert {
+    condition     = length(output.errors) == 0 && output.capture["support"].days == 30 && output.capture["support"].readers == ["11111111-2222-3333-4444-555555555555"]
+    error_message = jsonencode([output.errors, output.capture])
+  }
+}
+
+run "on_azure_a_capture_reader_is_an_entra_object_id" {
+  command = plan
+  variables {
+    dir = "./testdata/azure-capture-broken"
+  }
+  expect_failures = [output.teams, output.deployments]
+  assert {
+    condition     = anytrue([for e in output.errors : strcontains(e, "support: on Azure a capture reader is an Entra ID object ID")]) && !anytrue([for e in output.errors : strcontains(e, "user:, group: or serviceAccount:")])
     error_message = join("\n", output.errors)
   }
 }
