@@ -69,11 +69,26 @@ def lines(execution, text, workspace, tries=20):
     q = (f"ContainerAppConsoleLogs_CL | where ContainerGroupName_s startswith '{execution}' "
          f"| where Log_s has '{text}' | order by TimeGenerated asc | project Log_s")
     for _ in range(tries):
-        got = az("monitor", "log-analytics", "query", "-w", workspace, "--analytics-query", q)
+        got = query(workspace, q)
         if got:
-            return [r["Log_s"] for r in got]
+            return got
         time.sleep(30)
     return []
+
+
+def query(workspace, q):
+    """Log Analytics rows (Log_s) over its REST API, the query in a body file: on Windows az runs through cmd.exe, which
+    takes the query's | as its own (live test 2026-12-20)."""
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        json.dump({"query": q}, f)
+    try:
+        got = az("rest", "--method", "post", "--resource", "https://api.loganalytics.io",
+                 "--uri", f"https://api.loganalytics.io/v1/workspaces/{workspace}/query", "--body", "@" + f.name)
+    finally:
+        os.unlink(f.name)
+    table = (got or {}).get("tables") or [{"columns": [], "rows": []}]
+    names = [c["name"] for c in table[0]["columns"]]
+    return [r[names.index("Log_s")] for r in table[0]["rows"]] if "Log_s" in names else []
 
 
 def main(argv):
