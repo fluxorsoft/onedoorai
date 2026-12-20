@@ -19,6 +19,9 @@ provider "azurerm" {
     key_vault {
       purge_soft_delete_on_destroy = false # a deleted vault keeps its name for its soft-delete days (names carry a suffix)
     }
+    cognitive_account {
+      purge_soft_delete_on_destroy = false # same: Azure purges a deleted AI account after 48 hours, at no cost
+    }
     resource_group {
       prevent_deletion_if_contains_resources = true
     }
