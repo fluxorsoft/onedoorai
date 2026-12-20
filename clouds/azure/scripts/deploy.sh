@@ -96,6 +96,34 @@ here() {
 init() {
   $TF init -input=false -no-color -reconfigure -backend-config="storage_account_name=$STATE" \
     -backend-config="container_name=tfstate" -backend-config="key=platform.tfstate" -backend-config="use_azuread_auth=true" >/dev/null
+  open_vaults
+}
+
+# Terraform reads the platform's secrets while it refreshes, before an apply could add this machine (deploy_cidr) to the
+# vaults' firewall: a machine not already let in (a GitHub-hosted runner, a new laptop address) is added here first and
+# taken out again when the run ends, so no runner's address stays (live test 2026-12-20). Nothing to do on the first
+# deploy (no vaults yet: the apply lets deploy_cidr in) or with data_perimeter (the vaults take no public traffic).
+OPENED=""
+open_vaults() {
+  [ -n "$OPENED" ] && return 0
+  local ip v
+  ip=$(here); ip=${ip%/32}
+  for v in $($TF output -json vaults 2>/dev/null | "$PY" -c 'import json,sys; print(" ".join(json.load(sys.stdin).values()))' 2>/dev/null | tr -d '\r'); do
+    [ "$(az keyvault show -n "$v" --subscription "$SUB" --query properties.publicNetworkAccess -o tsv 2>/dev/null)" = Enabled ] || continue
+    az keyvault show -n "$v" --subscription "$SUB" --query "properties.networkAcls.ipRules[].value" -o tsv |
+      grep -qxE "$ip(/32)?" && continue # let in already (admin_cidrs, or the last apply from here)
+    az keyvault network-rule add -n "$v" --ip-address "$ip/32" --subscription "$SUB" > /dev/null && OPENED="$OPENED $v"
+  done
+  [ -z "$OPENED" ] && return 0
+  say "\"step\": \"vaults\", \"let in\": \"$ip\""
+  trap close_vaults EXIT
+  sleep 30 # the firewall takes a moment to apply the rule
+}
+close_vaults() {
+  local ip v
+  ip=$(here); ip=${ip%/32}
+  for v in $OPENED; do az keyvault network-rule remove -n "$v" --ip-address "$ip/32" --subscription "$SUB" > /dev/null || true; done
+  say "\"step\": \"vaults\", \"let out\": \"$ip\""
 }
 
 out() { $TF output -raw "$1" | tr -d '\r'; }
