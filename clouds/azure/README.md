@@ -80,11 +80,25 @@ environment, Redis and door, and (`db_replica`, a General Purpose `db_sku`) a co
   private endpoints over the peering; the key desk, the developers' door, the dashboard, the admin service and the
   jobs stay in region 1. Set `openai_regions` to put a model resource in region 2 as well.
 
+Tested live (2026-12-20, Sweden Central and North Europe, a call every two seconds through the door): with region 1's
+door stopped, the watcher moved `door.<domain>` to region 2 in about 70 seconds and calls failed for about
+1 minute 50 seconds in all (the watcher's two failed checks, then the record's 60-second TTL); moving back when region
+1 answered again lost no call. The door-down alert e-mailed about 7 minutes after the stop (Azure Monitor's metric
+delay). The database failover (promote, point, restart) and the failback (copy back, point, restart, delete the copy)
+each lost no call; the failback took under 3 minutes.
+
 ### The upgrade lane (`deploy.sh upgrade`)
 
 With a second region: the new images are built, the migration, the admin service and region 2's door take the new
 door image first (`canary_door`), the key probe and the settings run, and only then does region 1's door move. A
 failure stops the lane with region 1 untouched.
+
+Tested live (2026-12-20): with a good image, region 2's door and the admin service moved first and region 1's door four
+minutes later, after the probe and the settings passed; a load through the door lost no call. With an image that could
+not start, the admin service's new revision never became ready and the lane stopped; region 1's door kept serving on
+the old image throughout, and region 2's door kept answering on its last healthy revision (Container Apps does not move
+traffic to a revision that fails to start). The admin service has no working new revision, so keys cannot be changed
+until you put things right: fix the image, or go back to the earlier LiteLLM digest, and run `deploy.sh all`.
 
 ## What it costs (Azure retail list prices, GBP, Sweden Central, checked 2026-12-20)
 
