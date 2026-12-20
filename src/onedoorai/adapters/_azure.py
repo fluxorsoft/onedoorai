@@ -223,7 +223,11 @@ def token_server(port=9001, environ=None, http=None):
         def log_message(self, *a):  # no request lines: the query names only a resource, but keep the log quiet
             pass
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    class Server(ThreadingHTTPServer):
+        def handle_error(self, request, client_address):  # a client that hung up early (Terraform's provider, live
+            pass  # test 2026-12-20): no traceback in the runner's log; the client asks again
+
+    return Server(("127.0.0.1", port), Handler)
 
 
 def main(argv=None):
