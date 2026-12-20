@@ -235,6 +235,10 @@ run "the_dashboard_behind_its_sign_in_proxy" {
     error_message = "the sign-in proxy in the edge environment (it reaches the provider), the dashboard beside the door"
   }
   assert {
+    condition     = contains([for e in azurerm_container_app.signin[0].template[0].container[0].env : "${e.name}=${e.value}" if e.value != null], "OAUTH2_PROXY_OIDC_EMAIL_CLAIM=email")
+    error_message = "the sign-in proxy checks the email claim unless told otherwise"
+  }
+  assert {
     condition     = azurerm_container_app.dashboard[0].ingress[0].ip_security_restriction[0].ip_address_range == azurerm_subnet.edge.address_prefixes[0]
     error_message = "the dashboard takes the sign-in proxy's subnet only"
   }

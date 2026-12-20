@@ -9,10 +9,11 @@
 # The settings and their Git history are baked into the dashboard's image at deploy time (deploy.sh, DASHBOARD=on).
 variable "dashboard" {
   type = object({
-    oidc_issuer   = string           # e.g. https://login.microsoftonline.com/<tenant>/v2.0
-    client_id     = string           # the app registration made for the dashboard (setup)
-    email_domains = list(string)     # who may sign in, by e-mail domain (narrow it further at the provider: an Entra group)
-    allowed_group = optional(string) # an Entra group's object ID: only its members get in (oauth2-proxy's allowed groups)
+    oidc_issuer   = string                    # e.g. https://login.microsoftonline.com/<tenant>/v2.0
+    client_id     = string                    # the app registration made for the dashboard (setup)
+    email_domains = list(string)              # who may sign in, by e-mail domain (narrow it further at the provider: an Entra group)
+    allowed_group = optional(string)          # an Entra group's object ID: only its members get in (oauth2-proxy's allowed groups)
+    email_claim   = optional(string, "email") # the claim checked against email_domains; Entra: preferred_username (users without a mailbox have no email claim)
     cpu           = optional(number, 0.5)
     memory        = optional(string, "1Gi")
     days          = optional(number, 90)
@@ -216,6 +217,7 @@ resource "azurerm_container_app" "signin" {
           OAUTH2_PROXY_REVERSE_PROXY        = "true"
           OAUTH2_PROXY_SKIP_PROVIDER_BUTTON = "true"
           OAUTH2_PROXY_SCOPE                = "openid email profile"
+          OAUTH2_PROXY_OIDC_EMAIL_CLAIM     = var.dashboard.email_claim
           }, try(var.dashboard.allowed_group, null) == null ? {} : {
           OAUTH2_PROXY_ALLOWED_GROUPS    = var.dashboard.allowed_group
           OAUTH2_PROXY_OIDC_GROUPS_CLAIM = "groups"

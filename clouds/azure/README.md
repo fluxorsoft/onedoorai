@@ -161,8 +161,9 @@ that is usually Entra ID.
 1. An app registration with the redirect URI `https://dashboard.<domain>/oauth2/callback` (web), a client secret,
    and, to let one group in, group claims (`allowed_group` then names the group's object ID).
 2. In `platform.tfvars`: `dashboard = { oidc_issuer = "https://login.microsoftonline.com/<tenant>/v2.0", client_id = "...",
-   email_domains = ["example.com"] }` (optional: `allowed_group`, `cpu`, `memory`, `days`), and `admin_cidrs` with the
-   address you deploy from.
+   email_domains = ["example.com"] }` (optional: `allowed_group`, `email_claim`, `cpu`, `memory`, `days`), and `admin_cidrs`
+   with the address you deploy from. With Entra ID set `email_claim = "preferred_username"`: the sign-in name, on a
+   domain the tenant has verified; the `email` claim is missing for users without a mailbox, and they would be refused.
 3. Deploy with `DASHBOARD=on DASHBOARD_CLIENT_SECRET=...`: the images step builds the dashboard (settings and Git
    history baked in) and copies oauth2-proxy (the pinned digest of `local/compose.yaml`) into the registry; after the
    apply, `deploy.sh` puts the client secret into the platform's vault itself, so it is never in a plan or the state.

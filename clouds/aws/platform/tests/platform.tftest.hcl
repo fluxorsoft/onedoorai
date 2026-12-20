@@ -308,13 +308,17 @@ run "the_dashboard_behind_its_sign_in_proxy" {
   command = apply
   variables {
     eval_gate = true
-    dashboard = { oidc_issuer = "https://id.example.com", client_id = "dashboard", email_domains = ["example.com"] }
+    dashboard = { oidc_issuer = "https://id.example.com", client_id = "dashboard", email_domains = ["example.com"], email_claim = "preferred_username", allowed_group = "ops" }
     images = {
       door      = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/door@sha256:1111111111111111111111111111111111111111111111111111111111111111"
       runner    = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/runner@sha256:2222222222222222222222222222222222222222222222222222222222222222"
       dashboard = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/dashboard@sha256:3333333333333333333333333333333333333333333333333333333333333333"
       signin    = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/signin@sha256:4444444444444444444444444444444444444444444444444444444444444444"
     }
+  }
+  assert {
+    condition     = length(setintersection(toset([for e in jsondecode(aws_ecs_task_definition.signin[0].container_definitions)[0].environment : "${e.name}=${e.value}"]), toset(["OAUTH2_PROXY_OIDC_EMAIL_CLAIM=preferred_username", "OAUTH2_PROXY_ALLOWED_GROUPS=ops", "OAUTH2_PROXY_OIDC_GROUPS_CLAIM=groups"]))) == 3
+    error_message = "the sign-in proxy checks the chosen claim and lets the allowed group in only"
   }
   # the door's subnets keep no route out; only the sign-in proxy's subnets go through the NAT gateway
   assert {

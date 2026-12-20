@@ -207,7 +207,9 @@ OIDC provider (Entra ID, Okta, Google, Cognito, ...).
 1. At the provider, make an OIDC client with the callback `https://dashboard.<domain>/oauth2/callback` and the scopes
    `openid email profile`.
 2. In `platform.tfvars`: `dashboard = { oidc_issuer = "https://...", client_id = "...", email_domains = ["example.com"] }`
-   (optional: `cpu`, `memory`, `days`).
+   (optional: `cpu`, `memory`, `days`; `allowed_group` lets only that group's members in, when the provider puts group
+   IDs in a `groups` claim; `email_claim` names the claim checked against `email_domains`, default `email`: with Entra
+   ID use `preferred_username`, since users without a mailbox have no `email` claim).
 3. Deploy with `DASHBOARD=on DASHBOARD_CLIENT_SECRET=...`: the images step builds the dashboard (settings and Git
    history baked in) and copies oauth2-proxy (the pinned digest of `local/compose.yaml`) into ECR; after the apply,
    `deploy.sh` puts the client secret into Secrets Manager itself, so it is never in a plan or the state. From GitHub:
