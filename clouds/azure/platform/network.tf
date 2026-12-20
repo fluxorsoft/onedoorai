@@ -8,7 +8,10 @@
 #   db        PostgreSQL Flexible Server (delegated)
 # Teams' apps reach the door through the customer's own networking (app_cidrs): OneDoorAI owns the door, not the roads.
 locals {
-  nat_on = coalesce(var.nat_gateway, !var.data_perimeter && (local.dash_on || local.jwks_on || var.price_check || var.registry_sku == "Basic"))
+  # the edge environment only when something must reach the internet: the dashboard's sign-in, the key desk and the
+  # agents' issuers' keys, the price check (Container Apps environments count against a per-region quota)
+  edge_on = local.dash_on || local.desk_on || local.jwks_on || var.price_check
+  nat_on  = coalesce(var.nat_gateway, !var.data_perimeter && (local.edge_on || var.registry_sku == "Basic"))
   # where each private DNS zone serves (Azure's own names, resolved to private addresses inside the networks)
   dns_zones = merge({
     vault    = "privatelink.vaultcore.azure.net"

@@ -153,6 +153,10 @@ run "the_defaults" {
     error_message = "no dashboard, and no internet way out, unless asked"
   }
   assert {
+    condition     = keys(azurerm_container_app_environment.this) == ["core"]
+    error_message = "no edge environment when nothing must reach the internet (environments count against a quota)"
+  }
+  assert {
     condition     = length(azurerm_cognitive_account.safety) == 0
     error_message = "Azure AI Content Safety is off unless the door's guardrails name it"
   }
@@ -231,8 +235,8 @@ run "the_dashboard_behind_its_sign_in_proxy" {
     error_message = "the dashboard takes the sign-in proxy's subnet only"
   }
   assert {
-    condition     = length(azurerm_nat_gateway.this) == 1
-    error_message = "the edge subnet gets its way out for the sign-in"
+    condition     = length(azurerm_nat_gateway.this) == 1 && keys(azurerm_container_app_environment.this) == ["core", "edge"]
+    error_message = "the edge environment and its subnet's way out for the sign-in"
   }
 }
 

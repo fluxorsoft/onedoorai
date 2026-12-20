@@ -1,15 +1,14 @@
-# Azure Container Apps: two private environments in region 1 (internal load balancer, no public address):
+# Azure Container Apps: one or two private environments in region 1 (internal load balancer, no public address):
 #   core  the door (door.<domain>), the admin service (reached by the runner only, by its app name), the key desk, the
 #         developers' door, and the jobs: migrate (LiteLLM's schema, before a new door), the runner (the config and key
 #         steps, the gate, dbinit, on demand) and its schedules (drift, budgets, the admin record)
-#   edge  what must reach the internet: the dashboard with its sign-in, and the jobs that fetch issuers' keys or read
-#         Cost Management (jwks, pricecheck)
+#   edge  what must reach the internet: the dashboard with its sign-in, the key desk, and the jobs that fetch issuers'
+#         keys or read Cost Management (jwks, pricecheck); made only when one of them is on
 # Each app runs as its own managed identity (identity.tf), reads its secrets from Key Vault by reference and writes its
 # logs to Log Analytics. An internal environment needs no public DNS check for a custom domain: door.<domain> is the
 # door's own name, with the platform's own certificate, as on AWS.
 locals {
-  logs = { for k in ["core", "edge"] : k => k }
-  envs = merge({ core = azurerm_container_app_environment.this["core"], edge = azurerm_container_app_environment.this["edge"] },
+  envs = merge({ for k, e in azurerm_container_app_environment.this : k => e },
   local.second_on ? { second = azurerm_container_app_environment.second[0] } : {})
   ids = { for k, i in azurerm_user_assigned_identity.this : k => i }
   common_env = {
@@ -103,7 +102,7 @@ resource "azurerm_log_analytics_workspace" "this" {
 }
 
 resource "azurerm_container_app_environment" "this" {
-  for_each                       = { core = azurerm_subnet.core.id, edge = azurerm_subnet.edge.id }
+  for_each                       = merge({ core = azurerm_subnet.core.id }, local.edge_on ? { edge = azurerm_subnet.edge.id } : {})
   name                           = "${var.name}-${each.key}"
   resource_group_name            = local.rg1
   location                       = var.region
