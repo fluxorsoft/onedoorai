@@ -138,8 +138,10 @@ resource "azurerm_container_app" "dashboard" {
         for_each = {
           GATEWAY_CLOUD  = "azure"
           DASHBOARD_AUTH = "proxy"
-          # the ingress is the dashboard's peer: the request comes through it, from the sign-in proxy only (above)
-          DASHBOARD_PROXY_FROM = azurerm_subnet.core.address_prefixes[0]
+          # the ingress is the dashboard's peer: Container Apps' own envoy, from the range Azure reserves for it in a
+          # workload-profile environment (100.100.0.0/17; seen live as 100.100.0.25), never the core subnet. The ingress
+          # takes the sign-in proxy's subnet only (ip_security_restriction), so only the proxy's requests reach it.
+          DASHBOARD_PROXY_FROM = "100.100.0.0/17"
           DASHBOARD_DAYS       = tostring(var.dashboard.days)
           COST_SINK            = "postgres"
           AZURE_TENANT_ID      = local.tenant

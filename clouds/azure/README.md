@@ -172,6 +172,12 @@ What it makes: an edge environment whose only way out is a NAT gateway, for the 
 the door, whose ingress takes the edge subnet only, reading usage with the read-only database user and the evidence
 with Storage Blob Data Reader. The door's subnet keeps no route out.
 
+People sign in at Entra's own page, so the tenant's own rules apply there (multi-factor sign-in included); a person
+outside `allowed_group` signs in at Entra and is refused by the proxy (403). The dashboard trusts only its own ingress,
+and the ingress takes only the sign-in proxy's subnet: a request from anywhere else, even inside the network and with a
+forged `X-Forwarded-Email`, is refused. With `edge_region` the edge's network is linked to the core environment's
+private zone, so the proxy finds the dashboard there as well.
+
 ### Deploying from GitHub (no stored secrets)
 
 1. `github_repository = "<owner>/<repository>"` in `platform.tfvars`, then one `deploy.sh platform` from a laptop: it
