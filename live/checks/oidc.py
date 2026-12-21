@@ -16,6 +16,11 @@ One settings file, LIVE_OIDC_FILE (JSON, made by the person running the test, ne
                "unverified": {...},                                     a member's email, not verified (S7)
                "outsider":   {...}}}                                    signs in, is no member (403)
 
+Optional, for issuers that need them (Entra ID): an agent's "scope" (client credentials there need one, e.g.
+"api://<door app>/.default"), "persons": {"token": "id_token"} (the key desk's audience is the sign-in app: the ID
+token carries it), and "tokens": {"agent": "<token>"} (made just before by the person running the test, for a check
+run where the issuer cannot be reached, such as the stop check from a network with no way out).
+
   LIVE_DOOR (http://door:8080/v1), LIVE_KEYDESK (http://keydesk:8080), LIVE_AGENT_TEAM, LIVE_AGENT_NAME,
   LIVE_AGENT_MODEL (a model of that team), ADMIN_PROXY and the master key (the runner's own, for the stop check)
 
@@ -41,13 +46,24 @@ def _settings():
     return json.load(open(os.environ["LIVE_OIDC_FILE"], encoding="utf-8"))
 
 
+def _context():
+    """The system's roots (the issuer), plus the platform's own CA when given (LLM_CA_PEM: a cloud door's address)."""
+    import ssl
+
+    ctx = ssl.create_default_context()
+    if os.environ.get("LLM_CA_PEM"):
+        ctx.load_verify_locations(cadata=os.environ["LLM_CA_PEM"])
+    return ctx
+
+
 def _post(url, data=None, token=None, form=False, timeout=60):
     headers = {"Content-Type": "application/x-www-form-urlencoded" if form else "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     body = urllib.parse.urlencode(data).encode() if form else json.dumps(data or {}).encode()
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=headers), timeout=timeout) as r:
+        with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=headers), timeout=timeout,
+                                    context=_context()) as r:
             return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
         try:
@@ -56,22 +72,30 @@ def _post(url, data=None, token=None, form=False, timeout=60):
             return e.code, {}
 
 
-def _token(form):
+def _token(form, field="access_token"):
     code, out = _post(_settings()["token_url"], form, form=True)
-    if code != 200 or "access_token" not in out:
+    if code != 200 or field not in out:
         raise RuntimeError(f"the issuer gave no token ({code}, {out.get('error')})")
-    return out["access_token"]
+    return out[field]
 
 
 def agent_token(which="agent"):
+    made = _settings().get("tokens", {}).get(which)
+    if made:
+        return made
     c = _settings()["agents"][which]
-    return _token({"grant_type": "client_credentials", "client_id": c["id"], "client_secret": c["secret"]})
+    form = {"grant_type": "client_credentials", "client_id": c["id"], "client_secret": c["secret"]}
+    if c.get("scope"):
+        form["scope"] = c["scope"]
+    return _token(form)
 
 
 def person_token(which="member"):
     s = _settings()["persons"]
     return _token({"grant_type": "password", "client_id": s["client"]["id"], "client_secret": s["client"]["secret"],
-                   "username": s[which]["username"], "password": s[which]["password"], "scope": "openid email"})
+                   "username": s[which]["username"], "password": s[which]["password"],
+                   "scope": s.get("scope", "openid email profile")},  # as onedoorai login asks (Entra: oid needs profile)
+                  s.get("token", "access_token"))
 
 
 def foreign_token():

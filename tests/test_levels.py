@@ -67,6 +67,20 @@ class LevelsTest(unittest.TestCase):
         self.assertTrue(any("changed after it was carried forward" in p for p in problems))
         self.assertTrue(any("records show 'tested' for 1.1.4" in p for p in problems))
 
+    def test_a_changed_adapter_needs_a_live_pass_for_the_new_release_only(self):
+        # 1.1.9: a carry for an older release stays true when the code changes later; a live pass replaces the carry
+        levels.record(self.results(), root=self.root)                        # a live pass for 1.1.3
+        src = levels.source(self.root / "adapters" / "guardrail" / "model-armor" / "level.yaml", self.root)
+        same = src.read_bytes()
+        levels.carry("1.1.3", "1.1.4", root=self.root, show=lambda rel, release: same, today="2026-12-17")
+        levels.carry("1.1.4", "1.1.5", root=self.root, show=lambda rel, release: same, today="2026-12-18")
+        src.write_bytes(same + b"# changed" + bytes([10]))                  # changed after both carries
+        self.assertTrue(any("changed after it was carried forward" in p for p in levels.check("1.1.5", root=self.root)))
+        levels.record(self.results(release="1.1.5"), root=self.root)        # the new code passes live for 1.1.5
+        records = self.level()["records"]
+        self.assertEqual([r["release"] for r in records if r.get("carried_from")], ["1.1.4"])
+        self.assertEqual([p for p in levels.check("1.1.5", root=self.root) if "model-armor" in p], [])
+
     def test_without_from_each_adapter_is_carried_from_its_own_last_live_pass(self):
         levels.record(self.results(), root=self.root)                        # last live pass 1.1.3
         asked = []
