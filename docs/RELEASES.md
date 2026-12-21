@@ -35,6 +35,9 @@ Also in 1.1.9, for every edition:
   key desk, the stop switch, and the dashboard's sign-in with multi-factor; Entra ID is no longer Community.
 - **Onboarding on Azure**: the template's `deploy.yml` calls `deploy-azure` when `ONEDOORAI_CLOUD` is `azure`, with an
   Azure example in `onboarding/examples/azure`.
+- **AWS: the database is always `db.<domain>`.** The name was made only with a second region, so taking a second region
+  away left the database secrets on a name that no longer existed. It is now made with one region too. Nothing changes
+  for a running install: a one-region install keeps the address its secrets already hold, which still answers.
 
 ## New in 1.1.8: the AWS edition
 

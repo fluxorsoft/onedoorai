@@ -58,9 +58,12 @@ them with its own managed identity (`python -m onedoorai.words ship`): the door'
 ### Your own keys and a data perimeter
 
 `cmk_keys = { swedencentral = "https://<vault>.vault.azure.net/keys/<key>" }` puts your own key (Key Vault, in the
-shared resource group) on the database and the storage accounts. `data_perimeter = true` closes every public network
+shared resource group) on the database, its copy (a key per region: the key's vault must be in the region it serves)
+and the storage accounts. The vault uses Azure RBAC and purge protection; the platform grants its data identity
+`Key Vault Crypto Service Encryption User` on it, before anything is encrypted. `data_perimeter = true` closes every public network
 path the platform has (the vaults' firewall and the records account included) and the edge environment's way out; the
-gate workflow then needs a runner inside the network to read the evidence.
+gate workflow then needs a runner inside the network to read the evidence, and Terraform runs from inside the network
+too (`admin_cidrs` is ignored). Both were tested live for 1.1.9 ([TESTED](../../docs/TESTED.md)).
 
 ### A second region with failover (`second_region`)
 

@@ -135,12 +135,16 @@ waited out); the `gemini` adapter's own check (Google answered 503 for its model
 | Key desk | a member got their own key, an outsider refused, an agent's token refused, a second member's key their own |
 | Dashboard | sign-in at Entra ID (multi-factor) through the proxy; all pages, the catalogue, the evidence and the usage read; a person outside the allowed group refused; a forged identity header from inside the network refused |
 | Edge in another region | the edge (sign-in, key desk, issuers' keys, price check) in North Europe, the core in Sweden Central, peered: every check above passed across it |
+| Your own keys | a fresh install on keys in your own vaults (`cmk_keys`): the database, its copy in North Europe (on that region's key) and the records and words accounts all encrypted with them; every app check passed on it |
+| Data perimeter | `data_perimeter` on: the vaults and the storage accounts refused this laptop, the network's way to the internet denied (three public sites refused or timed out from inside), and every app check still passed inside |
 
 Found by the live test and fixed before the release (each with a test): Entra tokens live 60 to 90 minutes (issuers of
 kind `entra` now allow 90); people without a mailbox have no email claim (`email_claim`); the dashboard's proxy sent the
 wrong host and trusted the wrong address; the edge's subnet blocked its own load balancer's probe; with `edge_region` the
 edge could not resolve the dashboard; a fresh install with the key desk could not plan; a failed custom-domain delete
-stopped a teardown; the vaults' firewall after a GitHub apply.
+stopped a teardown, and so did an environment's certificate still in use; the vaults' firewall after a GitHub apply; with
+your own keys the database and the storage were made before their key was granted; taking the second region away left the
+database secrets on a name that no longer existed (the database is now always `db.<domain>`, on AWS too).
 
 **Not tested live**: the GPU profile. The `door-gpu` image is built and published, not tested live on a GPU; the
 classifiers' speed on a T4 was measured separately ([GUARDRAIL-FINDINGS](GUARDRAIL-FINDINGS.md#on-a-gpu)).
