@@ -277,6 +277,10 @@ run "the_edge_in_its_own_region" {
     condition     = contains(azurerm_network_security_group.core.security_rule[*].source_address_prefixes[0], "10.92.0.0/16") || anytrue([for r in azurerm_network_security_group.core.security_rule : contains(coalesce(r.source_address_prefixes, []), "10.92.0.0/16")])
     error_message = "the core takes the edge's network (the sign-in proxy reaches the dashboard)"
   }
+  assert {
+    condition     = length(azurerm_private_dns_zone_virtual_network_link.core_env_edge) == 1 && azurerm_private_dns_zone_virtual_network_link.core_env_edge[0].virtual_network_id == azurerm_virtual_network.edge[0].id
+    error_message = "the edge's network resolves the dashboard's name (the core environment's zone is linked to it)"
+  }
 }
 
 run "every_apps_subnet_lets_its_load_balancer_probe" {

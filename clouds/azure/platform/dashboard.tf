@@ -82,6 +82,14 @@ resource "azurerm_private_dns_zone_virtual_network_link" "core_env" {
   virtual_network_id  = azurerm_virtual_network.this.id
 }
 
+# edge_region: the sign-in proxy runs in the edge's own network, which must resolve the dashboard's name as well
+resource "azurerm_private_dns_zone_virtual_network_link" "core_env_edge" {
+  count               = local.dash_on && local.edge_away ? 1 : 0
+  name                = "${var.name}-edge"
+  private_dns_zone_id = azurerm_private_dns_zone.core_env[0].id
+  virtual_network_id  = azurerm_virtual_network.edge[0].id
+}
+
 resource "azurerm_container_app" "dashboard" {
   count                        = local.dash_on ? 1 : 0
   name                         = "${var.name}-dashboard"
