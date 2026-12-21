@@ -223,6 +223,7 @@ resource "azurerm_container_app" "signin" {
           OAUTH2_PROXY_PASS_USER_HEADERS    = "true"
           OAUTH2_PROXY_COOKIE_SECURE        = "true"
           OAUTH2_PROXY_REVERSE_PROXY        = "true"
+          OAUTH2_PROXY_PASS_HOST_HEADER     = "false" # Container Apps routes by host: the dashboard's own name, not dashboard.<domain>
           OAUTH2_PROXY_SKIP_PROVIDER_BUTTON = "true"
           OAUTH2_PROXY_SCOPE                = "openid email profile"
           OAUTH2_PROXY_OIDC_EMAIL_CLAIM     = var.dashboard.email_claim

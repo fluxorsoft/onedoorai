@@ -239,6 +239,10 @@ run "the_dashboard_behind_its_sign_in_proxy" {
     error_message = "the sign-in proxy checks the email claim unless told otherwise"
   }
   assert {
+    condition     = contains([for e in azurerm_container_app.signin[0].template[0].container[0].env : "${e.name}=${e.value}" if e.value != null], "OAUTH2_PROXY_PASS_HOST_HEADER=false")
+    error_message = "the proxy calls the dashboard by the dashboard's own name (Container Apps routes by host)"
+  }
+  assert {
     condition     = azurerm_container_app.dashboard[0].ingress[0].ip_security_restriction[0].ip_address_range == azurerm_subnet.edge.address_prefixes[0]
     error_message = "the dashboard takes the sign-in proxy's subnet only"
   }
