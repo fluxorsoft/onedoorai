@@ -73,7 +73,7 @@ class LevelsTest(unittest.TestCase):
         src = levels.source(self.root / "adapters" / "guardrail" / "model-armor" / "level.yaml", self.root)
         same = src.read_bytes()
         levels.carry("1.1.3", "1.1.4", root=self.root, show=lambda rel, release: same, today="2026-12-17")
-        levels.carry("1.1.4", "1.1.5", root=self.root, show=lambda rel, release: same, today="2026-12-18")
+        levels.carry("1.1.3", "1.1.5", root=self.root, show=lambda rel, release: same, today="2026-12-18")
         src.write_bytes(same + b"# changed" + bytes([10]))                  # changed after both carries
         self.assertTrue(any("changed after it was carried forward" in p for p in levels.check("1.1.5", root=self.root)))
         levels.record(self.results(release="1.1.5"), root=self.root)        # the new code passes live for 1.1.5
