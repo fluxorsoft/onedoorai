@@ -216,6 +216,19 @@ resource "azurerm_network_security_group" "edge" {
     source_address_prefixes    = concat([var.vnet_cidr], local.second_on ? [var.second_region.vnet_cidr] : [], local.edge_ranges, var.app_cidrs)
     destination_address_prefix = "*"
   }
+  # the environment's own load balancer: its health probes come from AzureLoadBalancer, which the deny below would
+  # otherwise catch before Azure's default allow (found live: the edge's apps were healthy, its address answered nothing)
+  security_rule {
+    name                       = "platform"
+    priority                   = 110
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "*"
+    source_port_range          = "*"
+    destination_port_range     = "*"
+    source_address_prefix      = "AzureLoadBalancer"
+    destination_address_prefix = "*"
+  }
   security_rule {
     name                       = "no-other-in"
     priority                   = 4000

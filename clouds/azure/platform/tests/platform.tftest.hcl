@@ -279,6 +279,18 @@ run "the_edge_in_its_own_region" {
   }
 }
 
+run "every_apps_subnet_lets_its_load_balancer_probe" {
+  command = plan
+  variables {
+    price_check  = true
+    second_region = { region = "northeurope" }
+  }
+  assert {
+    condition     = alltrue([for g in [azurerm_network_security_group.core, azurerm_network_security_group.edge, azurerm_network_security_group.second[0]] : anytrue([for r in g.security_rule : r.source_address_prefix == "AzureLoadBalancer" && r.access == "Allow" && r.priority < 4000])])
+    error_message = "the core, edge and second region subnets each allow AzureLoadBalancer before their deny rules"
+  }
+}
+
 run "the_dashboard_needs_its_images" {
   command = plan
   variables {
