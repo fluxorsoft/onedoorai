@@ -34,12 +34,12 @@ fi
 if [ "${MODE:-plan}" = pricecheck ]; then
   # the usage records against the bill: no admin service and no Terraform (on AWS it runs in the egress subnets, whose
   # security group the admin service does not accept: found live)
-  if [ "${TF_VAR_cloud:-}" = aws ]; then python -m onedoorai pricecheck --cloud aws || fail "the price check"
+  if [ "${TF_VAR_cloud:-}" = aws ] || [ "${TF_VAR_cloud:-}" = azure ]; then python -m onedoorai pricecheck --cloud "$TF_VAR_cloud" || fail "the price check"
   else python -m onedoorai pricecheck --usage "$USAGE_DATASET" --billing "$BILLING_EXPORT" || fail "the price check"; fi
   exit 0
 fi
 if [ "${MODE:-plan}" = dbcopy ]; then
-  # the AWS edition's failback (clouds/aws/scripts/db_failback.sh): both databases (LiteLLM's and the usage records')
+  # the AWS and Azure editions' failback (clouds/<cloud>/scripts/db_failback.sh): both databases (LiteLLM's and the usage records')
   # from the promoted copy (DBCOPY_FROM, its address) into the first region's database (DBCOPY_TO), with the same user
   # and password; what is in the target is replaced. No admin service, no Terraform.
   [ -n "${DBCOPY_FROM:-}" ] && [ -n "${DBCOPY_TO:-}" ] || fail "DBCOPY_FROM and DBCOPY_TO are needed"
@@ -57,8 +57,8 @@ if [ "${MODE:-plan}" = dbcopy ]; then
   exit 0
 fi
 if [ "${MODE:-plan}" = dbinit ]; then
-  # the AWS edition: the usage records' database on RDS (its table, and the writer and reader roles), from inside the
-  # VPC; safe to run again. No admin service, no Terraform.
+  # the AWS and Azure editions: the usage records' database (RDS; Azure Database for PostgreSQL) with its table and the
+  # writer and reader roles, from inside the network; safe to run again. No admin service, no Terraform.
   python -m onedoorai.adapters.cost_sink.postgres init || fail "the usage database was not made (see the usage database line)"
   exit 0
 fi
@@ -74,7 +74,24 @@ for i in $(seq 1 60); do
   [ "$i" = 60 ] && fail "the admin service did not answer"
   sleep 3
 done
-if [ "${STATE_BACKEND:-gcs}" = s3 ]; then
+if [ "${STATE_BACKEND:-gcs}" = azurerm ]; then
+  # the Azure edition: the state in a Blob container, locked with a blob lease, read and written with this job's
+  # managed identity. Terraform asks a managed identity only the VM way, so a local endpoint answers it that way with
+  # this job's token (onedoorai.adapters._azure token-server, loopback only); no key or secret in the configuration.
+  python -m onedoorai.adapters._azure token-server 9001 > /tmp/tokens.log 2>&1 &
+  for i in $(seq 1 20); do
+    python -c "import socket; socket.create_connection(('127.0.0.1', 9001), 2)" 2>/dev/null && break
+    [ "$i" = 20 ] && { cat /tmp/tokens.log; fail "the local token endpoint did not start"; }
+    sleep 1
+  done
+  printf 'terraform {\n  backend "azurerm" {}\n}\n' > backend_override.tf
+  terraform init -input=false -no-color -backend-config="storage_account_name=${STATE_ACCOUNT}" \
+    -backend-config="container_name=${STATE_CONTAINER:-tfstate}" -backend-config="key=config.tfstate" \
+    -backend-config="use_azuread_auth=true" -backend-config="use_msi=true" -backend-config="msi_endpoint=http://127.0.0.1:9001/token" \
+    -backend-config="client_id=${AZURE_CLIENT_ID}" -backend-config="tenant_id=${AZURE_TENANT_ID}" \
+    -backend-config="subscription_id=${AZURE_SUBSCRIPTION_ID}" > /tmp/init.log 2>&1 \
+    || { cat /tmp/init.log; fail "terraform init"; }
+elif [ "${STATE_BACKEND:-gcs}" = s3 ]; then
   # the AWS edition: the state in S3, locked with S3's own lock file (no DynamoDB); the module's backend "gcs" is
   # replaced by this override, written into the working copy for this run only
   printf 'terraform {\n  backend "s3" {}\n}\n' > backend_override.tf

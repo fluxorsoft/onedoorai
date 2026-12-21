@@ -3,7 +3,7 @@
 #   systemctl daemon-reload && systemctl enable --now onedoorai-jobs.timer
 # Each job is one `docker compose run --rm runner ...`; their lines go to the journal (journalctl -u onedoorai-jobs).
 [Unit]
-Description=OneDoorAI scheduled jobs: keys, budget levels, admin record
+Description=OneDoorAI scheduled jobs: keys, budget levels, admin record, kept words
 Requires=docker.service
 After=docker.service
 
@@ -13,3 +13,5 @@ WorkingDirectory=/opt/onedoorai/open
 ExecStart=/usr/bin/docker compose run --rm runner keys --teams /srv/generated/runner/teams.json --wanted /srv/generated/runner/wanted.json --apply
 ExecStart=/usr/bin/docker compose run --rm runner budgets
 ExecStart=/usr/bin/docker compose run --rm runner audit
+# 1.1.9: the teams' kept words: each team's bucket made, objects older than its capture.days deleted
+ExecStart=/usr/bin/docker compose run --rm runner words keep --spec /srv/generated/words/words.json --apply

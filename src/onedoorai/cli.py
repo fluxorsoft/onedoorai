@@ -32,6 +32,8 @@ def main(argv=None):
                    add_help=False)
     sub.add_parser("dashboard", help="the read-only dashboard (onedoorai[dashboard]); 'dashboard history' writes the "
                    "settings' Git history as a file", add_help=False)
+    sub.add_parser("words", help="the open edition's kept words: keep (buckets, deletion), access (identities), read",
+                   add_help=False)
     sub.add_parser("retest", help="the retirement re-test of a model's replacement (replaced_by): plan, propose, report",
                    add_help=False)
     if argv is None:
@@ -75,6 +77,9 @@ def main(argv=None):
     if argv[:1] == ["agents"]:
         from .agents import main as agents
         return agents(argv[1:])
+    if argv[:1] == ["words"]:
+        from .words import main as words
+        return words(argv[1:])
     if argv[:1] == ["retest"]:
         from .retire import main as retest
         return retest(argv[1:])

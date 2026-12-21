@@ -16,11 +16,11 @@ permissions:
   id-token: write
 jobs:
   gateway:
-    if: vars.ONEDOORAI_CLOUD != 'aws'
-    uses: fluxorsoft/onedoorai/.github/workflows/deploy.yml@v1.1.8
+    if: vars.ONEDOORAI_CLOUD != 'aws' && vars.ONEDOORAI_CLOUD != 'azure'
+    uses: fluxorsoft/onedoorai/.github/workflows/deploy.yml@v1.1.9
     with:
       action: ${{ inputs.action || 'settings' }}
-      version: v1.1.8
+      version: v1.1.9
       environment: gateway # its reviewers approve every deploy; "" where your GitHub plan has none (see README)
     secrets: inherit
   # the AWS edition (repository variable ONEDOORAI_CLOUD = aws): plan, or apply and settings (images, platform, tasks:
@@ -28,9 +28,22 @@ jobs:
   # the variables AWS_REGION and PLATFORM_TFVARS (settings/platform.aws.json); see examples/aws.
   gateway-aws:
     if: vars.ONEDOORAI_CLOUD == 'aws'
-    uses: fluxorsoft/onedoorai/.github/workflows/deploy-aws.yml@v1.1.8
+    uses: fluxorsoft/onedoorai/.github/workflows/deploy-aws.yml@v1.1.9
     with:
       what: ${{ (inputs.action == 'plan' && 'plan') || (inputs.action == 'destroy' && 'destroy') || 'all' }}
-      version: v1.1.8
+      version: v1.1.9
+      environment: gateway # "" where your GitHub plan has none: then github_environment = "" (main branch only)
+    secrets: inherit
+  # the Azure edition (repository variable ONEDOORAI_CLOUD = azure): plan, upgrade (the lane, with second_region), or
+  # apply and settings (images, platform, jobs: the settings are baked into the runner image). Not destroy: tear down
+  # from an admin machine (a destroy run by the deploy identity would delete that identity partway through). In the
+  # gateway environment: the secrets AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_SUBSCRIPTION_ID, the variables
+  # AZURE_REGION and PLATFORM_TFVARS (settings/platform.azure.json); see examples/azure.
+  gateway-azure:
+    if: vars.ONEDOORAI_CLOUD == 'azure' && inputs.action != 'destroy'
+    uses: fluxorsoft/onedoorai/.github/workflows/deploy-azure.yml@v1.1.9
+    with:
+      what: ${{ (inputs.action == 'plan' && 'plan') || (inputs.action == 'upgrade' && 'upgrade') || 'all' }}
+      version: v1.1.9
       environment: gateway # "" where your GitHub plan has none: then github_environment = "" (main branch only)
     secrets: inherit

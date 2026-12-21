@@ -1,0 +1,24 @@
+# Example settings for the Azure edition (clouds/azure): Azure OpenAI's gpt-4.1-mini, a Global Standard deployment in a
+# Sweden Central resource (the platform's default `models`); the Azure adapters chosen. A Global deployment may process
+# a request in any Azure region: choose a Data Zone (EU) or Standard (regional) deployment where the words must stay
+# in the EU, with the quota your subscription has. Price: Azure retail prices API, Global, USD per million tokens,
+# checked 2026-12-20 (check them on the day: https://azure.microsoft.com/pricing/details/cognitive-services/openai-service/).
+schema: 3
+key_maker: litellm
+adapters:
+  model_provider: azure-openai
+  guardrail: rules
+  identity: oidc
+  cost_sink: postgres
+  evidence_store: azure-blob
+  key_store: azure-key-vault
+models:
+  gpt-4.1-mini:
+    provider: azure-openai
+    locations: [swedencentral]
+    review_by: "2027-06-30"
+    timeout_seconds: 30
+    price: {input: 0.40, output: 1.60}
+residency:
+  eu: {locations: [swedencentral]}
+limits: {max_monthly_usd: 100, max_key_days: 90}

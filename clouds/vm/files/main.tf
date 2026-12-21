@@ -96,7 +96,7 @@ locals {
   litellm_config = {
     model_list = local.rows
     litellm_settings = {
-      callbacks                   = ["usage.usage"]
+      callbacks                   = length(module.settings.capture) > 0 ? ["usage.usage", "capture.capture"] : ["usage.usage"]
       turn_off_message_logging    = true
       global_disable_no_log_param = true
       drop_params                 = true
@@ -165,6 +165,18 @@ locals {
 }
 
 output "problems" { value = local.problems }
+
+# 1.1.9: keeping the words (a team's capture:, approved in the catalogue), as on the clouds: the teams whose words the
+# door writes (the door reads CAPTURE_TEAMS_FILE), and for the runner and open/words-access.sh each team's capture.days
+# and, per named reader, the teams it may read (onedoorai.words_open)
+output "capture_teams" { value = jsonencode(sort(keys(module.settings.capture))) }
+
+output "words" {
+  value = jsonencode({
+    teams   = { for t, c in module.settings.capture : t => { days = c.days } }
+    readers = { for r in distinct(flatten([for t, c in module.settings.capture : c.readers])) : r => sort([for t, c in module.settings.capture : t if contains(c.readers, r)]) }
+  })
+}
 
 # 1.1.6 (D2): the key desk's settings: the issuers people sign in with (a keydesk audience), and the members on the
 # key desk, per team (nothing about anyone else). "[]" and "{}" when the key desk is off

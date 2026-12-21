@@ -1,0 +1,131 @@
+{
+ "live": true,
+ "release": "1.1.9",
+ "date": "2026-12-20",
+ "region": "swedencentral",
+ "run": "azure-live-test-1",
+ "adapters": [
+  {
+   "kind": "cost_sink",
+   "name": "postgres",
+   "test": "live/checks/azure_adapters.py",
+   "edition": "azure",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "postgres-azure"
+   ],
+   "run": "azure-live-test-1",
+   "date": "2026-12-20",
+   "region": "swedencentral"
+  },
+  {
+   "kind": "evidence_store",
+   "name": "azure-blob",
+   "test": "live/checks/azure_adapters.py",
+   "edition": "azure",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "azure-blob"
+   ],
+   "run": "azure-live-test-1",
+   "date": "2026-12-20",
+   "region": "swedencentral"
+  },
+  {
+   "kind": "guardrail",
+   "name": "azure-content-safety",
+   "test": "live/checks/azure_adapters.py",
+   "edition": "azure",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "azure-content-safety"
+   ],
+   "run": "azure-live-test-1",
+   "date": "2026-12-20",
+   "region": "swedencentral"
+  },
+  {
+   "kind": "key_store",
+   "name": "azure-key-vault",
+   "test": "live/checks/azure_adapters.py",
+   "edition": "azure",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "azure-key-vault"
+   ],
+   "run": "azure-live-test-1",
+   "date": "2026-12-20",
+   "region": "swedencentral"
+  },
+  {
+   "kind": "model_provider",
+   "name": "azure-openai",
+   "test": "live/checks/azure_adapters.py",
+   "edition": "azure",
+   "mode": "live",
+   "result": "pass",
+   "checks": [
+    "azure-openai"
+   ],
+   "run": "azure-live-test-1",
+   "date": "2026-12-20",
+   "region": "swedencentral"
+  }
+ ],
+ "checks": [
+  {
+   "check": "azure-blob",
+   "group": "database",
+   "edition": "azure",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/azure_adapters.py",
+   "kind": "evidence_store",
+   "name": "azure-blob"
+  },
+  {
+   "check": "azure-content-safety",
+   "group": "guardrails",
+   "edition": "azure",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/azure_adapters.py",
+   "kind": "guardrail",
+   "name": "azure-content-safety"
+  },
+  {
+   "check": "azure-key-vault",
+   "group": "authentication",
+   "edition": "azure",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/azure_adapters.py",
+   "kind": "key_store",
+   "name": "azure-key-vault"
+  },
+  {
+   "check": "azure-openai",
+   "group": "model routing",
+   "edition": "azure",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/azure_adapters.py",
+   "kind": "model_provider",
+   "name": "azure-openai"
+  },
+  {
+   "check": "postgres-azure",
+   "group": "usage and cost",
+   "edition": "azure",
+   "mode": "live",
+   "result": "pass",
+   "test": "live/checks/azure_adapters.py",
+   "kind": "cost_sink",
+   "name": "postgres"
+  }
+ ]
+}

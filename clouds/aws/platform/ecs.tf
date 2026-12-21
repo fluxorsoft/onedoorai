@@ -351,6 +351,7 @@ resource "aws_ecs_task_definition" "runner" {
       ], var.eval_gate ? [
       { name = "EVIDENCE_STORE", value = "s3" },
       { name = "EVIDENCE_BUCKET", value = aws_s3_bucket.records["evidence"].bucket },
+      { name = "GATEWAY_CLOUD", value = "aws" }, # 1.1.9: the evidence says where the gate ran
       ] : [], var.audit_record ? [
       { name = "AUDIT_STORE", value = "s3" },
       { name = "AUDIT_BUCKET", value = aws_s3_bucket.records["audit"].bucket },

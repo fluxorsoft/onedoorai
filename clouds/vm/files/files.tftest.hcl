@@ -46,3 +46,41 @@ run "settings_the_vm_cannot_serve_are_refused_with_every_reason" {
     error_message = join("\n", output.problems)
   }
 }
+
+# 1.1.9: a team that keeps its words: the door gets the capture callback and the list of teams, the runner and
+# open/words-access.sh each team's days and readers; without capture the door has no capture callback
+run "a_team_that_keeps_its_words" {
+  command = plan
+  variables {
+    settings_dir = "tests/testdata/capture"
+  }
+  assert {
+    condition     = length(output.problems) == 0
+    error_message = join("; ", output.problems)
+  }
+  assert {
+    condition     = yamldecode(output.litellm_config).litellm_settings.callbacks == ["usage.usage", "capture.capture"]
+    error_message = output.litellm_config
+  }
+  assert {
+    condition     = jsondecode(output.capture_teams) == ["support"]
+    error_message = output.capture_teams
+  }
+  assert {
+    condition = (jsondecode(output.words).teams == { support = { days = 30 } }
+    && jsondecode(output.words).readers == { "user:lead@example.com" = ["support"], "group:support-leads@example.com" = ["support"] })
+    error_message = output.words
+  }
+}
+
+run "no_capture_no_capture_callback" {
+  command = plan
+  variables {
+    settings_dir = "../../../settings/open-example"
+  }
+  assert {
+    condition = (yamldecode(output.litellm_config).litellm_settings.callbacks == ["usage.usage"]
+    && jsondecode(output.capture_teams) == [] && jsondecode(output.words).teams == {})
+    error_message = output.words
+  }
+}

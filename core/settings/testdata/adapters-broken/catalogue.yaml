@@ -3,7 +3,7 @@ schema: 3
 key_maker: litellm
 adapters:
   guardrail: content-safety
-  evidence_store: {name: azure-blob, bucket: b}
+  evidence_store: {name: tape-library, bucket: b}
   vector_store: chroma
 models:
   gemini-3.5-flash: {locations: [eu], review_by: "2099-01-01"}

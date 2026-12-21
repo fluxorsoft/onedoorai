@@ -82,11 +82,13 @@ def live(records):
     return [r for r in records if r.get("result") == "pass" and not r.get("carried_from")]
 
 
-def valid(records, path, root=ROOT):
-    """The records with each carried one kept only while the adapter's source still has the hash it was carried with."""
+def valid(records, path, root=ROOT, release=None):
+    """The records with each carried one kept only while the adapter's source still has the hash it was carried with.
+    With a release, only that release's carried records are judged: an older release's carry was true when it shipped."""
     src = source(path, root)
     now = digest(src.read_bytes()) if src.exists() else None
-    return [r for r in records if not r.get("carried_from") or r.get("source_sha256") == now]
+    return [r for r in records if not r.get("carried_from") or r.get("source_sha256") == now
+            or (release is not None and str(r.get("release")) != str(release))]
 
 
 def read(path):
@@ -135,7 +137,7 @@ def check(release=None, root=ROOT):
                 problems.append(f"adapters/{kind}/{name}/level.yaml is missing")
     for p in files(root):
         v = read(p)
-        records = valid(v.get("records") or [], p, root)
+        records = valid(v.get("records") or [], p, root, release)
         stale = len(v.get("records") or []) - len(records)
         if stale:
             problems.append(f"{p.relative_to(root).as_posix()}: its code changed after it was carried forward; it needs a new live pass")
@@ -209,7 +211,8 @@ def record(results, root=ROOT):
         new.update({k: a[k] for k in ("edition", "against") if a.get(k)})
         if any(all(r.get(k) == new[k] for k in ("release", "run", "test", "result")) for r in records):
             continue  # already recorded from this run
-        records.append(new)
+        records = [r for r in records if not (r.get("carried_from") and str(r.get("release")) == str(new["release"]))]
+        records.append(new)  # a live pass replaces a carry for the same release
         write(path, {"level": level(records, results["release"]), "records": records})
         done.append(path)
     return done

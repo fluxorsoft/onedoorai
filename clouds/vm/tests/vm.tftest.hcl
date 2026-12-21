@@ -18,3 +18,12 @@ run "three_files_from_the_open_example" {
     error_message = "the files hold no secret and are read by the containers"
   }
 }
+
+run "the_capture_files_are_where_the_door_and_the_runner_read_them" {
+  command = plan
+  assert {
+    condition = (local_file.capture_teams.filename == "../../open/generated/door/capture.json"
+    && local_file.words.filename == "../../open/generated/words/words.json" && local_file.words.file_permission == "0644")
+    error_message = "the capture files are not where open/compose.yaml reads them"
+  }
+}

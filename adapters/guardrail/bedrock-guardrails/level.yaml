@@ -2,3 +2,4 @@
 level: certified
 records:
   - {"release": "1.1.8", "date": "2026-12-16", "result": "pass", "test": "live/checks/aws_adapters.py", "region": "eu-north-1", "run": "aws-live-test-4,2026-12-16,eu-north-1,LiteLLM-1.110.3", "edition": "aws"}
+  - {"release": "1.1.9", "date": "2026-12-20", "result": "pass", "test": "live/checks/aws_adapters.py", "carried_from": "1.1.8", "source_sha256": "4edffdeeba2351aa6f23b3b56d2a946d76fd30a31ec848682af99be527a4ddda", "run": "carried forward from 1.1.8: adapter code unchanged"}

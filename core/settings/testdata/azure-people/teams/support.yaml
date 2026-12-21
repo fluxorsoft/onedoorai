@@ -1,0 +1,16 @@
+cloud: azure
+owner: support-leads@example.com
+residency: eu
+models:
+  chat: {model: gpt-4o-mini, locations: [swedencentral, northeurope]}
+  backup: {model: gpt-4.1-nano, locations: [swedencentral]}
+budget_monthly_usd: 10
+limits: {rpm: 60, tpm: 100000}
+keys: [1]
+key_days: 30
+member_monthly_usd: 5
+keydesk: true
+members:
+  - {name: dev-two, identity: {issuer: entra, subject: "00000000-0000-0000-0000-0000000000e2"}}
+agents:
+  - {name: triage-bot, identity: {issuer: entra, subject: "00000000-0000-0000-0000-0000000000a9"}, models: [chat], daily_usd: 2, rpm: 20}

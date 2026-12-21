@@ -4,9 +4,9 @@ Views over the usage record in BigQuery, made by the deploy workflow after its c
 been made). Each file is one view; `{{dataset}}` is the usage dataset (`<project>.<name>_usage`). Connect Looker Studio, or any
 tool that reads BigQuery, to the views. None of them holds a question or an answer.
 
-The same six views exist in PostgreSQL, where the open and AWS editions keep the usage records: they are in
-`src/onedoorai/adapters/cost_sink/postgres.sql`, made with the table (the open edition's first start; on AWS the
-runner's `dbinit`, run by every deploy) and readable by the read-only `usage_reader` role only. Point Grafana,
+The same six views exist in PostgreSQL, where the open, AWS and Azure editions keep the usage records: they are in
+`src/onedoorai/adapters/cost_sink/postgres.sql`, made with the table (the open edition's first start; on AWS and Azure
+the runner's `dbinit`, run by every deploy) and readable by the read-only `usage_reader` role only. Point Grafana,
 Metabase, QuickSight or any SQL tool at them with that role. An open-edition database made before this release gets
 them by running that file's `CREATE OR REPLACE VIEW` and the last `GRANT` statements once.
 

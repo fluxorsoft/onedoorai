@@ -1,0 +1,10 @@
+{
+  "domain": "onedoorai.internal",
+  "alarm_email": "llm-platform@example.com",
+  "github_repository": "example-org/onedoorai-settings",
+  "deletion_protection": true,
+  "door_count": 2,
+  "eval_gate": true,
+  "audit_record": true,
+  "evidence_retention_days": 365
+}

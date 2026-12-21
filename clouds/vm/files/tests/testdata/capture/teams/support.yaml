@@ -1,0 +1,17 @@
+# The support team: Gemini, failing over to the local model.
+cloud: vm
+owner: support-leads@example.com
+residency: anywhere
+models:
+  chat:
+    model: gemini-3.5-flash
+    locations: [global]
+    fallback: local
+  local:
+    model: qwen3-0.6b
+    locations: [local]
+budget_monthly_usd: 20
+limits: {rpm: 60, tpm: 200000}
+keys: [1]
+key_days: 30
+capture: {days: 30, readers: ["user:lead@example.com", "group:support-leads@example.com"]}

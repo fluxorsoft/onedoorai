@@ -308,13 +308,17 @@ run "the_dashboard_behind_its_sign_in_proxy" {
   command = apply
   variables {
     eval_gate = true
-    dashboard = { oidc_issuer = "https://id.example.com", client_id = "dashboard", email_domains = ["example.com"] }
+    dashboard = { oidc_issuer = "https://id.example.com", client_id = "dashboard", email_domains = ["example.com"], email_claim = "preferred_username", allowed_group = "ops" }
     images = {
       door      = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/door@sha256:1111111111111111111111111111111111111111111111111111111111111111"
       runner    = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/runner@sha256:2222222222222222222222222222222222222222222222222222222222222222"
       dashboard = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/dashboard@sha256:3333333333333333333333333333333333333333333333333333333333333333"
       signin    = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/onedoorai/signin@sha256:4444444444444444444444444444444444444444444444444444444444444444"
     }
+  }
+  assert {
+    condition     = length(setintersection(toset([for e in jsondecode(aws_ecs_task_definition.signin[0].container_definitions)[0].environment : "${e.name}=${e.value}"]), toset(["OAUTH2_PROXY_OIDC_EMAIL_CLAIM=preferred_username", "OAUTH2_PROXY_ALLOWED_GROUPS=ops", "OAUTH2_PROXY_OIDC_GROUPS_CLAIM=groups"]))) == 3
+    error_message = "the sign-in proxy checks the chosen claim and lets the allowed group in only"
   }
   # the door's subnets keep no route out; only the sign-in proxy's subnets go through the NAT gateway
   assert {
@@ -651,7 +655,7 @@ run "a_second_region_beside_the_first_fails_over_in_dns" {
   }
   assert {
     condition = (
-      aws_route53_record.db[0].records == toset([aws_db_instance.this.address]) && aws_route53_record.db[0].ttl == 30
+      aws_route53_record.db.records == toset([aws_db_instance.this.address]) && aws_route53_record.db.ttl == 30
       && aws_db_instance.replica[0].replicate_source_db == aws_db_instance.this.arn
       && length(aws_vpc_peering_connection_accepter.second) == 0 && aws_vpc_peering_connection.second[0].auto_accept
     )
@@ -724,4 +728,12 @@ run "the_two_networks_may_not_overlap" {
     second_region = { region = "eu-north-1", availability_zones = ["eu-north-1a", "eu-north-1b"], vpc_cidr = "10.80.128.0/17" }
   }
   expect_failures = [terraform_data.second_region_fits]
+}
+
+run "one_region_reaches_the_database_by_its_name_too" {
+  command = apply
+  assert {
+    condition     = aws_route53_record.db.name == "db.${var.domain}" && aws_route53_record.db.records == toset([aws_db_instance.this.address])
+    error_message = "db.<domain> is made with one region too, so the secrets keep one address when a second region comes or goes (A46)"
+  }
 }

@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -345,8 +346,14 @@ class DoorCase(unittest.TestCase):
     def gate(self, folder, *extra, read_fn=None, run_id="r1", keys=None):
         from onedoorai.gate.cli import main
 
-        return main(["--settings", str(folder), "--door", self.door, "--run-id", run_id, "--summaries", str(self.out), *extra],
+        # a summary is named by its UTC second: two runs in the same second would write the same file, and the second
+        # would replace the first (CI, 2026-12-21: a passed summary lost, so a failed re-test read as never passed)
+        while int(time.time()) == getattr(self, "_last_gate_second", None):
+            time.sleep(0.05)
+        code = main(["--settings", str(folder), "--door", self.door, "--run-id", run_id, "--summaries", str(self.out), *extra],
                     store=self.store, keys=dict(keys or KEYS), read_fn=read_fn)
+        self._last_gate_second = int(time.time())  # the summary is named at the run's start or end: the next run waits past both
+        return code
 
     def stored(self, name, subject="gemini-3.8-flash", run_id="r1"):
         return self.gcs.objects[f"evidence/{subject}/{run_id}/{name}"]

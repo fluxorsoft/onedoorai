@@ -13,6 +13,8 @@ Since 1.1.5: key_store `files`; evidence_store `s3`; model_provider `gemini` and
 and `classifier` (the open guardrail, run together by the door's bridge, onedoorai.litellm.guardrail).
 The AWS edition: model_provider `bedrock`, key_store `aws-secrets-manager`, guardrail `bedrock-guardrails` (off by
 default; asked through the same bridge); evidence_store `s3` and cost_sink `postgres` serve it as they are.
+The Azure edition (1.1.9): model_provider `azure-openai`, guardrail `azure-content-safety` (off by default; the same
+bridge), evidence_store `azure-blob`, key_store `azure-key-vault`; cost_sink `postgres` serves it as it is.
 
 Another package adds an adapter by naming its class under one of these groups in its own pyproject.toml; the core never
 names a package. The settings choose one adapter per kind (catalogue `adapters:`, schema 3; each kind defaults to the
@@ -189,22 +191,26 @@ BUILT_IN = {
                        "gemini": "onedoorai.adapters.model_provider.gemini:Gemini",
                        "ollama": "onedoorai.adapters.model_provider.ollama:Ollama",
                        "vllm": "onedoorai.adapters.model_provider.vllm:Vllm",
-                       "bedrock": "onedoorai.adapters.model_provider.bedrock:Bedrock"},
+                       "bedrock": "onedoorai.adapters.model_provider.bedrock:Bedrock",
+                       "azure-openai": "onedoorai.adapters.model_provider.azure_openai:AzureOpenAI"},
     "guardrail": {"model-armor": "onedoorai.adapters.guardrail.model_armor:ModelArmor",
                   "rules": "onedoorai.adapters.guardrail.rules:Rules",
                   "presidio": "onedoorai.adapters.guardrail.presidio:Presidio",
                   "classifier": "onedoorai.adapters.guardrail.classifier:Classifier",
-                  "bedrock-guardrails": "onedoorai.adapters.guardrail.bedrock_guardrails:BedrockGuardrails"},
+                  "bedrock-guardrails": "onedoorai.adapters.guardrail.bedrock_guardrails:BedrockGuardrails",
+                  "azure-content-safety": "onedoorai.adapters.guardrail.azure_content_safety:AzureContentSafety"},
     "identity": {"google": "onedoorai.adapters.identity.google:GoogleIdentity",
                  "oidc": "onedoorai.adapters.identity.oidc:OidcIdentity"},
     "cost_sink": {"bigquery": "onedoorai.adapters.cost_sink.bigquery:BigQuery",
                   "postgres": "onedoorai.adapters.cost_sink.postgres:Postgres"},
     "evidence_store": {"gcs": "onedoorai.adapters.evidence_store.gcs:CloudStorage",
                        "files": "onedoorai.adapters.evidence_store.files:Files",
-                       "s3": "onedoorai.adapters.evidence_store.s3:S3"},
+                       "s3": "onedoorai.adapters.evidence_store.s3:S3",
+                       "azure-blob": "onedoorai.adapters.evidence_store.azure_blob:AzureBlob"},
     "key_store": {"secret-manager": "onedoorai.adapters.key_store.secret_manager:SecretManager",
                   "files": "onedoorai.adapters.key_store.files:Files",
-                  "aws-secrets-manager": "onedoorai.adapters.key_store.aws_secrets_manager:AwsSecretsManager"},
+                  "aws-secrets-manager": "onedoorai.adapters.key_store.aws_secrets_manager:AwsSecretsManager",
+                  "azure-key-vault": "onedoorai.adapters.key_store.azure_key_vault:AzureKeyVault"},
 }
 
 

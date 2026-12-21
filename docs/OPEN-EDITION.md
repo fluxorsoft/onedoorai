@@ -1,7 +1,7 @@
 # The open edition: OneDoorAI on one VM
 
-OneDoorAI without a Google Cloud project, on one Linux machine with Docker Compose. It is protected from the first call
-and uses the same settings files and rules as the Google Cloud edition:
+OneDoorAI on one Linux machine with Docker Compose: on premises, or a VM on any cloud. No cloud account is needed. It is
+protected from the first call and uses the same settings files and rules as the Google Cloud, AWS and Azure editions:
 
 - **the door**: the request filter and LiteLLM, with the [open guardrail](GUARDRAILS.md) on every question and answer,
   streamed answers held;
@@ -10,7 +10,7 @@ and uses the same settings files and rules as the Google Cloud edition:
 - the eval gate with Inspect, and write-once evidence in S3-compatible storage (SeaweedFS on the VM, or Cloudflare R2);
 - the read-only dashboard behind OIDC sign-in.
 
-Models: Gemini through the Gemini API, and local models through Ollama.
+Models: Gemini through the Gemini API, local models through Ollama, and your own vLLM server.
 
 - [What runs](#what-runs)
 - [Before you start](#before-you-start)
@@ -39,6 +39,7 @@ Models: Gemini through the Gemini API, and local models through Ollama.
 | `ollama` (profile `ollama`) | Ollama | local models | none |
 | `runner` (profile `jobs`) | `.../runner-open` | the jobs, run with `docker compose run --rm runner ...` | none |
 | `dashboard`, `dashboard-signin` (profile `dashboard`) | `.../dashboard`, oauth2-proxy 7.7.1 | the dashboard, behind OIDC sign-in | 4002 |
+| `words` (profile `words`, 1.1.9) | `.../door` | ships the kept words of the teams that chose it into their own buckets ([below](#keeping-the-words)) | none |
 
 Exactly one door for apps runs (the developers' door can run beside it). Choose it, and the other profiles, with `COMPOSE_PROFILES` in `open/.env`
 (`standard,ollama` by default).
@@ -150,6 +151,7 @@ Every job is one `docker compose run --rm runner <job>`:
 | Admin record | `audit` | daily: what LiteLLM is set to, write-once in the evidence store (`evidence/audit/` in the bucket), chained day to day |
 | Eval gate | `gate --aliases candidates` (or `--base <ref>`) | when the settings change: evidence in the store, summaries with `--summaries` |
 | Retirement re-test | `retest plan --settings /srv/repo/<settings>` | when a model is retiring |
+| Kept words (1.1.9) | `words keep --spec /srv/generated/words/words.json --apply` | daily: each capture team's bucket made, objects older than its `capture.days` deleted |
 
 With a judge on the machine's processor, run the gate with `--max-connections 1` and short judge instructions
 ([EVALUATING](EVALUATING.md#a-judge-on-a-cpu)).
@@ -162,6 +164,47 @@ sudo systemctl daemon-reload && sudo systemctl enable --now onedoorai-jobs.timer
 ```
 
 Their lines go to the journal (`journalctl -u onedoorai-jobs`): alert on `"level": "100"` and on a failed unit.
+
+## Keeping the words
+
+By default the door keeps no words: the usage record has tokens and cost, never a question or an answer. A team may
+choose to keep its words (`capture:` in its team file, approved in the catalogue's `capture.approved_teams`), as on
+Google Cloud, AWS and Azure:
+
+```yaml
+capture: {days: 30, readers: ["user:lead@example.com"]}
+```
+
+Then on the VM:
+
+- The door writes one line per question and per answer of that team to `open/words/` (closed to every other user of the
+  VM), never to its console: the Docker log is readable by anyone in the docker group.
+- The `words` service moves them every 10 seconds into the team's own bucket `words-<team>` on SeaweedFS, written once.
+  Its S3 identity may only write to those buckets: it cannot read or list anything. (SeaweedFS's write permission
+  also allows a delete there, so the shipper could delete a team's words, never read them; it runs the door's own
+  image beside the door, which sees every word anyway.)
+- The daily job `words keep` deletes them after `capture.days`. A words bucket no longer in the settings is reported,
+  never deleted: delete it by hand once its words may go.
+- Each named reader gets an S3 identity that may read and list the buckets of the teams that name it, nothing else.
+
+To turn it on, after the settings change:
+
+```bash
+terraform -chdir=../clouds/vm apply -var settings_dir=$PWD/../settings/current   # writes generated/words/words.json
+sudo ./setup.sh                    # 1.1.9 upgrade: the words folder and the shipper's key (never overwrites)
+sudo ./words-access.sh             # the identities, the buckets; restarts seaweedfs
+# add words to COMPOSE_PROFILES in .env, then
+docker compose up -d
+```
+
+Run `words-access.sh` again after every change to a team's `capture:`. Each reader's keys are in
+`secrets/words-readers/<reader>.json`: hand that file to that reader only. A reader reads one day of their team's words
+with it:
+
+```bash
+docker compose run --rm -v "$PWD/secrets/words-readers/user-lead-example-com.json:/srv/key.json:ro" runner \
+  words read --key /srv/key.json --team support --day 2026-12-20
+```
 
 ## Models
 
@@ -205,7 +248,7 @@ only the time to a refusal and the classifier's load change.
   front of the door (4001) and the dashboard's sign-in (4002); never publish 4000.
 - **Secrets.** These live in `open/.env` (0600), `open/secrets/` (0700) and `open/keys/` (0700, user 65532). None is in
   the Compose file, the images or the generated files. Encrypt the disk and back these up.
-- **Signed images.** The door images are signed: `cosign verify ghcr.io/fluxorsoft/onedoorai/door:1.1.8
+- **Signed images.** The door images are signed (verify with cosign 3 or newer): `cosign verify ghcr.io/fluxorsoft/onedoorai/door:1.1.8
   --certificate-identity-regexp '^https://github.com/fluxorsoft/onedoorai/' --certificate-oidc-issuer
   https://token.actions.githubusercontent.com`.
 - **Usage records.** The door's database role may only insert usage records, and the dashboard's may only read them.

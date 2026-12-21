@@ -101,7 +101,7 @@ def to_store(store, admin, now=None):
 def main(argv=None):
     import argparse
     p = argparse.ArgumentParser(prog="onedoorai audit")
-    p.add_argument("--store", default=os.environ.get("AUDIT_STORE"), help="an evidence store adapter (s3, files)")
+    p.add_argument("--store", default=os.environ.get("AUDIT_STORE"), help="an evidence store adapter (s3, files, azure-blob)")
     p.add_argument("--bucket", default=os.environ.get("AUDIT_BUCKET"))
     a = p.parse_args(argv)
     master = os.environ.get("TF_VAR_master_key") or os.environ.get("LITELLM_MASTER_KEY")

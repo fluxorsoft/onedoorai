@@ -1,0 +1,19 @@
+# The Azure edition with people on the key desk and an agent by Entra ID (plan tests: a fresh install).
+schema: 3
+key_maker: litellm
+adapters:
+  model_provider: azure-openai
+  guardrail: rules
+  identity: oidc
+  cost_sink: postgres
+  evidence_store: azure-blob
+  key_store: azure-key-vault
+models:
+  gpt-4o-mini: {provider: azure-openai, locations: [swedencentral, northeurope], review_by: "2099-01-01", price: {input: 0.15, output: 0.6}}
+  gpt-4.1-nano: {provider: azure-openai, deployment: nano, api_version: "2025-01-01-preview", locations: [swedencentral], review_by: "2099-01-01"}
+residency:
+  eu: {locations: [swedencentral, northeurope]}
+limits: {max_monthly_usd: 100, max_key_days: 90}
+identity_issuers:
+  - {name: entra, kind: entra, issuer: "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/v2.0", door_audience: "00000000-0000-0000-0000-0000000000d0", keydesk_audience: "00000000-0000-0000-0000-0000000000d1", single_tenant: true}
+key_desk: {key_days: 7}

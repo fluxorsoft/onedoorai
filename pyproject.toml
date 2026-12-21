@@ -52,6 +52,7 @@ gemini = "onedoorai.adapters.model_provider.gemini:Gemini"
 ollama = "onedoorai.adapters.model_provider.ollama:Ollama"
 vllm = "onedoorai.adapters.model_provider.vllm:Vllm"
 bedrock = "onedoorai.adapters.model_provider.bedrock:Bedrock"
+azure-openai = "onedoorai.adapters.model_provider.azure_openai:AzureOpenAI"
 
 [project.entry-points."onedoorai.guardrail"]
 model-armor = "onedoorai.adapters.guardrail.model_armor:ModelArmor"
@@ -59,6 +60,7 @@ rules = "onedoorai.adapters.guardrail.rules:Rules"
 presidio = "onedoorai.adapters.guardrail.presidio:Presidio"
 classifier = "onedoorai.adapters.guardrail.classifier:Classifier"
 bedrock-guardrails = "onedoorai.adapters.guardrail.bedrock_guardrails:BedrockGuardrails"
+azure-content-safety = "onedoorai.adapters.guardrail.azure_content_safety:AzureContentSafety"
 
 [project.entry-points."onedoorai.identity"]
 google = "onedoorai.adapters.identity.google:GoogleIdentity"
@@ -72,11 +74,13 @@ postgres = "onedoorai.adapters.cost_sink.postgres:Postgres"
 gcs = "onedoorai.adapters.evidence_store.gcs:CloudStorage"
 files = "onedoorai.adapters.evidence_store.files:Files"
 s3 = "onedoorai.adapters.evidence_store.s3:S3"
+azure-blob = "onedoorai.adapters.evidence_store.azure_blob:AzureBlob"
 
 [project.entry-points."onedoorai.key_store"]
 secret-manager = "onedoorai.adapters.key_store.secret_manager:SecretManager"
 files = "onedoorai.adapters.key_store.files:Files"
 aws-secrets-manager = "onedoorai.adapters.key_store.aws_secrets_manager:AwsSecretsManager"
+azure-key-vault = "onedoorai.adapters.key_store.azure_key_vault:AzureKeyVault"
 
 [project.scripts]
 onedoorai = "onedoorai.cli:main"

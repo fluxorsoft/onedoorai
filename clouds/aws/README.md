@@ -1,7 +1,7 @@
 # The AWS edition
 
-OneDoorAI on AWS: the same door, rules, keys, usage records and eval gate as the Google Cloud and open editions, built
-on AWS's own services. One region, two availability zones, private subnets only; a second region with failover when
+OneDoorAI on AWS: the same door, rules, keys, usage records and eval gate as the Google Cloud, Azure and open editions,
+built on AWS's own services. One region, two availability zones, private subnets only; a second region with failover when
 `second_region` is set.
 
 | Piece | On AWS |
@@ -188,7 +188,8 @@ Tear it down the same day after a test. The records' buckets stay until their Ob
 1. Once per account: `clouds/aws/scripts/bootstrap.sh` (the state bucket, the image repositories).
 2. Settings: a folder like `settings/aws-example` (teams with `cloud: aws`, Bedrock models, the AWS adapters).
 3. `clouds/aws/scripts/deploy.sh all`: verifies LiteLLM's image signature (cosign, BerriAI's release workflow; it
-   refuses to build otherwise; `COSIGN` names another command, such as a container, where cosign is not installed),
+   refuses to build otherwise; cosign 3 or newer, as 2.x cannot read the new signature format; `COSIGN` names another
+   command, such as a container, where cosign is not installed),
    builds and pushes the door and runner images, applies `clouds/aws/platform`,
    runs LiteLLM's migration, makes the usage database (`MODE=dbinit`), applies the settings and keys (`MODE=apply`),
    then rolls the door. Or run the `deploy-aws` workflow, which does the same with the deploy role.
@@ -206,7 +207,9 @@ OIDC provider (Entra ID, Okta, Google, Cognito, ...).
 1. At the provider, make an OIDC client with the callback `https://dashboard.<domain>/oauth2/callback` and the scopes
    `openid email profile`.
 2. In `platform.tfvars`: `dashboard = { oidc_issuer = "https://...", client_id = "...", email_domains = ["example.com"] }`
-   (optional: `cpu`, `memory`, `days`).
+   (optional: `cpu`, `memory`, `days`; `allowed_group` lets only that group's members in, when the provider puts group
+   IDs in a `groups` claim; `email_claim` names the claim checked against `email_domains`, default `email`: with Entra
+   ID use `preferred_username`, since users without a mailbox have no `email` claim).
 3. Deploy with `DASHBOARD=on DASHBOARD_CLIENT_SECRET=...`: the images step builds the dashboard (settings and Git
    history baked in) and copies oauth2-proxy (the pinned digest of `local/compose.yaml`) into ECR; after the apply,
    `deploy.sh` puts the client secret into Secrets Manager itself, so it is never in a plan or the state. From GitHub:

@@ -1,7 +1,8 @@
 # Step 2: what LiteLLM serves. Models, teams, failover and keys, from the settings files, through the admin service.
 # Runs in the runner (a Cloud Run job inside the VPC on Google Cloud, an ECS task on AWS); see gateways/litellm/runner/.
-# cloud (gcp, the default, or aws) says which edition's rows it makes: vertex and vllm rows on Google Cloud; bedrock and
-# vllm rows on AWS. On AWS the runner replaces the gcs backend with s3 (run.sh, STATE_BACKEND=s3).
+# cloud (gcp, the default, aws or azure) says which edition's rows it makes: vertex and vllm rows on Google Cloud; bedrock
+# and vllm rows on AWS; azure-openai and vllm rows on Azure. On AWS the runner replaces the gcs backend with s3, on Azure
+# with azurerm (run.sh, STATE_BACKEND).
 terraform {
   required_version = ">= 1.11"
   required_providers {
@@ -20,10 +21,21 @@ variable "settings_dir" {
 variable "cloud" {
   type        = string
   default     = "gcp"
-  description = "the edition this runs for: gcp (Vertex AI rows, Google Cloud teams) or aws (Bedrock rows, AWS teams)"
+  description = "the edition this runs for: gcp (Vertex AI rows, Google Cloud teams), aws (Bedrock rows, AWS teams) or azure (Azure OpenAI rows, Azure teams)"
   validation {
-    condition     = contains(["gcp", "aws"], var.cloud)
-    error_message = "cloud is gcp or aws"
+    condition     = contains(["gcp", "aws", "azure"], var.cloud)
+    error_message = "cloud is gcp, aws or azure"
+  }
+}
+
+# the Azure edition: the Azure OpenAI resource serving each region, {region: "https://<resource>.openai.azure.com"}
+# (the Azure platform module's azure_openai_endpoints). A row in a region not listed is refused.
+variable "azure_openai_endpoints" {
+  type    = map(string)
+  default = {}
+  validation {
+    condition     = alltrue([for r, u in var.azure_openai_endpoints : can(regex("^https://[a-z0-9][a-z0-9.-]*[a-z0-9]/?$", u))])
+    error_message = "an Azure OpenAI endpoint is https://<resource>.openai.azure.com"
   }
 }
 
@@ -83,8 +95,16 @@ locals {
   # network's ranges (as integers: no cidrcontains in Terraform); a name is private under .internal or a listed suffix.
   vllm    = module.settings.vllm_models
   bedrock = module.settings.bedrock_models
+  azure   = module.settings.azure_openai_models
   # the providers this edition's rows are made for
-  providers = { gcp = ["vertex", "vllm"], aws = ["bedrock", "vllm"] }[var.cloud]
+  providers = { gcp = ["vertex", "vllm"], aws = ["bedrock", "vllm"], azure = ["azure-openai", "vllm"] }[var.cloud]
+  # the providers that need no Google project or location in their rows
+  not_vertex = ["vllm", "bedrock", "azure-openai"]
+  # the catalogue's price of a Bedrock or Azure OpenAI row's model (null: LiteLLM's own price list)
+  priced = { for k, d in module.settings.deployments : k => (
+    d.provider == "bedrock" ? (local.bedrock[d.model].input == null ? null : local.bedrock[d.model])
+    : d.provider == "azure-openai" ? (local.azure[d.model].input == null ? null : local.azure[d.model]) : null
+  ) }
   endpoints = { for e in var.own_model_endpoints : trimsuffix(e.url, "/") => e }
   ranges = [for r in concat(["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"], var.vpc_ranges) : {
     base = sum([for i, o in split(".", cidrhost(r, 0)) : tonumber(o) * pow(256, 3 - i)])
@@ -105,29 +125,35 @@ locals {
 resource "litellm_model" "this" {
   for_each            = module.settings.deployments
   model_name          = each.value.name
-  custom_llm_provider = lookup({ vllm = "hosted_vllm", bedrock = "bedrock" }, each.value.provider, "vertex_ai")
-  # a Bedrock row (the AWS edition): bedrock/converse/<model id or profile>, in the row's region, with the door's task role
-  base_model      = each.value.provider == "vllm" ? local.vllm[each.value.model].served : each.value.provider == "bedrock" ? "converse/${each.value.model}" : each.value.model
-  vertex_project  = contains(["vllm", "bedrock"], each.value.provider) ? null : each.value.project
-  vertex_location = contains(["vllm", "bedrock"], each.value.provider) ? null : each.value.location
+  custom_llm_provider = lookup({ vllm = "hosted_vllm", bedrock = "bedrock", azure-openai = "azure" }, each.value.provider, "vertex_ai")
+  # a Bedrock row (the AWS edition): bedrock/converse/<model id or profile>, in the row's region, with the door's task role.
+  # An Azure OpenAI row (the Azure edition): azure/<deployment> at the region's resource, with the door's managed identity
+  base_model = (each.value.provider == "vllm" ? local.vllm[each.value.model].served : each.value.provider == "bedrock" ? "converse/${each.value.model}"
+  : each.value.provider == "azure-openai" ? local.azure[each.value.model].deployment : each.value.model)
+  # Azure: the price list's name for the model (azure/<model>), apart from the deployment's name the call is routed to
+  pricing_base_model = each.value.provider == "azure-openai" ? "azure/${each.value.model}" : null
+  api_version        = each.value.provider == "azure-openai" ? local.azure[each.value.model].api_version : null
+  vertex_project     = contains(local.not_vertex, each.value.provider) ? null : each.value.project
+  vertex_location    = contains(local.not_vertex, each.value.provider) ? null : each.value.location
   # the provider's own field: it reads the region back here, so a region in additional_litellm_params would differ on
   # every plan (live test 1: the drift check failed right after an apply)
   aws_region_name = each.value.provider == "bedrock" ? each.value.location : null
-  model_api_base  = each.value.provider == "vllm" ? "${local.vllm[each.value.model].endpoint}/v1" : null
-  mode            = "chat"
+  model_api_base = (each.value.provider == "vllm" ? "${local.vllm[each.value.model].endpoint}/v1"
+  : each.value.provider == "azure-openai" ? trimsuffix(try(var.azure_openai_endpoints[each.value.location], ""), "/") : null)
+  mode = "chat"
   # a vllm row (1.1.6, D6): its price per token, its key by reference (os.environ/, never the value), and its model_info
   # (licence, location, cost_basis), which the admin step moves out of litellm_params (onedoorai.admin)
-  additional_litellm_params = each.value.provider == "bedrock" ? merge({
+  additional_litellm_params = contains(["bedrock", "azure-openai"], each.value.provider) ? merge({
     order          = tostring(each.value.order)
     timeout        = tostring(each.value.timeout)
     stream_timeout = tostring(each.value.timeout)
     # the row's region and price, for the usage record and evaluators (moved into model_info by onedoorai.admin); not
     # base_model, which the provider keeps in model_info itself and reads back (a second one differed on every plan)
     onedoorai_model_info = jsonencode(merge({ location = each.value.location },
-    local.bedrock[each.value.model].input == null ? {} : { input_cost_per_token = local.bedrock[each.value.model].input, output_cost_per_token = local.bedrock[each.value.model].output }))
-    }, local.bedrock[each.value.model].input == null ? {} : {
-    input_cost_per_token  = format("%.12g", local.bedrock[each.value.model].input)
-    output_cost_per_token = format("%.12g", local.bedrock[each.value.model].output)
+    local.priced[each.key] == null ? {} : { input_cost_per_token = local.priced[each.key].input, output_cost_per_token = local.priced[each.key].output }))
+    }, local.priced[each.key] == null ? {} : {
+    input_cost_per_token  = format("%.12g", local.priced[each.key].input)
+    output_cost_per_token = format("%.12g", local.priced[each.key].output)
     }) : each.value.provider != "vllm" ? {
     order          = tostring(each.value.order)
     timeout        = tostring(each.value.timeout)
@@ -150,7 +176,11 @@ resource "litellm_model" "this" {
     # 1.1.6 (D6): vllm rows too, at a private endpoint the platform lists (own_model_endpoints)
     precondition {
       condition     = contains(local.providers, try(each.value.provider, "vertex"))
-      error_message = var.cloud == "aws" ? "${each.value.name}: model '${each.value.model}' has provider '${try(each.value.provider, "vertex")}'; the AWS edition serves bedrock and vllm models" : "${each.value.name}: model '${each.value.model}' has provider '${try(each.value.provider, "vertex")}'; the Google Cloud edition serves vertex models (the open edition's are written by clouds/vm)"
+      error_message = var.cloud == "aws" ? "${each.value.name}: model '${each.value.model}' has provider '${try(each.value.provider, "vertex")}'; the AWS edition serves bedrock and vllm models" : var.cloud == "azure" ? "${each.value.name}: model '${each.value.model}' has provider '${try(each.value.provider, "vertex")}'; the Azure edition serves azure-openai and vllm models" : "${each.value.name}: model '${each.value.model}' has provider '${try(each.value.provider, "vertex")}'; the Google Cloud edition serves vertex models (the open edition's are written by clouds/vm)"
+    }
+    precondition {
+      condition     = each.value.provider != "azure-openai" || contains(keys(var.azure_openai_endpoints), each.value.location)
+      error_message = "${each.value.name}: model '${each.value.model}' is served in '${each.value.location}', where the platform has no Azure OpenAI resource (azure_openai_endpoints)"
     }
     precondition {
       condition     = each.value.provider != "vllm" || contains(keys(local.endpoints), try(local.vllm[each.value.model].endpoint, ""))

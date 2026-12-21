@@ -11,7 +11,8 @@ Checks, all required:
   the Google edition does from Secret Manager);
 - `aud` contains the issuer's audience for the side asking: `door_audience` for the door, `keydesk_audience` for the key
   desk, so a token minted for one is refused by the other;
-- `exp` and `iat` present, `exp - iat` at most one hour (plus the leeway), `exp` and `nbf` within the leeway (60 s);
+- `exp` and `iat` present, `exp - iat` at most one hour (plus the leeway; 90 minutes for an issuer with kind: entra,
+  whose access tokens last 60 to 90 minutes by default), `exp` and `nbf` within the leeway (60 s);
 - `sub` present.
 
 An unknown key id makes one refetch of the issuer's keys; another within a minute does not (a stream of forged key ids
@@ -26,6 +27,7 @@ import urllib.request
 from ...core.adapters import IdentityUnavailable, Principal, SettingsError, Unauthenticated
 
 MAX_LIFETIME = 3600
+ENTRA_MAX_LIFETIME = 5400  # Entra ID's default access tokens live 60 to 90 minutes
 DEFAULT_ALGORITHMS = ("RS256", "ES256")
 ALLOWED_ALGORITHMS = {"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"}
 KINDS = ("generic", "entra")
@@ -172,8 +174,9 @@ class OidcIdentity:
             raise
         except Exception as e:
             raise Unauthenticated(f"the token is not valid ({type(e).__name__})") from None
-        if float(claims["exp"]) - float(claims["iat"]) > MAX_LIFETIME + s["leeway"]:
-            raise Unauthenticated("the token lives longer than one hour")
+        longest = ENTRA_MAX_LIFETIME if s["kind"] == "entra" else MAX_LIFETIME
+        if float(claims["exp"]) - float(claims["iat"]) > longest + s["leeway"]:
+            raise Unauthenticated(f"the token lives longer than {longest // 60} minutes")
         if float(claims["iat"]) > self.now() + s["leeway"]:
             raise Unauthenticated("the token was issued in the future")
         if not str(claims.get("sub") or ""):

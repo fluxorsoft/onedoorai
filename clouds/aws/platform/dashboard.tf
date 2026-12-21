@@ -17,9 +17,11 @@
 
 variable "dashboard" {
   type = object({
-    oidc_issuer   = string       # the identity provider, e.g. https://login.microsoftonline.com/<tenant>/v2.0
-    client_id     = string       # the OIDC client made for the dashboard at that provider
-    email_domains = list(string) # who may sign in, by e-mail domain (narrow it further at the provider)
+    oidc_issuer   = string                    # the identity provider, e.g. https://login.microsoftonline.com/<tenant>/v2.0
+    client_id     = string                    # the OIDC client made for the dashboard at that provider
+    email_domains = list(string)              # who may sign in, by e-mail domain (narrow it further at the provider)
+    email_claim   = optional(string, "email") # the claim checked against email_domains; Entra ID: preferred_username
+    allowed_group = optional(string)          # only members of this group get in (the provider must put group IDs in a groups claim)
     cpu           = optional(number, 512)
     memory        = optional(number, 2048)
     days          = optional(number, 90) # how far back usage records are read
@@ -223,6 +225,10 @@ resource "aws_ecs_task_definition" "signin" {
       { name = "OAUTH2_PROXY_COOKIE_SECURE", value = "true" },
       { name = "OAUTH2_PROXY_REVERSE_PROXY", value = "true" },
       { name = "OAUTH2_PROXY_SKIP_PROVIDER_BUTTON", value = "true" },
+      { name = "OAUTH2_PROXY_OIDC_EMAIL_CLAIM", value = var.dashboard.email_claim },
+      ], try(var.dashboard.allowed_group, null) == null ? [] : [
+      { name = "OAUTH2_PROXY_ALLOWED_GROUPS", value = var.dashboard.allowed_group },
+      { name = "OAUTH2_PROXY_OIDC_GROUPS_CLAIM", value = "groups" },
     ])
     secrets = [
       { name = "OAUTH2_PROXY_CLIENT_SECRET", valueFrom = aws_secretsmanager_secret.dashboard["dashboard-client-secret"].arn },

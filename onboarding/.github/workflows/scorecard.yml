@@ -35,12 +35,12 @@ jobs:
       pull-requests: write
       issues: write
       id-token: write
-    uses: fluxorsoft/onedoorai/.github/workflows/gate.yml@v1.1.8
+    uses: fluxorsoft/onedoorai/.github/workflows/gate.yml@v1.1.9
     with:
-      version: v1.1.8
+      version: v1.1.9
       # the trigger in the evidence and the .eval log: scheduled on Mondays, manual_revalidation when started by hand
       aliases: ${{ github.event_name == 'schedule' && 'all#scheduled' || 'all#manual_revalidation' }}
       tasks: onedoorai/scorecard
-      cloud: ${{ vars.ONEDOORAI_CLOUD || 'gcp' }} # aws: the AWS edition (repository variable ONEDOORAI_CLOUD)
+      cloud: ${{ vars.ONEDOORAI_CLOUD || 'gcp' }} # aws or azure: that edition (repository variable ONEDOORAI_CLOUD)
       pull_request: false
     secrets: inherit

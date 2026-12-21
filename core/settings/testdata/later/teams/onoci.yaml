@@ -1,6 +1,6 @@
 owner: a@example.com
-project: some-subscription
-cloud: azure
+project: some-tenancy
+cloud: oci
 residency: eu
 models: {chat: {model: good, locations: [eu]}}
 budget_monthly_usd: 10

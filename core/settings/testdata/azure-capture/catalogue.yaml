@@ -1,0 +1,17 @@
+# The Azure edition: Azure OpenAI deployments in Sweden Central (and North Europe as a second place); the Azure adapters chosen.
+schema: 3
+key_maker: litellm
+adapters:
+  model_provider: azure-openai
+  guardrail: rules
+  identity: oidc
+  cost_sink: postgres
+  evidence_store: azure-blob
+  key_store: azure-key-vault
+models:
+  gpt-4o-mini: {provider: azure-openai, locations: [swedencentral, northeurope], review_by: "2099-01-01", price: {input: 0.15, output: 0.6}}
+  gpt-4.1-nano: {provider: azure-openai, deployment: nano, api_version: "2025-01-01-preview", locations: [swedencentral], review_by: "2099-01-01"}
+residency:
+  eu: {locations: [swedencentral, northeurope]}
+limits: {max_monthly_usd: 100, max_key_days: 90}
+capture: {approved_teams: [support], max_days: 90}

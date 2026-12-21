@@ -53,11 +53,11 @@ jobs:
       - name: Python and shell are well formed
         run: |
           python3 -m compileall -q src gateways apps
-          bash -n scripts/*.sh clouds/gcp/scripts/*.sh && sh -n gateways/litellm/runner/run.sh
+          bash -n scripts/*.sh clouds/gcp/scripts/*.sh clouds/aws/scripts/*.sh clouds/azure/scripts/*.sh && python3 -m py_compile clouds/azure/scripts/job.py && sh -n gateways/litellm/runner/run.sh
       - name: Terraform is formatted and valid
         run: |
           terraform fmt -check -recursive core clouds gateways
-          for d in core/settings clouds/gcp/team clouds/gcp/platform gateways/litellm/config clouds/gcp/apps clouds/vm clouds/vm/files clouds/aws/team clouds/aws/platform; do
+          for d in core/settings clouds/gcp/team clouds/gcp/platform gateways/litellm/config clouds/gcp/apps clouds/vm clouds/vm/files clouds/aws/team clouds/aws/platform clouds/azure/team clouds/azure/platform; do
             terraform -chdir=$d init -backend=false -input=false > /dev/null
             terraform -chdir=$d validate -no-color
           done
@@ -69,6 +69,8 @@ jobs:
         run: terraform -chdir=gateways/litellm/config test -no-color
       - name: The AWS edition's platform with every switch off and on (pretend providers)
         run: terraform -chdir=clouds/aws/platform test -no-color
+      - name: The Azure edition's platform with every switch off and on (pretend providers)
+        run: terraform -chdir=clouds/azure/platform test -no-color
       - name: The open edition's files from the settings (clouds/vm), with and without a pretend local provider
         run: |
           terraform -chdir=clouds/vm/files test -no-color
@@ -87,7 +89,7 @@ jobs:
       - name: What this version cannot serve is refused, with its reason
         run: |
           ! terraform -chdir=core/settings plan -input=false -no-color -var dir=./testdata/later > later.txt 2>&1
-          for w in "schema 4" "cloud 'azure'" "provider 'azure-openai'"; do grep -q "$w" later.txt || { cat later.txt; exit 1; }; done
+          for w in "schema 4" "cloud 'oci'" "provider 'oci-genai'"; do grep -q "$w" later.txt || { cat later.txt; exit 1; }; done
 
   # the image as it ships, with the real LiteLLM, pretend models and a pretend Model Armor
   gateway:

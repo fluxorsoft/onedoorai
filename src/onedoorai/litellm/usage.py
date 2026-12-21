@@ -145,8 +145,9 @@ ERROR_NAMES = {400: "BadRequestError", 401: "AuthenticationError", 403: "Permiss
                502: "APIConnectionError", 503: "ServiceUnavailableError", 504: "Timeout"}
 # A refusal names the guardrail and what matched, at the end of its message: "... (modelarmor: sdp, pi_and_jailbreak)"
 # (the open edition's layers since 1.1.5: "(presidio: CREDIT_CARD)", "(rules: card_number)", "(classifier: prompt_injection)";
-# the AWS edition's "(bedrock-guardrails: content.violence, pii.email)"). Every built-in guardrail adapter is named here.
-NAMED = re.compile(r"\((modelarmor|model-armor|rules|presidio|classifier|bedrock-guardrails): ([A-Za-z0-9_., -]+)\)")
+# the AWS edition's "(bedrock-guardrails: content.violence, pii.email)"; the Azure edition's
+# "(azure-content-safety: prompt_attack, pii.email)"). Every built-in guardrail adapter is named here.
+NAMED = re.compile(r"\((modelarmor|model-armor|rules|presidio|classifier|bedrock-guardrails|azure-content-safety): ([A-Za-z0-9_., -]+)\)")
 UNAVAILABLE = "guardrail_unavailable"  # the guardrail could not be asked (503): no filter matched
 
 
