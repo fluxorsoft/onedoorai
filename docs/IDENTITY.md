@@ -118,8 +118,11 @@ scheduled GitHub Actions workflow instead: `python -m onedoorai jwks` with `JWKS
 | Okta | a **custom authorisation server**: access tokens from the org authorisation server cannot be validated by anyone but Okta | the client id |
 | Auth0 | an API whose identifier is `door_audience`, and `audience` on every token request: without it Auth0 issues an opaque token | `<client id>@clients` |
 
-Keycloak is the provider OneDoorAI tests live. Entra ID, Okta and Auth0 are **Community**: documented and unit-tested
-against the provider's published behaviour, with no live guarantee.
+Keycloak (since 1.1.6) and **Microsoft Entra ID** (since 1.1.9, on Azure: agents by client credentials, people at the
+key desk and the dashboard, multi-factor sign-in included) are tested live. Okta and Auth0 are **Community**: documented
+and unit-tested against the provider's published behaviour, with no live guarantee. With Entra ID a person's token
+carries `oid` (what `kind: entra` matches on) only when the `profile` scope is asked for; `onedoorai login` asks for
+`openid email profile`.
 
 ## People on the key desk (any edition)
 

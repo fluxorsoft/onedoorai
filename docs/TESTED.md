@@ -119,6 +119,29 @@ switches on:
 Not tested live in 1.1.6: Entra ID, Okta and Auth0 (Community); the 3-hour "no keys published" alert (in place, not
 waited out); the `gemini` adapter's own check (Google answered 503 for its models all morning; one call to gemini-3.1-flash-lite through the proxy answered 200; its code is unchanged since 1.1.5, which it passed).
 
+**1.1.9, the Azure edition, live** on 20 and 21 December 2026, in Sweden Central with North Europe as the second region
+(and, in a second install, as the edge's region), deployed from this laptop and from GitHub (OIDC, no stored secrets):
+
+| | Measured |
+|---|---|
+| Adapters | `azure-openai`, `azure-content-safety`, `azure-key-vault`, `azure-blob` (write-once: a second write refused), `postgres` (the reader cannot write, the writer cannot delete) and `oidc` against Entra ID, all passed live |
+| Apps' door | team keys read by their own app only; a team refused another team's model (403); an injection and a card number refused (rules), harmful content refused (Content Safety) |
+| Eval gate | a candidate qualified, evidence stored write-once; the guardrail scorecard: every attack stopped, no false refusal; from GitHub as well |
+| Region failover | the door's address moved to the second region in about 70 s (calls lost for about 108 s, one call every 2 s); fail-back lost no call |
+| Database copy | failover and fail-back under load: no call lost, every record back in region 1 (2 min 42 s for the fail-back) |
+| Upgrade lane | a good image: region 2 first, then region 1, no call lost (292 of 292); a broken image stopped at the first region, the door unchanged |
+| Budgets | a team over its budget refused (422) and the alert sent |
+| Agents (Entra ID) | an agent's token answered; unknown issuer, unlisted app, wrong audience and a person's token refused; the stop switch refused the agent in 0.3 s and let it back |
+| Key desk | a member got their own key, an outsider refused, an agent's token refused, a second member's key their own |
+| Dashboard | sign-in at Entra ID (multi-factor) through the proxy; all pages, the catalogue, the evidence and the usage read; a person outside the allowed group refused; a forged identity header from inside the network refused |
+| Edge in another region | the edge (sign-in, key desk, issuers' keys, price check) in North Europe, the core in Sweden Central, peered: every check above passed across it |
+
+Found by the live test and fixed before the release (each with a test): Entra tokens live 60 to 90 minutes (issuers of
+kind `entra` now allow 90); people without a mailbox have no email claim (`email_claim`); the dashboard's proxy sent the
+wrong host and trusted the wrong address; the edge's subnet blocked its own load balancer's probe; with `edge_region` the
+edge could not resolve the dashboard; a fresh install with the key desk could not plan; a failed custom-domain delete
+stopped a teardown; the vaults' firewall after a GitHub apply.
+
 **Not tested live**: the GPU profile. The `door-gpu` image is built and published, not tested live on a GPU; the
 classifiers' speed on a T4 was measured separately ([GUARDRAIL-FINDINGS](GUARDRAIL-FINDINGS.md#on-a-gpu)).
 

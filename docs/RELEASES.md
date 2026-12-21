@@ -31,6 +31,10 @@ Also in 1.1.9, for every edition:
   `preferred_username`: users without a mailbox have no `email` claim). The AWS edition gains `allowed_group`.
 - **The open edition keeps words** (`capture:`) as the clouds do: a SeaweedFS bucket per team, readable by its named
   readers only, deleted after `capture.days`.
+- **Entra ID proven live.** The `oidc` adapter passed live against Entra ID on Azure: agents by client credentials, the
+  key desk, the stop switch, and the dashboard's sign-in with multi-factor; Entra ID is no longer Community.
+- **Onboarding on Azure**: the template's `deploy.yml` calls `deploy-azure` when `ONEDOORAI_CLOUD` is `azure`, with an
+  Azure example in `onboarding/examples/azure`.
 
 ## New in 1.1.8: the AWS edition
 
