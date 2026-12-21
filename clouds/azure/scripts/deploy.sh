@@ -240,7 +240,7 @@ destroy() {
   # well: with data_perimeter the vaults take no traffic from outside the network, so Terraform could not read them to
   # refresh (ForbiddenByConnection, live test 2026-12-21); each vault's deletion removes its secrets.
   local domains
-  domains=$($TF state list 2>/dev/null | grep -E '^azurerm_(container_app_(custom_domain|environment_certificate)|key_vault_secret)\.' || true)
+  domains=$($TF state list 2>/dev/null | grep -E '^(module\.[^ ]+\.)?azurerm_(container_app_(custom_domain|environment_certificate)|key_vault_secret)\.' || true)
   # shellcheck disable=SC2086
   [ -z "$domains" ] || $TF state rm $domains >/dev/null
   # shellcheck disable=SC2046
