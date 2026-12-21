@@ -443,3 +443,22 @@ run "the_gate_workflow_reads_the_evidence" {
     error_message = "the deploy identity reads the evidence (gate.sh list and cp), nothing more"
   }
 }
+
+run "own_keys_granted_on_their_own_before_use" {
+  command = apply
+  variables {
+    cmk_keys = { swedencentral = "https://onedoorai-cmk-a.vault.azure.net/keys/onedoorai-data" }
+  }
+  assert {
+    condition     = length(azurerm_role_assignment.cmk) == 1 && azurerm_role_assignment.cmk["swedencentral"].role_definition_name == "Key Vault Crypto Service Encryption User" && endswith(azurerm_role_assignment.cmk["swedencentral"].scope, "/vaults/onedoorai-cmk-a")
+    error_message = "the data identity is granted the key's vault on its own (A45)"
+  }
+  assert {
+    condition     = length(time_sleep.cmk_rights) == 1 && azurerm_postgresql_flexible_server.this.customer_managed_key[0].key_vault_key_id == "https://onedoorai-cmk-a.vault.azure.net/keys/onedoorai-data"
+    error_message = "the database uses the key after the grant has had time to reach Key Vault"
+  }
+  assert {
+    condition     = length([for k, g in azurerm_role_assignment.this : k if strcontains(k, "Crypto")]) == 0
+    error_message = "the key grant is not in the shared set, which waits on resources made later"
+  }
+}

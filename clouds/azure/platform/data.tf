@@ -86,7 +86,7 @@ resource "azurerm_postgresql_flexible_server" "this" {
     }
     ignore_changes = [zone, high_availability[0].standby_availability_zone] # Azure may swap them after a failover
   }
-  depends_on = [azurerm_private_dns_zone_virtual_network_link.this]
+  depends_on = [azurerm_private_dns_zone_virtual_network_link.this, time_sleep.cmk_rights]
 }
 
 resource "azurerm_postgresql_flexible_server_database" "this" {

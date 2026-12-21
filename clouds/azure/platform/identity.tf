@@ -35,8 +35,6 @@ locals {
     local.second_on ? [{ who = "watcher", role = "Contributor", at = "door-zone", scope = azurerm_private_dns_zone.this["door"].id }] : [],
     # the price check reads the Azure OpenAI resources' cost, in their resource group
     var.price_check ? [{ who = "runner", role = "Cost Management Reader", at = "region1", scope = data.azurerm_resource_group.region1.id }] : [],
-    # your own keys: the database and the storage accounts use them through the data identity
-    [for r, k in var.cmk_keys : { who = "data", role = "Key Vault Crypto Service Encryption User", at = "cmk-${r}", scope = local.cmk_vault_ids[r] }],
   )
   cmk_vault_ids = { for r, k in var.cmk_keys : r => "/subscriptions/${var.subscription_id}/resourceGroups/${var.resource_groups.shared}/providers/Microsoft.KeyVault/vaults/${split(".", trimprefix(k, "https://"))[0]}" }
 }
@@ -55,6 +53,23 @@ resource "azurerm_role_assignment" "this" {
   role_definition_name = each.value.role
   principal_id         = azurerm_user_assigned_identity.this[each.value.who].principal_id
   principal_type       = "ServicePrincipal"
+}
+
+# your own keys: the database and the storage accounts use them through the data identity. Granted on their own, before
+# the resources that are encrypted with them are made (live test 2026-12-21: the database and the storage accounts were
+# refused the key when they were made before the grant, A45)
+resource "azurerm_role_assignment" "cmk" {
+  for_each             = var.cmk_keys
+  scope                = local.cmk_vault_ids[each.key]
+  role_definition_name = "Key Vault Crypto Service Encryption User"
+  principal_id         = azurerm_user_assigned_identity.this["data"].principal_id
+  principal_type       = "ServicePrincipal"
+}
+
+resource "time_sleep" "cmk_rights" {
+  count           = length(var.cmk_keys) > 0 ? 1 : 0
+  create_duration = "60s"
+  depends_on      = [azurerm_role_assignment.cmk]
 }
 
 # a role takes a minute to reach the services: the apps start after it

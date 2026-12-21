@@ -227,7 +227,7 @@ resource "azurerm_postgresql_flexible_server" "replica" {
     # promoted by db_failover.sh: it is then a server of its own, which Terraform leaves as it is
     ignore_changes = [create_mode, source_server_id, zone]
   }
-  depends_on = [azurerm_private_dns_zone_virtual_network_link.this]
+  depends_on = [azurerm_private_dns_zone_virtual_network_link.this, time_sleep.cmk_rights]
 }
 
 # ---- Redis ------------------------------------------------------------------------------------------------------------------

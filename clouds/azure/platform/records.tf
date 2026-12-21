@@ -53,6 +53,7 @@ resource "azurerm_storage_account" "records" {
       user_assigned_identity_id = azurerm_user_assigned_identity.this["data"].id
     }
   }
+  depends_on = [time_sleep.cmk_rights]
 }
 
 resource "azurerm_storage_container" "records" {
