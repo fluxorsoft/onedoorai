@@ -167,11 +167,14 @@ ready() {
 # the OIDC client's secret, straight into the platform's vault (after the apply has made its placeholder)
 client_secret() {
   [ -n "${DASHBOARD_CLIENT_SECRET:-}" ] || return 0
-  local f
+  local f w
   f=$(mktemp)
   printf '%s' "$DASHBOARD_CLIENT_SECRET" > "$f"
-  az keyvault secret set --vault-name "$(out platform_vault)" -n dashboard-client-secret --file "$f" --encoding utf-8 \
-    --subscription "$SUB" >/dev/null
+  # a file, not --value, so the secret is never on a command line; az on Windows needs the file's Windows path
+  w=$f
+  command -v cygpath >/dev/null 2>&1 && w=$(cygpath -w "$f")
+  az keyvault secret set --vault-name "$(out platform_vault)" -n dashboard-client-secret --file "$w" --encoding utf-8 \
+    --subscription "$SUB" >/dev/null || { rm -f "$f"; return 1; }
   rm -f "$f"
   restart "$(rg1)" "$NAME-signin"
   say "\"step\": \"dashboard client secret\""
