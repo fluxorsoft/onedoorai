@@ -347,7 +347,7 @@ run "a_second_region_with_its_watcher" {
     error_message = "region 2's door counts its limits in its own Redis"
   }
   assert {
-    condition     = length(azurerm_private_dns_cname_record.db) == 1
+    condition     = azurerm_private_dns_cname_record.db.name == "db"
     error_message = "every app reaches the database as db.<domain>"
   }
 }
@@ -460,5 +460,13 @@ run "own_keys_granted_on_their_own_before_use" {
   assert {
     condition     = length([for k, g in azurerm_role_assignment.this : k if strcontains(k, "Crypto")]) == 0
     error_message = "the key grant is not in the shared set, which waits on resources made later"
+  }
+}
+
+run "one_region_reaches_the_database_by_its_name_too" {
+  command = apply
+  assert {
+    condition     = azurerm_private_dns_cname_record.db.name == "db" && azurerm_private_dns_cname_record.db.private_dns_zone_id == azurerm_private_dns_zone.this["door"].id
+    error_message = "db.<domain> is made with one region too, so the secrets keep one address when a second region comes or goes (A46)"
   }
 }

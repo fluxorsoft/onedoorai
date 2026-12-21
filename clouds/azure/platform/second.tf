@@ -181,9 +181,10 @@ resource "azurerm_subnet_network_security_group_association" "second" {
 }
 
 # ---- the database's name, and its copy -------------------------------------------------------------------------------------
-# with two regions every app reaches the database as db.<domain>: db_failover.sh points it at the copy
+# every app reaches the database as db.<domain>, with one region or two: db_failover.sh points it at the copy. Always made,
+# so the address in the database secrets stays the same when a second region is added or taken away (live test 2026-12-21:
+# taking the second region away left the secrets on a name that no longer existed, A46)
 resource "azurerm_private_dns_cname_record" "db" {
-  count               = local.second_on ? 1 : 0
   name                = "db"
   private_dns_zone_id = azurerm_private_dns_zone.this["door"].id
   ttl                 = 60
@@ -192,6 +193,11 @@ resource "azurerm_private_dns_cname_record" "db" {
   lifecycle {
     ignore_changes = [record] # db_failover.sh and db_failback.sh move it
   }
+}
+
+moved {
+  from = azurerm_private_dns_cname_record.db[0]
+  to   = azurerm_private_dns_cname_record.db
 }
 
 resource "azurerm_postgresql_flexible_server" "replica" {

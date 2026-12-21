@@ -32,7 +32,7 @@ ephemeral "random_password" "usage_reader" {
 
 locals {
   # with a second region every app reaches the database as db.<domain> (second.tf): db_failover.sh points it at the copy
-  db_host = local.second_on ? "db.${var.domain}" : azurerm_postgresql_flexible_server.this.fqdn
+  db_host = "db.${var.domain}" # the name record in second.tf, made with one region or two (A46)
   # a General Purpose size is needed for the standby and for a copy in region 2
   db_gp = startswith(var.db_sku, "GP_") || startswith(var.db_sku, "MO_")
 }

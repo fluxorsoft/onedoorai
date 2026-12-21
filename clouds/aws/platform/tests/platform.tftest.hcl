@@ -655,7 +655,7 @@ run "a_second_region_beside_the_first_fails_over_in_dns" {
   }
   assert {
     condition = (
-      aws_route53_record.db[0].records == toset([aws_db_instance.this.address]) && aws_route53_record.db[0].ttl == 30
+      aws_route53_record.db.records == toset([aws_db_instance.this.address]) && aws_route53_record.db.ttl == 30
       && aws_db_instance.replica[0].replicate_source_db == aws_db_instance.this.arn
       && length(aws_vpc_peering_connection_accepter.second) == 0 && aws_vpc_peering_connection.second[0].auto_accept
     )
@@ -728,4 +728,12 @@ run "the_two_networks_may_not_overlap" {
     second_region = { region = "eu-north-1", availability_zones = ["eu-north-1a", "eu-north-1b"], vpc_cidr = "10.80.128.0/17" }
   }
   expect_failures = [terraform_data.second_region_fits]
+}
+
+run "one_region_reaches_the_database_by_its_name_too" {
+  command = apply
+  assert {
+    condition     = aws_route53_record.db.name == "db.${var.domain}" && aws_route53_record.db.records == toset([aws_db_instance.this.address])
+    error_message = "db.<domain> is made with one region too, so the secrets keep one address when a second region comes or goes (A46)"
+  }
 }

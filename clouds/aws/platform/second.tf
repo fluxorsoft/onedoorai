@@ -19,7 +19,7 @@ locals {
   subnets2   = local.two ? { for i, z in var.second_region.availability_zones : z => cidrsubnet(local.cidr2, 4, i) } : {}
   kms2       = local.cross ? try(var.kms_keys[local.r2], null) : local.kms
   replica_on = local.two && try(var.second_region.db_replica, true)
-  db_host    = local.two ? "db.${var.domain}" : aws_db_instance.this.address
+  db_host    = "db.${var.domain}" # the name record below, made with one region or two (A46)
   # the upgrade lane: the migration, the admin service and the second region's door take the new image first
   lane_image = coalesce(var.canary_door, var.images.door)
   # an image in this account's ECR, as the second region sees it (replicated there when the regions differ)
@@ -290,13 +290,19 @@ resource "aws_route53_zone_association" "second" {
 
 # ---- the database's name, and its copy -------------------------------------------------------------------------------------
 # with two regions every task reaches the database as db.<domain>: db_failover.sh points it at the copy
+# every app reaches the database as db.<domain>, with one region or two, so the address in the database secrets stays the
+# same when a second region is added or taken away (found on Azure, live test 2026-12-21, A46)
 resource "aws_route53_record" "db" {
-  count   = local.two ? 1 : 0
   zone_id = aws_route53_zone.private.zone_id
   name    = "db.${var.domain}"
   type    = "CNAME"
   ttl     = 30
   records = [aws_db_instance.this.address]
+}
+
+moved {
+  from = aws_route53_record.db[0]
+  to   = aws_route53_record.db
 }
 
 data "aws_kms_alias" "rds_second" {
