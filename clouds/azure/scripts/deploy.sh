@@ -234,9 +234,11 @@ destroy() {
   fi
   # The apps' custom addresses go with their apps: deleting one on its own makes Container Apps provision a new revision
   # of the app, which never becomes ready once the destroy has taken what it needs (live test 2026-12-20: 20 minutes,
-  # then "Operation expired"). They leave the state, and the apps' deletion removes them.
+  # then "Operation expired"). They leave the state, and the apps' deletion removes them. The environments' certificates
+  # leave it too: Terraform would delete them alongside the apps that still use them (CertificateInUse, live test
+  # 2026-12-21); each environment's deletion, after its apps, removes its certificate.
   local domains
-  domains=$($TF state list 2>/dev/null | grep -E '^azurerm_container_app_custom_domain\.' || true)
+  domains=$($TF state list 2>/dev/null | grep -E '^azurerm_container_app_(custom_domain|environment_certificate)\.' || true)
   # shellcheck disable=SC2086
   [ -z "$domains" ] || $TF state rm $domains >/dev/null
   # shellcheck disable=SC2046
