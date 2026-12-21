@@ -282,7 +282,8 @@ run "the_edge_in_its_own_region" {
 run "every_apps_subnet_lets_its_load_balancer_probe" {
   command = plan
   variables {
-    price_check  = true
+    price_check   = true
+    db_sku        = "GP_Standard_D2ds_v5"
     second_region = { region = "northeurope" }
   }
   assert {
