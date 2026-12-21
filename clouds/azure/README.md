@@ -204,7 +204,9 @@ doors restarted) and the `gate` workflow (the gate job inside the network, the e
 ## Tear down
 
 `clouds/azure/scripts/deploy.sh destroy` (with `deletion_protection = false` applied first). Then check that the three
-resource groups hold nothing of the platform's. Running destroy again on an empty platform is safe. The state account
+resource groups hold nothing of the platform's. Running destroy again on an empty platform is safe, and it works with
+`data_perimeter` on (the vaults' secrets, which no machine outside the network can read, go with their vaults). Your
+own key vaults (`cmk_keys`) are yours to delete when nothing uses them. The state account
 and the registry (bootstrap) are deleted by hand when the subscription is done.
 
 The records' account (`<name>rec<suffix>`) is not destroyed: its blobs are kept for `evidence_retention_days` by the
@@ -218,6 +220,7 @@ containers' immutability policies. `destroy` takes it out of Terraform's state f
 `terraform -chdir=clouds/azure/platform test` plans the platform offline with a mock provider: the defaults (identity
 sign-in only, no internet route, private environments), Content Safety when chosen, the eval gate's locked container,
 every switch off, the dashboard behind its proxy, LiteLLM's switches, the second region with its watcher and the
-upgrade lane, kept words, the deploy identity, and what is refused (images not pinned by digest, a copy of the
+upgrade lane, the edge in another region, kept words, your own keys granted before use, the database's name with one
+region, the deploy identity, and what is refused (images not pinned by digest, a copy of the
 database on a Burstable server). The adapters' tests are in `tests/test_azure_adapters.py`, the watcher's in
 `tests/test_watch.py`; the config step's Azure OpenAI rows in `gateways/litellm/config/tests/azure.tftest.hcl`.
